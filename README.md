@@ -202,6 +202,12 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.42.0 (2026-11-28)
+- **Match day row**: the playlist's Match day group (its team's channel, each Premier League match, Goal Rush) is
+  the first group row while a match is on (not just a lead-in), its cards titled by the match ("Leeds v Coventry",
+  a lead-in's too) with the channel below; channels with nothing on are left out. A Match day channel in Recent
+  channels is shown the same way. Pictures are the guide's (the playlist server gives every match one).
+
 ### v0.41.0 (2026-11-28)
 - **Ultra HD on iPlayer** (Skyline 0.38.0): a TV page row of the programmes whose episodes iPlayer has in UHD (ibl
   marks each version `uhd`/`hdr`; there is no UHD list, so the categories are scanned, about 27 calls, kept 6 hours),
