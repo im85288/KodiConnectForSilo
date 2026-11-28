@@ -116,6 +116,24 @@ def test_a_group_with_nothing_on_has_no_row():
     assert list(titles.values()) == ['UK | Sky Sports', 'Match day']
 
 
+def test_match_day_leads_the_group_rows_while_a_match_is_on_titled_by_the_match():
+    groups = {'Sky Sports Main Event': 'UK | Sky Sports', 'Premier League 1': 'Match day',
+              'Premier League 2': 'Match day'}
+    channels = [{'channelid': 8, 'label': 'Sky Sports Main Event', 'channelnumber': 1,
+                 'broadcastnow': {'title': 'Darts', 'endtime': '2026-11-07 16:00:00'}},
+                {'channelid': 9, 'label': 'Premier League 1', 'channelnumber': 52,
+                 'broadcastnow': {'title': 'Next: Ipswich v Aston Villa at 17:30', 'endtime': '2026-11-07 17:30:00'}},
+                {'channelid': 10, 'label': 'Premier League 2', 'channelnumber': 53}]
+    rows = tvrows.rows(channels, entries(), [], NOW, groups=groups)
+    assert list(rows[tvrows.TITLES].values()) == ['UK | Sky Sports', 'Match day']  # only a lead-in: in its place
+    match_day = rows['group2']
+    assert [(c['card.title'], c['card.sub']) for c in match_day] == [('Ipswich v Aston Villa', 'Premier League 1')]
+    channels[2]['broadcastnow'] = {'title': 'Leeds v Coventry', 'endtime': '2026-11-07 17:15:00'}
+    rows = tvrows.rows(channels, entries(), [], NOW, groups=groups)
+    assert list(rows[tvrows.TITLES].values()) == ['Match day', 'UK | Sky Sports']
+    assert [c['card.title'] for c in rows['group1']] == ['Ipswich v Aston Villa', 'Leeds v Coventry']
+
+
 def test_the_group_titles_are_kept_for_the_layout(tmp_path):
     path = str(tmp_path / 'rows.json')
     assert tvrows.saved_titles(path) == {}

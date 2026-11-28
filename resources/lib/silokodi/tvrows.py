@@ -55,6 +55,11 @@ LIVE_MARKS = re.compile(r'ᴸᶦᵛᵉ|\bLIVE\b|\bLive\b')
 # The playlist server's lead-in before an event channel's event ("Next:
 # Premier League Brentford v Everton at 18:25"): its end is the event's start.
 LEAD_IN = re.compile(r'^Next: ')
+LEAD_IN_MATCH = re.compile(r'^Next: (?P<match>.+?) at \d{1,2}:\d{2}$')
+# The playlist's group of match channels (its team's, each Premier League
+# match, Goal Rush): first of the group rows while a match is on, its cards
+# titled by the match ("Leeds v Coventry"), not the channel ("Premier League 1").
+MATCH_DAY = 'Match day'
 NOT_LIVE = re.compile(r'^(Next|Next Game|Coming up|Highlights|Replay)\b|\b(Highlights|Replay|Classic|Greatest)\b', re.I)
 FIXTURE = re.compile(r'\s(v\.?|vs\.?|@)\s', re.I)
 PLUGIN = 'plugin://plugin.video.kodiconnectforsilo/'
@@ -655,13 +660,38 @@ def group_rows(channels, groups, now, pictures, known=(), leagues=()):
             order.append(group)
     in_group = {group: [c for name, c in channels.items() if (groups or {}).get(name) == group] for group in order}
     order = [group for group in order if any((c.get('broadcastnow') or {}).get('title') for c in in_group[group])]
+    if MATCH_DAY in order and any(on_now(c) for c in in_group[MATCH_DAY]):
+        order.remove(MATCH_DAY)
+        order.insert(0, MATCH_DAY)
     cards, titles = {}, {}
     for key, group in zip(GROUP_ROWS, order):
         members = in_group[group]
+        if group == MATCH_DAY:  # the team's channel between its matches has nothing on
+            members = [c for c in members if (c.get('broadcastnow') or {}).get('title')]
         members.sort(key=lambda c: (c.get('channelnumber') or 10 ** 6, c.get('label') or ''))
         cards[key] = [channel_card(c, now, pictures.get(c.get('label'), ''), known, leagues) for c in members[:CARDS]]
+        if group == MATCH_DAY:
+            cards[key] = [match_day_card(card) for card in cards[key]]
         titles[key] = group
     return cards, titles
+
+
+def on_now(channel):
+    """Whether a channel has a programme on now, not a lead-in to one."""
+    title = (channel.get('broadcastnow') or {}).get('title') or ''
+    return bool(title) and not LEAD_IN.match(title)
+
+
+def match_day_card(card):
+    """A Match day channel's card titled by its match (a lead-in's too:
+    "Next: Ipswich v Aston Villa at 17:30"), its channel below."""
+    title = without_marks(card.get('card.sub') or '')
+    found = LEAD_IN_MATCH.match(title)
+    title = found.group('match') if found else title
+    if not title:
+        return card
+    channel = card.get('card.title') or ''
+    return dict(card, **{'label': title, 'card.title': title, 'card.sub': channel, 'card.wide_sub': channel})
 
 
 def upcoming(entries, channels, now, reminded=(), known=(), leagues=(), groups=None):
