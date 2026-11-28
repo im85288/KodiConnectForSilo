@@ -132,6 +132,9 @@ def test_match_day_leads_the_group_rows_while_a_match_is_on_titled_by_the_match(
     rows = tvrows.rows(channels, entries(), [], NOW, groups=groups)
     assert list(rows[tvrows.TITLES].values()) == ['Match day', 'UK | Sky Sports']
     assert [c['card.title'] for c in rows['group1']] == ['Ipswich v Aston Villa', 'Leeds v Coventry']
+    leagues = [{'names': ['Premier League'], 'fanart': ['pl.jpg']}]
+    rows = tvrows.rows(channels, entries(), [], NOW, groups=groups, leagues=leagues)
+    assert [(c['art.landscape'], c['art.fanart']) for c in rows['group1']] == [('pl.jpg', 'pl.jpg')] * 2
 
 
 def test_the_group_titles_are_kept_for_the_layout(tmp_path):

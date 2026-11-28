@@ -671,7 +671,7 @@ def group_rows(channels, groups, now, pictures, known=(), leagues=()):
         members.sort(key=lambda c: (c.get('channelnumber') or 10 ** 6, c.get('label') or ''))
         cards[key] = [channel_card(c, now, pictures.get(c.get('label'), ''), known, leagues) for c in members[:CARDS]]
         if group == MATCH_DAY:
-            cards[key] = [match_day_card(card) for card in cards[key]]
+            cards[key] = [match_day_card(card, known, leagues) for card in cards[key]]
         titles[key] = group
     return cards, titles
 
@@ -682,16 +682,23 @@ def on_now(channel):
     return bool(title) and not LEAD_IN.match(title)
 
 
-def match_day_card(card):
+def match_day_card(card, known=(), leagues=()):
     """A Match day channel's card titled by its match (a lead-in's too:
-    "Next: Ipswich v Aston Villa at 17:30"), its channel below."""
+    "Next: Ipswich v Aston Villa at 17:30"), its channel below. With no
+    picture of its own, the card shows its backdrop: a team's fanart, else
+    the Premier League's (its matches' titles don't name the league)."""
     title = without_marks(card.get('card.sub') or '')
     found = LEAD_IN_MATCH.match(title)
     title = found.group('match') if found else title
     if not title:
         return card
     channel = card.get('card.title') or ''
-    return dict(card, **{'label': title, 'card.title': title, 'card.sub': channel, 'card.wide_sub': channel})
+    card = dict(card, **{'label': title, 'card.title': title, 'card.sub': channel, 'card.wide_sub': channel})
+    if not card.get('art.fanart') and not team_in(title, known):
+        backdrop(card, 'Premier League: %s' % title, known, leagues)
+    if not card.get('art.landscape') and card.get('art.fanart'):
+        card['art.landscape'] = card['art.fanart']
+    return card
 
 
 def upcoming(entries, channels, now, reminded=(), known=(), leagues=(), groups=None):
