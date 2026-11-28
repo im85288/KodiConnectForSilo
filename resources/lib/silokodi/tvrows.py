@@ -760,9 +760,12 @@ def rows(channel_list, entries, teams, now, reminded=(), pictures=None, known=()
         return not (isinstance(when, (int, float)) and isinstance(gone, (int, float)) and when <= gone)
     recent = sorted((c for c in channels.values() if c.get('lastplayed') and kept(c)),
                     key=lambda c: c['lastplayed'], reverse=True)
-    out = {TEAMS_ROW: team_cards[:CARDS], RECENT_ROW: [dict(channel_card(c, now, pictures.get(c.get('label'), ''), known,
-                                                                         leagues), **{'tv.recent': str(c.get('channelid'))})
-                                                      for c in recent[:CARDS]],
+    def recent_card(channel):  # a Match day channel's as in its row: the match, with a picture
+        card = channel_card(channel, now, pictures.get(channel.get('label'), ''), known, leagues)
+        if (groups or {}).get(channel.get('label')) == MATCH_DAY:
+            card = match_day_card(card, known, leagues)
+        return dict(card, **{'tv.recent': str(channel.get('channelid'))})
+    out = {TEAMS_ROW: team_cards[:CARDS], RECENT_ROW: [recent_card(c) for c in recent[:CARDS]],
            CATCHUP_ROW: catchup(ended, channels, recent, now)}
     out[UPCOMING_ROW] = upcoming(entries, channels, now, reminded, known, leagues, groups)
     cards, titles = group_rows(channels, groups, now, pictures, known, leagues)

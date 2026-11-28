@@ -135,6 +135,10 @@ def test_match_day_leads_the_group_rows_while_a_match_is_on_titled_by_the_match(
     leagues = [{'names': ['Premier League'], 'fanart': ['pl.jpg']}]
     rows = tvrows.rows(channels, entries(), [], NOW, groups=groups, leagues=leagues)
     assert [(c['art.landscape'], c['art.fanart']) for c in rows['group1']] == [('pl.jpg', 'pl.jpg')] * 2
+    channels[2]['lastplayed'] = 100  # watched: in Recent channels as in its row
+    rows = tvrows.rows(channels, entries(), [], NOW, groups=groups, leagues=leagues)
+    assert [(c['card.title'], c['card.sub'], c['art.landscape'], c['tv.recent']) for c in rows[tvrows.RECENT_ROW]] == [
+        ('Leeds v Coventry', 'Premier League 2', 'pl.jpg', '10')]
 
 
 def test_the_group_titles_are_kept_for_the_layout(tmp_path):
