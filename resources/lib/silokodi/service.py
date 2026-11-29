@@ -1526,6 +1526,13 @@ class Service(object):
         if (title, channel) != getattr(self, 'tv_playing', None):
             self.tv_playing = (title, channel)
             kodi.set_property('tv.playing_title', title)
+            # Its Kodi id: Skyline plays it in its Recent channels card (as Sky Stream's).
+            try:
+                playing_id = tvrows.playing_channel() if channel else None
+            except Exception as error:  # the card shows its picture
+                kodi.log_warning('TV page: playing channel: %s' % error)
+                playing_id = None
+            kodi.set_property('tv.playing_id', str(playing_id) if playing_id is not None else '')
             # Whether its channel has catch-up: the hero's Start again (Apple
             # TV's), which seeks the catch-up stream to the programme's start.
             # Asked only as the programme or channel changes.
