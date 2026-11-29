@@ -202,6 +202,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.1 (2026-11-29)
+- **Silo's panel on every Home row**: the rows the add-on lists (Trending This Week, Popular on..., Recently Added
+  in Movies) are library items with Kodi's own type and id, so Menu fell through to Kodi's menu; it now opens the
+  side panel there too.
+
 ### v0.48.0 (2026-11-29)
 - **Side panel for Silo and iPlayer cards** (`options.py`, Skyline 0.43.0): Menu or long OK on a Silo card (Home,
   Movies, Series) or an episode or film on its info page (the focused episode card, else the page's own) opens
