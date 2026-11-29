@@ -1542,6 +1542,15 @@ class Service(object):
                 kodi.log_warning('TV page: catch-up: %s' % error)
                 archive = False
             kodi.set_property('tv.playing_archive', '1' if archive else '')
+            # Whether Menu can start what's on it from the beginning (the banner's hint),
+            # for the channel shown: browsed (Up/Down) or playing.
+            try:
+                from . import banner as shown, fromstart
+                kodi.set_property('tv.fromstart', '1' if channel and fromstart.startable(
+                    shown.shown_channel(channel)) else '')
+            except Exception as error:  # the hint just stays hidden
+                kodi.log_warning('TV page: from the beginning: %s' % error)
+                kodi.set_property('tv.fromstart', '')
             # The banner's picture and LIVE for the channel it shows, browsed
             # (Up/Down) or playing: Kodi gives only the playing programme's.
             try:

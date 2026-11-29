@@ -201,6 +201,26 @@ def run(argv):
         from . import catchup
         by = params.get('by') or ''
         return catchup.seek(int(by)) if by.lstrip('-').isdigit() else None
+    if mode == 'from_start':
+        # The Menu key in Live TV and the guide (Skyline's timers): from the beginning
+        # (fromstart.py): the banner's stepped programme, the guide's, or the one on
+        # now on the channel shown or playing.
+        from . import banner, fromstart, iplayer
+        if params.get('stepped') == '1':
+            shown = banner.props()
+            if not shown['channel'] or not shown['start'].isdigit():
+                return None
+            played = fromstart.play(shown['channel'], int(shown['start']))
+        elif params.get('channel'):
+            start = iplayer.guide_start(params.get('date') or '')
+            if start is not None and start > time.time():
+                return xbmc.executebuiltin('Action(ContextMenu)')  # not started: the guide's own menu
+            played = fromstart.play(params['channel'], start)
+        else:
+            played = fromstart.play(banner.shown_name())
+        if played:
+            xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
+        return None
     if mode == 'tv_scrub':
         # The overlay bar's Left / Right move a target; OK or a pause (Skyline's timer) seeks there once.
         from . import catchup

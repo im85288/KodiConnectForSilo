@@ -17,7 +17,11 @@
                   or on. With the banner up (Info or browsing), as Sky Stream's: the
                   programme before (catch-up) or after on its channel; OK plays an
                   earlier one or sets a later one's reminder. They set silo.live.step
-                  (-1/1, held -2/2); Skyline's timers decide. -->
+                  (-1/1, held -2/2); Skyline's timers decide.
+       Menu       from the beginning, as Sky's red button (KodiConnectForSilo's
+                  from_start): the banner's programme, else the one on now on the
+                  channel shown (browsing) or playing, without tuning in live first.
+                  It sets silo.live.menu; Skyline's timer decides. -->
 <keymap>
   <FullscreenLiveTV>
     <keyboard>
@@ -31,6 +35,8 @@
       <right>SetProperty(silo.live.step,1,home)</right>
       <left mod="longpress">SetProperty(silo.live.step,-2,home)</left>
       <right mod="longpress">SetProperty(silo.live.step,2,home)</right>
+      <menu>SetProperty(silo.live.menu,1,home)</menu>
+      <c>SetProperty(silo.live.menu,1,home)</c>
     </keyboard>
     <remote>
       <select>ActivateWindow(1198)</select>
@@ -41,6 +47,8 @@
       <right>SetProperty(silo.live.step,1,home)</right>
       <left mod="longpress">SetProperty(silo.live.step,-2,home)</left>
       <right mod="longpress">SetProperty(silo.live.step,2,home)</right>
+      <menu>SetProperty(silo.live.menu,1,home)</menu>
+      <title>SetProperty(silo.live.menu,1,home)</title>
     </remote>
   </FullscreenLiveTV>
   <!-- While browsing channels (Kodi's channel preview), Kodi looks keys up here
@@ -55,10 +63,14 @@
       <enter>ActivateWindow(1198)</enter>
       <return mod="longpress">SetProperty(silo.live.longok,1,home)</return>
       <enter mod="longpress">SetProperty(silo.live.longok,1,home)</enter>
+      <menu>SetProperty(silo.live.menu,1,home)</menu>
+      <c>SetProperty(silo.live.menu,1,home)</c>
     </keyboard>
     <remote>
       <select>ActivateWindow(1198)</select>
       <select mod="longpress">SetProperty(silo.live.longok,1,home)</select>
+      <menu>SetProperty(silo.live.menu,1,home)</menu>
+      <title>SetProperty(silo.live.menu,1,home)</title>
     </remote>
   </FullscreenLiveTvPreview>
 </keymap>
