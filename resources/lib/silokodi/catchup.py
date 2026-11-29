@@ -141,3 +141,83 @@ def seek(by):
     step = minute_step(by, xbmc.getInfoLabel('PVR.TimeShiftCur'))
     kodi.jsonrpc('Player.Seek', playerid=1, value={'seconds': step})
 
+
+# ----- scrubbing (the overlay's bar: Left / Right move a target, then one seek) -----
+
+SCRUB_STEP, SCRUB_FAST, SCRUB_RUN, SCRUB_GAP = 60, 300, 4, 1.0
+
+
+def clock_seconds(text):
+    """"26:56" or "1:02:30" as seconds, or None."""
+    parts = (text or '').strip().split(':')
+    if not parts or not all(p.isdigit() for p in parts) or len(parts) > 3:
+        return None
+    seconds = 0
+    for part in parts:
+        seconds = seconds * 60 + int(part)
+    return seconds
+
+
+def clock_text(seconds):
+    hours, rest = divmod(int(seconds), 3600)
+    return '%d:%02d:%02d' % (hours, rest // 60, rest % 60) if hours else '%d:%02d' % (rest // 60, rest % 60)
+
+
+def scrub_target(target, elapsed, duration, behind, direction, run):
+    """The new target (seconds into the programme) after a press: from the
+    target (None: the playing position's minute), a minute a press, five
+    once pressed quickly SCRUB_RUN times running; a whole minute, within the
+    programme and no later than live (elapsed + behind)."""
+    start = (elapsed // 60) * 60 if target is None else target
+    step = SCRUB_FAST if run > SCRUB_RUN else SCRUB_STEP
+    latest = min(duration, elapsed + behind) if behind is not None else duration
+    moved = ((start + direction * step) // 60) * 60
+    return max(0, min(moved, (latest // 60) * 60))
+
+
+def scrub_seek_by(target, elapsed, position):
+    """The seconds to seek by to reach target from elapsed, nudged to a
+    whole minute of the picture's clock (position, PVR.TimeShiftCur) when
+    the programme doesn't start on one."""
+    by = target - elapsed
+    second = clock_seconds(position)
+    if second is not None:
+        landing = (second + by) % 60
+        by -= landing if landing < 30 else landing - 60
+    return by
+
+
+def scrub(direction=0, go=False):
+    """The overlay bar's Left / Right (direction -1 / 1): move the target
+    shown on the bar (silo.scrub: seconds into the programme; .label, .pct);
+    go (OK, or Skyline's timer once keys stop): one seek there."""
+    import time
+    import xbmc
+    import xbmcgui
+    from . import kodi
+    home = xbmcgui.Window(10000)
+    elapsed = clock_seconds(xbmc.getInfoLabel('PVR.EpgEventElapsedTime'))
+    duration = clock_seconds(xbmc.getInfoLabel('PVR.EpgEventDuration'))
+    target = clock_seconds(home.getProperty('silo.scrub')) if home.getProperty('silo.scrub') else None
+    if go or elapsed is None or not duration:
+        for name in ('silo.scrub', 'silo.scrub.label', 'silo.scrub.pct', 'silo.scrub.at', 'silo.scrub.run'):
+            home.clearProperty(name)
+        if go and target is not None and elapsed is not None and duration:
+            by = scrub_seek_by(target, elapsed, xbmc.getInfoLabel('PVR.TimeShiftCur'))
+            if abs(by) >= 1:
+                kodi.jsonrpc('Player.Seek', playerid=1, value={'seconds': by})
+        return
+    now = time.time()
+    try:
+        quick = now - float(home.getProperty('silo.scrub.at') or 0) < SCRUB_GAP
+    except ValueError:
+        quick = False
+    run = (int(home.getProperty('silo.scrub.run') or 0) + 1) if quick else 1
+    target = scrub_target(target, elapsed, duration, clock_seconds(xbmc.getInfoLabel('PVR.TimeShiftOffset')),
+                          direction, run)
+    home.setProperty('silo.scrub', str(target))
+    home.setProperty('silo.scrub.label', clock_text(target))
+    home.setProperty('silo.scrub.pct', str(min(100, target * 100 // duration)))
+    home.setProperty('silo.scrub.at', str(now))
+    home.setProperty('silo.scrub.run', str(run))
+

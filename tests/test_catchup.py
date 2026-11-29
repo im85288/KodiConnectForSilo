@@ -55,3 +55,21 @@ def test_a_seek_lands_on_a_whole_minute_in_its_direction():
     assert minute_step(300, '8:01:13') == 347    # held: 5 minutes on, to 08:07:00
     assert minute_step(-300, '8:01:13') == -313  # held: back to 07:56:00
     assert minute_step(30, '') == 30             # position unknown: as asked
+
+
+def test_the_bars_target_moves_a_minute_a_press_five_when_quick():
+    from resources.lib.silokodi.catchup import scrub_target, clock_seconds, clock_text
+    duration = 9000  # 2:30:00
+    assert scrub_target(None, 1616, duration, 16846, 1, 1) == 1620      # 26:56 -> 27:00
+    assert scrub_target(1680, 1616, duration, 16846, 1, 5) == 1980      # quick: five minutes
+    assert scrub_target(60, 1616, duration, 16846, -1, 1) == 0          # not before the start
+    assert scrub_target(8940, 1616, duration, 16846, 1, 9) == 9000      # not past the end
+    assert scrub_target(1680, 1616, duration, 120, 1, 9) == 1680        # not past live (27:56)
+    assert clock_seconds('26:56') == 1616 and clock_seconds('1:02:30') == 3750 and clock_seconds('') is None
+    assert clock_text(1620) == '27:00' and clock_text(3750) == '1:02:30'
+
+
+def test_the_bars_seek_lands_on_a_whole_minute():
+    from resources.lib.silokodi.catchup import scrub_seek_by
+    assert scrub_seek_by(2460, 1616, '8:26:56') == 844      # 26:56 -> 41:00, 08:41:00
+    assert scrub_seek_by(2460, 1616, '8:27:20') == 820      # programme started 08:00:24: to 08:41:00

@@ -171,6 +171,10 @@ def run(argv):
         from . import catchup
         by = params.get('by') or ''
         return catchup.seek(int(by)) if by.lstrip('-').isdigit() else None
+    if mode == 'tv_scrub':
+        # The overlay bar's Left / Right move a target; OK or a pause (Skyline's timer) seeks there once.
+        from . import catchup
+        return catchup.scrub(int(params.get('dir') or 0), params.get('go') == '1')
     if mode == 'forget_channel':
         return forget_channel(params.get('id'))
     if mode == 'iplayer':
