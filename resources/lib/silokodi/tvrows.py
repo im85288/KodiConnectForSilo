@@ -262,11 +262,20 @@ def team_names(setting):
     return [t.strip() for t in re.split(r'[,;\n]', setting or '') if t.strip()]
 
 
+# Words that make a team's name part of another's in front of it: "England"
+# in "New England Patriots" (NFL) or "New England Revolution" (MLS).
+OTHER_BEFORE = re.compile(r'\bNew\s+$')
+
+
 def mentions(title, team, teams=()):
     """Whether title names the team: as a whole word, and not as the start
     of another team's name ("Newcastle" in "Newcastle Jets", or "Newcastle
-    United Women"), unless that longer name is one of the teams too."""
+    United Women"), unless that longer name is one of the teams too; nor as
+    the end of one ("England" in "New England Patriots")."""
     for found in re.finditer(r'(?<!\w)%s(?!\w)' % re.escape(team), title, re.I):
+        before = OTHER_BEFORE.search(title[:found.start()])
+        if before and not any(t.lower() == (before.group(0) + team).lower() for t in teams):
+            continue  # another team's name
         following = re.match(r'\s+([A-Z][\w.]*)', title[found.end():])
         if following:
             longer = (team + ' ' + following.group(1)).lower()

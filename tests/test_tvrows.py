@@ -165,6 +165,15 @@ def test_team_setting_splits_on_commas_and_lines():
         ['Newcastle United', 'Newcastle Utd', 'Sunderland']
 
 
+def test_england_is_not_new_england():
+    teams = ['Newcastle United', 'England']
+    assert not tvrows.mentions('NFL Patriots @ Chargers: the New England Patriots visit LA', 'England', teams)
+    assert not tvrows.mentions('New England Revolution v Inter Miami', 'England', teams)
+    assert tvrows.mentions('England v Wales', 'England', teams)
+    assert tvrows.mentions('Live International Football: England v Serbia', 'England', teams)
+    assert tvrows.mentions('New England Patriots @ Jets', 'New England Patriots', ['New England Patriots'])
+
+
 def test_a_shorter_name_is_not_another_team():
     teams = ['Newcastle United', 'Newcastle Utd', 'Newcastle']
     assert tvrows.mentions('Fulham v. Newcastle (Español)', 'Newcastle', teams)
