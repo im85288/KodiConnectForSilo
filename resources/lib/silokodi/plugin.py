@@ -101,7 +101,7 @@ def run(argv):
     if mode == 'homemenu':
         # Home's context menu key (zz_skyline_home.xml).
         from .context import home_menu
-        return home_menu()
+        return home_menu(params.get('key') == 'menu')
     if mode == 'signin':
         return sign_in()
     if mode == 'display':

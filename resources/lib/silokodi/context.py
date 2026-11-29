@@ -14,14 +14,14 @@ def dismiss(listitem):
         xbmc.executebuiltin('Container.Refresh')
 
 
-def home_menu():
+def home_menu(menu_key=False):
     """Home's context menu key. A card of Home's published rows is the
     skin's, not a library item, so Kodi has no menu for it: a library
     title's gets Silo's card menu; anything else Kodi's."""
     recent = xbmc.getInfoLabel('ListItem.Property(home.tv.recent)')
     from .tvrows import card_channel
     channel_id = card_channel(xbmc.getInfoLabel('ListItem.Property(home.tv.play)'))
-    if channel_id is not None and tv_card_menu(channel_id, recent):
+    if channel_id is not None and tv_card_menu(channel_id, '' if menu_key else recent):
         return
     if recent.isdigit():  # the TV page's Recent channels: leave one out, as the OK screen's row can
         if xbmcgui.Dialog().contextmenu([kodi.string(30168)]) == 0:
@@ -48,8 +48,8 @@ def home_menu():
 
 def tv_card_menu(channel_id, recent=''):
     """Menu on a TV page card of a channel or a live match: from the
-    beginning (fromstart.py), as Menu in Live TV, at once; on a Recent
-    channels card a menu of that and Remove. False when it can't start from
+    beginning (fromstart.py), as Menu in Live TV, at once; long OK on a
+    Recent channels card (recent given) a menu of that and Remove. False when it can't start from
     the beginning (the card's other menu, if any, instead)."""
     from . import fromstart
     details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id),
