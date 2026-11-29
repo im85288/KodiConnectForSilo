@@ -16,6 +16,7 @@
     <keyboard>
       <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</c>
       <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</key>
       <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</return>
       <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</enter>
       <play_pause>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homeplay)</play_pause>
@@ -33,6 +34,7 @@
     <keyboard>
       <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</c>
       <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</key>
       <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</return>
       <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</enter>
     </keyboard>
@@ -45,6 +47,7 @@
     <keyboard>
       <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</c>
       <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</key>
       <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</return>
       <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</enter>
     </keyboard>

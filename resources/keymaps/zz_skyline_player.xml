@@ -30,6 +30,7 @@
       <return>SetProperty(silo.guide.ok,1,home)</return>
       <enter>SetProperty(silo.guide.ok,1,home)</enter>
       <menu>SetProperty(silo.guide.menu,1,home)</menu>
+      <key id="61952">SetProperty(silo.guide.menu,1,home)</key>
       <c>SetProperty(silo.guide.menu,1,home)</c>
     </keyboard>
     <remote>

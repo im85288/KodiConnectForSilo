@@ -21,7 +21,9 @@
        Menu       from the beginning, as Sky's red button (KodiConnectForSilo's
                   from_start): the banner's programme, else the one on now on the
                   channel shown (browsing) or playing, without tuning in live first.
-                  It sets silo.live.menu; Skyline's timer decides. -->
+                  It sets silo.live.menu; Skyline's timer decides. The SHIELD remote's
+                  menu button reaches CoreELEC as KEY_MENU, which Kodi doesn't name:
+                  key 0xf200 (61952), mapped beside menu. -->
 <keymap>
   <FullscreenLiveTV>
     <keyboard>
@@ -36,6 +38,7 @@
       <left mod="longpress">SetProperty(silo.live.step,-2,home)</left>
       <right mod="longpress">SetProperty(silo.live.step,2,home)</right>
       <menu>SetProperty(silo.live.menu,1,home)</menu>
+      <key id="61952">SetProperty(silo.live.menu,1,home)</key>
       <c>SetProperty(silo.live.menu,1,home)</c>
     </keyboard>
     <remote>
@@ -64,6 +67,7 @@
       <return mod="longpress">SetProperty(silo.live.longok,1,home)</return>
       <enter mod="longpress">SetProperty(silo.live.longok,1,home)</enter>
       <menu>SetProperty(silo.live.menu,1,home)</menu>
+      <key id="61952">SetProperty(silo.live.menu,1,home)</key>
       <c>SetProperty(silo.live.menu,1,home)</c>
     </keyboard>
     <remote>
