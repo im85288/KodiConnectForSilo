@@ -118,8 +118,17 @@ def test_a_continue_watching_card_knows_its_programme_for_remove(monkeypatch):
     assert iplayer.programme_of(path) == 'b006wnfw' and asked == ['episodes/m0035mc']
     assert iplayer.programme_of('plugin://plugin.video.iplayerwww/?mode=202&url=x') == ''
     card = iplayer.continue_card({'title': 'MasterChef', 'left': '', 'path': path, 'plot': '', 'picture': '',
-                                  'programme': 'b006wnfw'})
-    assert card['tv.iplayer'] == 'b006wnfw'
+                                  'programme': 'b006wnfw', 'position': 900, 'total': 3600})
+    assert card['tv.iplayer'] == 'b006wnfw' and card['percent'] == '25'
+
+
+def test_continue_watching_resumes_where_it_was_left(monkeypatch):
+    asked = []
+    monkeypatch.setattr(iplayer.kodi, 'jsonrpc', lambda method, **params: asked.append(params))
+    iplayer.play('plugin://plugin.video.iplayerwww/?url=x&mode=202&resume_time=3725.5&total_time=5000')
+    assert asked[-1]['options'] == {'resume': {'hours': 1, 'minutes': 2, 'seconds': 5, 'milliseconds': 0}}
+    iplayer.play('plugin://plugin.video.iplayerwww/?url=x&mode=202&resume_time=&total_time=')
+    assert 'options' not in asked[-1]
 
 
 def test_most_popular_on_iplayer(monkeypatch):

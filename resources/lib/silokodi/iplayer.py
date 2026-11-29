@@ -274,15 +274,17 @@ def continue_watching():
     installed or not signed in)."""
     listing = kodi.jsonrpc('Files.GetDirectory', directory='plugin://%s/?%s' % (ADDON, urlencode({
         'url': 'url', 'mode': '107', 'name': 'iPlayer: Continue Watching'})), media='files',
-        properties=['art', 'thumbnail', 'plot']) or {}
+        properties=['art', 'thumbnail', 'plot', 'resume']) or {}
     items = []
     for entry in listing.get('files') or []:
         label = entry.get('label') or ''
         found = TAG.search(label)
         art = entry.get('art') or {}
         path = entry.get('file') or ''
+        resume = entry.get('resume') or {}
         items.append({'title': TAG.sub('', label).strip(), 'left': found.group(1).strip() if found else '',
                       'path': path, 'plot': entry.get('plot') or '', 'programme': programme_of(path),
+                      'position': resume.get('position') or 0, 'total': resume.get('total') or 0,
                       'picture': art.get('fanart') or art.get('thumb') or entry.get('thumbnail') or ''})
     return [i for i in items if i['title'] and i['path']]
 
@@ -312,7 +314,10 @@ def continue_card(item):
     left = item['left'][:1].upper() + item['left'][1:] if item['left'] else ''
     return {'type': 'tv', 'label': item['title'], 'card.title': item['title'], 'card.sub': 'BBC iPlayer',
             'card.wide_sub': 'BBC iPlayer', 'hero.title': item['title'], 'hero.meta': 'BBC iPlayer',
-            'hero.facts': left, 'plot': item['plot'], 'percent': '', 'left': left,
+            'hero.facts': left, 'plot': item['plot'], 'left': left,
+            # How far in (the account's resume point, as iPlayer WWW lists it): the card's bar.
+            'percent': str(max(1, int(item['position'] * 100 / item['total'])))
+            if item.get('total') and item.get('position') else '',
             'art.landscape': item['picture'], 'art.fanart': item['picture'], 'tv.logo': '',
             'tv.play': play_command(item['path']), 'tv.iplayer': item.get('programme') or ''}
 
@@ -385,12 +390,29 @@ def play_programme(channel, start):
     return True
 
 
+def resume_at(path):
+    """Where an iPlayer WWW address resumes (its resume_time: Continue
+    watching's, seconds), or 0."""
+    try:
+        return max(0.0, float((parse_qs(urlsplit(path).query).get('resume_time') or ['0'])[0] or 0))
+    except ValueError:
+        return 0.0
+
+
 def play(path):
     """Play an iPlayer WWW address (its items need playing, not running), or
-    open it when it's a list (a programme's episodes)."""
+    open it when it's a list (a programme's episodes). Continue watching's
+    resume where the account left off: iPlayer WWW puts the point only on its
+    own list's items, so opened by address it's passed as the start."""
     if parse_qs(urlsplit(path).query).get('mode') == ['121']:
         import xbmc
         xbmc.executebuiltin('ActivateWindow(Videos,%s,return)' % path)
+        return
+    at = int(resume_at(path))
+    if at >= 5:
+        kodi.jsonrpc('Player.Open', item={'file': path},
+                     options={'resume': {'hours': at // 3600, 'minutes': at % 3600 // 60, 'seconds': at % 60,
+                                         'milliseconds': 0}})
         return
     kodi.jsonrpc('Player.Open', item={'file': path})
 
