@@ -24,14 +24,12 @@ ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplay
          'episodes': 'silo/episodes.png', 'dismiss': 'silo/close.png', 'watchlist_add': 'silo/menu_watchlist_add.png',
          'watchlist_remove': 'silo/menu_watchlist.png', 'rate': 'silo/menu_rate.png',
          'silo_watched': 'silo/watched.png', 'silo_unwatched': 'silo/watched_on.png', 'not_interested': 'silo/close.png',
-         'interested': 'silo/check.png', 'play_resume': 'silo/play_circle.png',
-         'play_start': 'silo/start_over.png', 'more': 'silo/icon_info.png'}
+         'interested': 'silo/check.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
           'unremind': 30269, 'remove_recent': 30168, 'resume': 30272, 'play': 30273, 'watched': 30274,
           'unwatched': 30275, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
           'watchlist_add': 30202, 'watchlist_remove': 30203, 'rate': 30204, 'silo_watched': 30205,
-          'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208, 'play_resume': 30278,
-          'play_start': 30279, 'more': 30280}
+          'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208}
 IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
 
 
@@ -53,7 +51,7 @@ def iplayer_actions(resumable, watched, continuing, programme):
             + (['remove_iplayer'] if continuing else []) + (['episodes'] if programme else []))
 
 
-def publish(values, found, labels=None):
+def publish(values, found):
     # The panel's look: 'home' for Silo's cards (Home's menu colour), else Live TV's glass.
     values.setdefault('style', '')
     for key, value in values.items():
@@ -61,8 +59,7 @@ def publish(values, found, labels=None):
     for n in range(1, SLOTS + 1):
         key = found[n - 1] if n <= len(found) else ''
         kodi.set_property('opt.%d.key' % n, key)
-        label = (labels or {}).get(key) or (kodi.string(LABELS[key]) if key else '')
-        kodi.set_property('opt.%d.label' % n, label)
+        kodi.set_property('opt.%d.label' % n, kodi.string(LABELS[key]) if key else '')
         kodi.set_property('opt.%d.icon' % n, ICONS.get(key, ''))
 
 
@@ -125,42 +122,19 @@ def library_header(kind, dbid):
     return {'title': title, 'times': line, 'plot': details.get('plot') or '', 'picture': picture, 'logo': logo}
 
 
-def clock(seconds):
-    seconds = int(seconds)
-    return '%02d:%02d:%02d' % (seconds // 3600, seconds % 3600 // 60, seconds % 60)
-
-
-def resume_point(kind, dbid):
-    """A film's or episode's resume point in seconds (Kodi's), or 0."""
-    if kind not in ('movie', 'episode'):
-        return 0
-    method, key, answer_key, _ = LIBRARY[kind]
-    details = (kodi.jsonrpc(method, properties=['resume'], **{key: int(dbid)}) or {}).get(answer_key) or {}
-    return (details.get('resume') or {}).get('position') or 0
-
-
-def open_silo(kind, dbid, watched, dismissable, playable=False):
+def open_silo(kind, dbid, watched, dismissable):
     """Open the panel for a Silo title's card (Home's rows, or Kodi's own lists'
-    Silo menu): Silo's card menu as the side panel; playable (the info page's
-    episodes and films) puts Resume / Play from beginning first and More
-    options (Kodi's own menu) last. Whether it opened."""
+    Silo menu): Silo's card menu as the side panel. Whether it opened."""
     from .plugin import ask_service
     title = ask_service('command/card', timeout=20, type=kind, dbid=dbid)
     if title.get('error'):
         kodi.notify(title['error'])
         return False
     found = silo_actions(dismissable, bool(title.get('watchlist')), watched, bool(title.get('not_interested')))
-    labels = {}
-    if playable and kind in ('movie', 'episode'):
-        resume = resume_point(kind, dbid)
-        found = ((['play_resume'] if resume else []) + ['play_start']
-                 + [k for k in found if k != 'not_interested' and k != 'interested'] + ['more'])
-        if resume:
-            labels['play_resume'] = kodi.string(30278) % clock(resume)
     header = library_header(kind, dbid)
     publish(dict(header, channel='', live='', note='', style='home', target=json.dumps({
         'kind': 'silo', 'type': kind, 'dbid': dbid, 'content_id': title['content_id'],
-        'rating': title.get('rating') or 0, 'title': header['title']})), found, labels)
+        'rating': title.get('rating') or 0, 'title': header['title']})), found)
     kodi.log('Options: %s (Silo %s): %s' % (header['title'], kind, ', '.join(found)))
     import xbmc
     xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
@@ -172,13 +146,7 @@ def run_silo(key, target):
     from . import context
     from .plugin import ask_service
     plugin = 'plugin://plugin.video.kodiconnectforsilo/'
-    if key in ('play_resume', 'play_start'):
-        item = {'movieid' if target['type'] == 'movie' else 'episodeid': int(target['dbid'])}
-        kodi.jsonrpc('Player.Open', item=item, options={'resume': key == 'play_resume'})
-    elif key == 'more':
-        xbmc.sleep(200)  # the panel closes first, so Kodi's menu is for the focused card
-        xbmc.executebuiltin('Action(ContextMenu)')
-    elif key == 'dismiss':
+    if key == 'dismiss':
         context._dismiss(target['type'], target['dbid'])
     elif key in ('watchlist_add', 'watchlist_remove'):
         ask_service('command/watchlist', timeout=20, id=target['content_id'],

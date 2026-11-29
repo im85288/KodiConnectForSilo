@@ -86,21 +86,3 @@ def test_a_silo_cards_options_in_its_menus_order():
     assert silo_actions(True, False, False, False) == ['dismiss', 'watchlist_add', 'rate', 'silo_watched',
                                                        'not_interested']
     assert silo_actions(False, True, True, True) == ['watchlist_remove', 'rate', 'silo_unwatched', 'interested']
-
-
-def test_an_info_page_episode_has_play_first_and_more_options_last(monkeypatch):
-    from resources.lib.silokodi import options, plugin
-    props = {}
-    monkeypatch.setattr(options.kodi, 'set_property', props.__setitem__)
-    monkeypatch.setattr(options.kodi, 'string', lambda n: {30278: 'Resume from %s'}.get(n, str(n)))
-    monkeypatch.setattr(options.kodi, 'jsonrpc', lambda method, **params: {
-        'episodedetails': {'resume': {'position': 2185}, 'title': 'Pilot', 'showtitle': 'Yellowjackets',
-                           'season': 1, 'episode': 1, 'art': {}}})
-    monkeypatch.setattr(plugin, 'ask_service', lambda path, **query: {'content_id': 'series-1', 'watchlist': False,
-                                                                      'not_interested': False})
-    import xbmc
-    monkeypatch.setattr(xbmc, 'executebuiltin', lambda command: None, raising=False)
-    assert options.open_silo('episode', '42', False, False, playable=True)
-    keys = [props['opt.%d.key' % n] for n in range(1, 7)]
-    assert keys == ['play_resume', 'play_start', 'watchlist_add', 'rate', 'silo_watched', 'more']
-    assert props['opt.1.label'] == 'Resume from 00:36:25'

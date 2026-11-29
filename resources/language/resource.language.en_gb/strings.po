@@ -697,15 +697,3 @@ msgstr ""
 msgctxt "#30277"
 msgid "Marked watched here; iPlayer didn't take it"
 msgstr ""
-
-msgctxt "#30278"
-msgid "Resume from %s"
-msgstr ""
-
-msgctxt "#30279"
-msgid "Play from beginning"
-msgstr ""
-
-msgctxt "#30280"
-msgid "More options..."
-msgstr ""

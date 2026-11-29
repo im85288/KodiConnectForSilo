@@ -98,10 +98,6 @@ def run(argv):
         # Back on Home (zz_skyline_home.xml): Skyline's TV page, past its preview.
         from .context import home_back
         return home_back()
-    if mode == 'infomenu':
-        # Menu or long OK on Skyline's info page (zz_skyline_home.xml).
-        from .context import info_menu
-        return info_menu()
     if mode == 'homemenu':
         # Home's context menu key (zz_skyline_home.xml).
         from .context import home_menu
