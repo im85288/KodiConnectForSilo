@@ -30,6 +30,23 @@
       <back>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homeback)</back>
     </remote>
   </home>
+  <!-- Skyline's info page (Kodi's video information window): Menu and long OK open
+       the side panel on an episode or film card (KodiConnectForSilo's infomenu), Kodi's
+       own menu elsewhere. The SHIELD remote's menu button is key 0xf200 (61952). -->
+  <movieinformation>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</select>
+    </remote>
+  </movieinformation>
   <window11195>
     <keyboard>
       <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</c>
