@@ -202,6 +202,15 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.44.0 (2026-11-29)
+- **Custom menus' rows kept ready** (`customrows.py`, Skyline 0.40.0): Skyline's custom pages loaded each row from
+  its path as the page opened (an add-on's list started its Python each time, 1.4 s; a network folder reconnected
+  to the NAS). The service lists every add-on and folder widget of the menu (Skin Shortcuts' properties file) and
+  any row asked for, again every 10 minutes (not while a video plays), saved across restarts
+  (`custom_rows.json`); the plugin's `custom_row` hands a row its items at once (0.1 s), each opening or playing
+  its own address. Kodi's library rows load as before. Pictures are unwrapped as the add-on gave them; a folder's
+  files get Kodi's own video thumbnails.
+
 ### v0.43.0 (2026-11-29)
 - **Whole-minute seeks** (`mode=tv_seek`, Skyline 0.39.0): the provider's catch-up starts only on whole minutes, and
   a seek between them reopened the stream two or three times (~2.5 s each, black). Live TV's Left/Right, held
