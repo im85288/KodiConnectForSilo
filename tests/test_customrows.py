@@ -21,12 +21,15 @@ def test_a_listing_becomes_the_rows_items():
         {'label': 'A film', 'file': 'plugin://plugin.video.example/?play=1', 'filetype': 'file',
          'art': {'thumb': 't.jpg'}, 'type': 'movie', 'runtime': 600, 'plot': 'Plot.'},
         {'label': 'A folder', 'file': 'nfs://nas/share/folder/', 'filetype': 'directory', 'type': 'unknown'},
+        {'label': 'A file', 'file': 'nfs://nas/share/a b.mkv', 'filetype': 'file', 'art': {'icon': 'DefaultVideo.png'}},
         {'label': 'No address'}]}
     assert customrows.entries(listing) == [
         {'label': 'A film', 'file': 'plugin://plugin.video.example/?play=1', 'folder': False, 'art': {'thumb': 't.jpg'},
          'plot': 'Plot.', 'runtime': 600, 'type': 'movie'},
         {'label': 'A folder', 'file': 'nfs://nas/share/folder/', 'folder': True, 'art': {}, 'plot': '', 'runtime': 0,
-         'type': ''}]
+         'type': ''},
+        {'label': 'A file', 'file': 'nfs://nas/share/a b.mkv', 'folder': False, 'plot': '', 'runtime': 0, 'type': '',
+         'art': {'icon': 'DefaultVideo.png', 'thumb': 'image://video@nfs%3A%2F%2Fnas%2Fshare%2Fa%20b.mkv/'}}]
 
 
 def test_rows_are_kept_listed_again_after_refresh_and_not_while_playing(monkeypatch):
@@ -84,3 +87,11 @@ def test_the_plugin_asks_the_service_for_its_row(monkeypatch):
     plugin.run(['plugin://plugin.video.kodiconnectforsilo/', '1', '?custom_row=3&p=plugin://x/?mode=list&a=1'])
     assert asked == [('command/custom_row', {'row': 'plugin://x/?mode=list&a=1'})]
     assert added == [('plugin://x/?play=1', False)]
+
+
+def test_pictures_are_unwrapped_as_the_add_on_gave_them():
+    assert customrows.unwrapped('image://https%3a%2f%2fexample.com%2fa.jpg/') == 'https://example.com/a.jpg'
+    assert customrows.unwrapped('image://%2fstorage%2f.kodi%2faddons%2fplugin.x%2ffanart.jpg/') == \
+        '/storage/.kodi/addons/plugin.x/fanart.jpg'
+    assert customrows.unwrapped('image://video@nfs%3a%2f%2fnas%2fa.mkv/') == 'image://video@nfs%3a%2f%2fnas%2fa.mkv/'
+    assert customrows.unwrapped('DefaultVideo.png') == 'DefaultVideo.png'
