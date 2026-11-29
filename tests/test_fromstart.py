@@ -46,19 +46,20 @@ def test_a_programme_not_started_isnt_played(monkeypatch):
     assert not fromstart.play('Sky Sports Main Event', start=2000, now=1500) and not played and notices
 
 
-def test_menu_on_a_channel_card_starts_it_from_the_beginning(monkeypatch):
-    from resources.lib.silokodi import context
-    played, asked = [], []
+def test_menu_on_a_channel_card_opens_the_options_panel(monkeypatch):
+    from resources.lib.silokodi import context, options
+    opened = []
     monkeypatch.setattr(context.kodi, 'jsonrpc', lambda method, **params: {
-        'channeldetails': {'channelid': 3, 'label': 'BBC Two', 'hasarchive': True}})
-    monkeypatch.setattr(fromstart, 'play', lambda name, start=None, now=None: played.append(name) or True)
+        'channeldetails': {'channelid': 3, 'label': 'BBC Two'}})
+    monkeypatch.setattr(options, 'open_for', lambda name, start=None, recent='', now=None: opened.append((name, recent)))
+    assert context.tv_card_menu('3', recent='3') and opened == [('BBC Two', '3')]
 
-    class Dialog(object):
-        def contextmenu(self, options):
-            asked.append(options)
-            return 0
-    monkeypatch.setattr(context.xbmcgui, 'Dialog', Dialog, raising=False)
-    monkeypatch.setattr(context.kodi, 'string', lambda number: str(number))
-    assert context.tv_card_menu('3') and played == ['BBC Two'] and asked == [['30264']]  # a pop-up first
-    assert context.tv_card_menu('3', recent='3') and played == ['BBC Two', 'BBC Two']
-    assert asked[-1] == ['30264', '30168']  # a Recent card: with Remove
+
+def test_the_options_for_a_programme_likeliest_first():
+    from resources.lib.silokodi.options import actions
+    assert actions('now', True, True, False, False, False) == ['from_start', 'live']
+    assert actions('now', False, False, False, False, True) == ['live', 'remove_recent']
+    assert actions('past', True, True, True, False, False) == ['iplayer', 'catchup']
+    assert actions('past', False, False, False, False, False) == []
+    assert actions('future', True, True, True, False, False) == ['remind']
+    assert actions('future', True, True, True, True, True) == ['unremind', 'remove_recent']

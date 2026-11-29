@@ -645,3 +645,31 @@ msgstr ""
 msgctxt "#30264"
 msgid "Start from the beginning"
 msgstr ""
+
+msgctxt "#30265"
+msgid "Watch live"
+msgstr ""
+
+msgctxt "#30266"
+msgid "Watch on iPlayer"
+msgstr ""
+
+msgctxt "#30267"
+msgid "Watch from catch-up"
+msgstr ""
+
+msgctxt "#30268"
+msgid "Set a reminder"
+msgstr ""
+
+msgctxt "#30269"
+msgid "Remove reminder"
+msgstr ""
+
+msgctxt "#30270"
+msgid "From BBC iPlayer"
+msgstr ""
+
+msgctxt "#30271"
+msgid "From catch-up"
+msgstr ""

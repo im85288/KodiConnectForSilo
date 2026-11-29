@@ -201,6 +201,24 @@ def run(argv):
         from . import catchup
         by = params.get('by') or ''
         return catchup.seek(int(by)) if by.lstrip('-').isdigit() else None
+    if mode == 'options':
+        # Menu in Live TV, the guide and the TV page (Skyline's timers and Home keymap):
+        # the options panel (options.py) for the banner's stepped programme, the
+        # guide's (channel and date), or the one on now on the channel shown or playing.
+        from . import banner, iplayer, options
+        if params.get('stepped') == '1':
+            shown = banner.props()
+            if shown['channel'] and shown['start'].isdigit():
+                options.open_for(shown['channel'], int(shown['start']))
+        elif params.get('channel'):
+            options.open_for(params['channel'], iplayer.guide_start(params.get('date') or ''))
+        else:
+            options.open_for(banner.shown_name())
+        return None
+    if mode == 'option':
+        # OK on an action in the options panel.
+        from . import options
+        return options.run(params.get('n') or '')
     if mode == 'from_start':
         # The Menu key in Live TV and the guide (Skyline's timers): from the beginning
         # (fromstart.py): the banner's stepped programme, the guide's, or the one on

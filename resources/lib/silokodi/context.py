@@ -47,25 +47,15 @@ def home_menu(menu_key=False):
 
 
 def tv_card_menu(channel_id, recent=''):
-    """Menu (or long OK) on a TV page card of a channel or a live match: a
-    menu of Start from the beginning (fromstart.py) and, on a Recent channels
-    card, Remove (a pop-up, not at once: starting straight away from a row
-    was confusing). False when it can't start from the beginning (the
-    card's other menu, if any, instead)."""
-    from . import fromstart
-    details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id),
-                            properties=['hasarchive']) or {}).get('channeldetails') or {}
-    if not details or not fromstart.startable(details):
+    """Menu (or long OK) on a TV page card of a channel or a live match: the
+    options panel (options.py), as Menu in Live TV: Start from the beginning,
+    Watch live and, on a Recent channels card, Remove. False when the
+    channel isn't known (the card's other menu, if any, instead)."""
+    details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id)) or {}).get('channeldetails') or {}
+    if not details.get('label'):
         return False
-    name = details.get('label') or ''
-    options = [kodi.string(30264)] + ([kodi.string(30168)] if recent.isdigit() else [])
-    choice = xbmcgui.Dialog().contextmenu(options)
-    if choice == 0:
-        fromstart.play(name)
-    elif choice == 1:
-        from .plugin import forget_channel
-        forget_channel(recent)
-        kodi.set_property('tv.refresh', '1')  # the service rebuilds the TV page's rows
+    from . import options
+    options.open_for(details['label'], recent=recent)
     return True
 
 
