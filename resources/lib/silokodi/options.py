@@ -61,6 +61,8 @@ def open_for(name, start=None, recent='', now=None):
     title = tvrows.without_marks(show.get('title') or show.get('label') or '')
     today = time.localtime(now)[:3]
     values = {'channel': name, 'title': title, 'plot': show.get('plot') or '',
+              # The programme's picture (the guide's), else none; the channel's logo on it.
+              'picture': show.get('thumbnail') or '', 'logo': channel.get('icon') or '',
               'times': '%s – %s' % (banner.at(show['start'], today), banner.at(show['end'], today)),
               'live': '1' if when == 'now' else '', 'note': note(when, startable, bbc),
               'target': json.dumps({'channel': name, 'channelid': channel['channelid'], 'start': int(show['start']),
