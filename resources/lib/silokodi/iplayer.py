@@ -33,6 +33,9 @@ CHANNELS = {'BBC One': 'bbc_one_london', 'BBC Two': 'bbc_two_england', 'BBC News
             'BBC Three': 'bbc_three', 'BBC Four': 'bbc_four'}
 NEAR = 300  # seconds between the guide's start and the BBC's
 KEEP = 15 * 60
+# Match of the Day's list, asked again sooner: each match's highlights go up during
+# the evening, and the row should have them soon after iPlayer does.
+HIGHLIGHTS_KEEP = 3 * 60
 # The categories scanned for Ultra HD programmes (ibl has no UHD list; one
 # scan is ~27 calls, ~10 s, so it is kept UHD_KEEP).
 UHD_CATEGORIES = ('drama-and-soaps', 'films', 'documentaries', 'science-and-nature', 'history', 'comedy',
@@ -54,12 +57,12 @@ def installed():
     return bool((details.get('addon') or {}).get('enabled'))
 
 
-def get(path, **query):
-    """An ibl answer, kept KEEP; {} when it can't be read."""
+def get(path, keep=KEEP, **query):
+    """An ibl answer, kept keep seconds; {} when it can't be read."""
     import requests
     url = IBL + path + ('?' + urlencode(query) if query else '')
     kept = CACHE.get(url)
-    if kept and time.time() - kept[0] < KEEP:
+    if kept and time.time() - kept[0] < keep:
         return kept[1]
     try:
         answer = requests.get(url, headers=AGENT, timeout=15).json()
@@ -104,7 +107,7 @@ def episodes():
     ('match' its name) and the full programmes ('match' ''):
     [{'match', 'pid', 'picture', 'plot', 'day', 'length', 'until'}]."""
     found = []
-    elements = (get('programmes/%s/episodes' % MATCH_OF_THE_DAY, per_page=40, rights='web')
+    elements = (get('programmes/%s/episodes' % MATCH_OF_THE_DAY, keep=HIGHLIGHTS_KEEP, per_page=40, rights='web')
                 .get('programme_episodes') or {}).get('elements') or []
     for episode in elements:
         if not episode.get('id'):

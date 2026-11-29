@@ -180,3 +180,22 @@ def test_a_uhd_series_opens_its_episodes_and_a_film_plays():
     assert (film['card.sub'], film['left']) == ('Ultra HD  ·  HDR', '58 mins')
     www = parse_qs(urlsplit(parse_qs(urlsplit(film['tv.play']).query)['path'][0]).query)
     assert www['mode'] == ['202'] and www['url'] == ['https://www.bbc.co.uk/iplayer/episode/m002m3tle']
+
+
+def test_match_of_the_day_is_asked_again_sooner_than_other_lists(monkeypatch):
+    asked = []
+    monkeypatch.setattr(iplayer, 'CACHE', {})
+
+    class Answer(object):
+        def json(self):
+            return {}
+    import requests
+    monkeypatch.setattr(requests, 'get', lambda url, **kwargs: asked.append(url) or Answer())
+    clock = [1000.0]
+    monkeypatch.setattr(iplayer.time, 'time', lambda: clock[0])
+    iplayer.episodes()
+    iplayer.popular()
+    clock[0] += iplayer.HIGHLIGHTS_KEEP + 1
+    iplayer.episodes()
+    iplayer.popular()
+    assert sum('b007t9y1' in u for u in asked) == 2 and sum('popular' in u for u in asked) == 1
