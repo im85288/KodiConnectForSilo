@@ -50,3 +50,37 @@ def test_rows_are_kept_listed_again_after_refresh_and_not_while_playing(monkeypa
 
 def time_after(rows, path, seconds):
     return max(when for when, _ in rows.kept.values()) + seconds
+
+
+def test_the_plugin_asks_the_service_for_its_row(monkeypatch):
+    from resources.lib.silokodi import plugin
+    asked = []
+    monkeypatch.setattr(plugin, 'ask_service', lambda path, timeout=75, **query: asked.append((path, query)) or {
+        'items': [{'label': 'A', 'file': 'plugin://x/?play=1', 'folder': False, 'art': {'thumb': 't'}}]})
+    monkeypatch.setattr(plugin.xbmcgui.Window, 'getProperty', lambda self, key: 'plugin://x/?mode=list&a=1',
+                        raising=False)
+    class Tag(object):
+        def __getattr__(self, name):
+            return lambda *args: None
+
+    class Item(object):
+        def __init__(self, label, offscreen=False):
+            self.label = label
+
+        def setArt(self, art):
+            pass
+
+        def setProperty(self, key, value):
+            pass
+
+        def getVideoInfoTag(self):
+            return Tag()
+    monkeypatch.setattr(plugin.xbmcgui, 'ListItem', Item, raising=False)
+    added = []
+    monkeypatch.setattr(plugin.xbmcplugin, 'addDirectoryItem', lambda handle, url, item, isFolder: added.append(
+        (url, isFolder)), raising=False)
+    monkeypatch.setattr(plugin.xbmcplugin, 'setContent', lambda *args: None, raising=False)
+    monkeypatch.setattr(plugin.xbmcplugin, 'endOfDirectory', lambda *args, **kwargs: None, raising=False)
+    plugin.run(['plugin://plugin.video.kodiconnectforsilo/', '1', '?custom_row=3&p=plugin://x/?mode=list&a=1'])
+    assert asked == [('command/custom_row', {'row': 'plugin://x/?mode=list&a=1'})]
+    assert added == [('plugin://x/?play=1', False)]

@@ -57,7 +57,7 @@ def custom_row(handle, slot):
     address as before."""
     started = time.time()
     path = xbmcgui.Window(10000).getProperty('silo.custom.%s.path' % slot) if slot.isdigit() else ''
-    answer = ask_service('command/custom_row', timeout=30, path=path) if path else {}
+    answer = ask_service('command/custom_row', timeout=30, row=path) if path else {}
     for entry in answer.get('items') or []:
         item = xbmcgui.ListItem(entry.get('label') or '', offscreen=True)
         item.setArt(entry.get('art') or {})
