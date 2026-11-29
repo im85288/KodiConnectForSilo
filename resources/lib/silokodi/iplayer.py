@@ -88,6 +88,42 @@ def episode_path(pid, title, image='', plot=''):
         ('stream_id', ''), ('resume_time', ''), ('total_time', ''), ('replay_chan_id', '')]))
 
 
+# A simulcast's service (ibl's) and iPlayer WWW's live channel for it: its HD
+# one where there is one (others are the same id).
+LIVE_CHANNELS = {'bbc_one_london': 'bbc_one_hd', 'bbc_three': 'bbc_three_hd', 'bbc_four': 'bbc_four_hd',
+                 'bbc_scotland': 'bbc_scotland_hd', 'bbc_one_scotland': 'bbc_one_scotland_hd',
+                 'bbc_one_wales': 'bbc_one_wales_hd', 'bbc_one_northern_ireland': 'bbc_one_northern_ireland_hd'}
+
+
+def on_air_service(episode):
+    """The service an ibl episode is on now, when its only version is the
+    simulcast (it's still being broadcast), else None."""
+    versions = episode.get('versions') or []
+    if not episode.get('live') or not versions or any(v.get('kind') != 'simulcast' for v in versions):
+        return None
+    return versions[0].get('service_id') or None
+
+
+def live_path(path):
+    """iPlayer WWW's channel address, from the programme's start, for an
+    episode address whose episode is still on air; else None. iPlayer WWW
+    asks for an episode's simulcast as on-demand video, whose 1080p sets
+    don't serve it, so it played at 720p; its channel route asks for live
+    video (1080p)."""
+    query = parse_qs(urlsplit(path).query)
+    url = ''.join(query.get('url') or [])
+    if query.get('mode') != ['202'] or '/iplayer/episode/' not in url:
+        return None
+    pid = url.rstrip('/').rsplit('/', 1)[-1]
+    episodes = get('episodes/%s' % pid, keep=60).get('episodes') or []
+    service = on_air_service(episodes[0]) if episodes else None
+    if not service:
+        return None
+    return 'plugin://%s/?%s' % (ADDON, urlencode([
+        ('url', LIVE_CHANNELS.get(service, service)), ('mode', '203'), ('name', ''.join(query.get('name') or [])),
+        ('iconimage', ''.join(query.get('iconimage') or [])), ('watch_from_start', 'True')]))
+
+
 def play_command(path):
     """This add-on's mode that plays an iPlayer WWW address (cards run it with
     RunPlugin; iPlayer WWW's items need playing, not running)."""
@@ -537,6 +573,11 @@ def play(path):
     if parse_qs(urlsplit(path).query).get('mode') == ['121']:
         import xbmc
         xbmc.executebuiltin('ActivateWindow(Videos,%s,return)' % path)
+        return
+    live = live_path(path)
+    if live:
+        kodi.log('iPlayer: still on air, playing its channel from the start: %s' % parse_qs(urlsplit(live).query)['url'][0])
+        kodi.jsonrpc('Player.Open', item={'file': live})
         return
     at = int(resume_at(path))
     if at >= 5:

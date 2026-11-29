@@ -245,3 +245,27 @@ def test_mark_as_watched_tells_the_bbc_a_play_ended(monkeypatch):
     assert not iplayer.tell_bbc_watched(iplayer.episode_path('m0035mc', 'MasterChef'),
                                         post=lambda url, **kwargs: 1 / 0)
     assert iplayer.duration_seconds('PT1H2M3S') == 3723 and iplayer.duration_seconds('') == 0
+
+
+ON_AIR = {'episodes': [{'id': 'm0035186', 'live': True, 'versions': [
+    {'id': 'm0035185', 'kind': 'simulcast', 'service_id': 'bbc_one_london'}]}]}
+
+
+def test_an_episode_still_on_air_plays_its_hd_channel_from_the_start(monkeypatch):
+    monkeypatch.setattr(iplayer, 'get', lambda path, **query: ON_AIR if path == 'episodes/m0035186' else {})
+    asked = []
+    monkeypatch.setattr(iplayer.kodi, 'jsonrpc', lambda method, **params: asked.append(params))
+    iplayer.play(iplayer.episode_path('m0035186', 'Match of the Day - 29/11/2026', 'pic.jpg'))
+    query = parse_qs(urlsplit(asked[0]['item']['file']).query)
+    assert query['mode'] == ['203'] and query['url'] == ['bbc_one_hd'] and query['watch_from_start'] == ['True']
+    assert query['name'] == ['Match of the Day - 29/11/2026'] and 'options' not in asked[0]
+
+
+def test_an_episode_with_an_on_demand_version_plays_as_before(monkeypatch):
+    finished = {'episodes': [{'id': 'm0035186', 'live': False, 'versions': [{'id': 'm0035190', 'kind': 'original'}]}]}
+    monkeypatch.setattr(iplayer, 'get', lambda path, **query: finished)
+    asked = []
+    monkeypatch.setattr(iplayer.kodi, 'jsonrpc', lambda method, **params: asked.append(params))
+    path = iplayer.episode_path('m0035186', 'Match of the Day')
+    iplayer.play(path)
+    assert asked[0]['item']['file'] == path
