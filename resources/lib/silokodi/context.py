@@ -146,31 +146,13 @@ def library_menu(listitem):
 
 
 def card_menu(kind, dbid, watched, dismissable):
-    """Netflix's card menu, with Silo's lists: Remove from Continue Watching
-    (a card there), the watchlist, a rating, watched or not, and Not
-    interested (Silo's recommendations then leave the title out). An
-    episode's card acts on its show, but for Mark watched."""
-    title = ask_service('command/card', timeout=20, type=kind, dbid=dbid)
-    if title.get('error'):
-        kodi.notify(title['error'])
-        return
-    content_id, plugin = title['content_id'], 'plugin://plugin.video.kodiconnectforsilo/'
-    entries = []
-    if dismissable:
-        entries.append((kodi.string(30180), lambda: _dismiss(kind, dbid)))
-    entries.append((kodi.string(30203 if title.get('watchlist') else 30202),
-                    lambda: ask_service('command/watchlist', timeout=20, id=content_id,
-                                        add='0' if title.get('watchlist') else '1')))
-    entries.append((kodi.string(30204), lambda: xbmc.executebuiltin(
-        'RunPlugin(%s?mode=rate&id=%s&current=%s)' % (plugin, content_id, title.get('rating') or 0))))
-    entries.append((kodi.string(30206 if watched else 30205), lambda: xbmc.executebuiltin(
-        'RunPlugin(%s?mode=mark&type=%s&dbid=%s&action=%s)' % (plugin, kind, dbid,
-                                                                'unwatched' if watched else 'watched'))))
-    marked = title.get('not_interested')
-    entries.append((kodi.string(30208 if marked else 30207), lambda: _not_interested(content_id, not marked)))
-    chosen = xbmcgui.Dialog().contextmenu([label for label, _ in entries])
-    if chosen >= 0:
-        entries[chosen][1]()
+    """Netflix's card menu, with Silo's lists, as Live TV's side panel
+    (options.open_silo): Remove from Continue Watching (a card there), the
+    watchlist, a rating, watched or not, and Not interested (Silo's
+    recommendations then leave the title out). An episode's card acts on its
+    show, but for Mark watched."""
+    from . import options
+    options.open_silo(kind, dbid, watched, dismissable)
 
 
 def _not_interested(content_id, marked):

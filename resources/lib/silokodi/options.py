@@ -21,10 +21,15 @@ ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplay
          'catchup': 'silo/play_circle.png', 'remind': 'silo/icon_info.png', 'unremind': 'silo/icon_info.png',
          'remove_recent': 'silo/close.png', 'resume': 'silo/play_circle.png', 'play': 'silo/play_circle.png',
          'watched': 'silo/icon_info.png', 'unwatched': 'silo/icon_info.png', 'remove_iplayer': 'silo/close.png',
-         'episodes': 'silo/icon_info.png'}
+         'episodes': 'silo/icon_info.png', 'dismiss': 'silo/close.png', 'watchlist_add': 'silo/icon_info.png',
+         'watchlist_remove': 'silo/close.png', 'rate': 'silo/icon_info.png', 'silo_watched': 'silo/icon_info.png',
+         'silo_unwatched': 'silo/icon_info.png', 'not_interested': 'silo/close.png',
+         'interested': 'silo/icon_info.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
           'unremind': 30269, 'remove_recent': 30168, 'resume': 30272, 'play': 30273, 'watched': 30274,
-          'unwatched': 30275, 'remove_iplayer': 30263, 'episodes': 30276}
+          'unwatched': 30275, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
+          'watchlist_add': 30202, 'watchlist_remove': 30203, 'rate': 30204, 'silo_watched': 30205,
+          'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208}
 IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
 
 
@@ -80,6 +85,78 @@ def open_iplayer_card(card):
     import xbmc
     xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
     return True
+
+
+def silo_actions(dismissable, on_watchlist, watched, not_interested):
+    """A Silo title's card actions (Silo's card menu), in its order."""
+    return ((['dismiss'] if dismissable else []) + ['watchlist_remove' if on_watchlist else 'watchlist_add', 'rate',
+            'silo_unwatched' if watched else 'silo_watched', 'interested' if not_interested else 'not_interested'])
+
+
+LIBRARY = {'movie': ('VideoLibrary.GetMovieDetails', 'movieid', 'moviedetails',
+                     ['title', 'art', 'plot', 'year', 'genre']),
+           'tvshow': ('VideoLibrary.GetTVShowDetails', 'tvshowid', 'tvshowdetails',
+                      ['title', 'art', 'plot', 'year', 'genre']),
+           'episode': ('VideoLibrary.GetEpisodeDetails', 'episodeid', 'episodedetails',
+                       ['title', 'showtitle', 'season', 'episode', 'art', 'plot'])}
+
+
+def library_header(kind, dbid):
+    """The panel's header for a library title: its picture, title logo, name,
+    its episode (or year and genres) and plot, from Kodi's library."""
+    method, key, answer_key, fields = LIBRARY[kind]
+    details = (kodi.jsonrpc(method, properties=fields, **{key: int(dbid)}) or {}).get(answer_key) or {}
+    art = details.get('art') or {}
+    if kind == 'episode':
+        title = details.get('showtitle') or details.get('title') or ''
+        line = 'S%02dE%02d · %s' % (details.get('season') or 0, details.get('episode') or 0, details.get('title') or '')
+        picture = art.get('tvshow.landscape') or art.get('tvshow.fanart') or art.get('thumb') or ''
+        logo = art.get('tvshow.clearlogo') or ''
+    else:
+        title = details.get('title') or ''
+        line = ' · '.join(part for part in [str(details.get('year') or '')] + (details.get('genre') or [])[:2] if part)
+        picture = art.get('landscape') or art.get('fanart') or ''
+        logo = art.get('clearlogo') or ''
+    return {'title': title, 'times': line, 'plot': details.get('plot') or '', 'picture': picture, 'logo': logo}
+
+
+def open_silo(kind, dbid, watched, dismissable):
+    """Open the panel for a Silo title's card (Home's rows, or Kodi's own lists'
+    Silo menu): Silo's card menu as the side panel. Whether it opened."""
+    from .plugin import ask_service
+    title = ask_service('command/card', timeout=20, type=kind, dbid=dbid)
+    if title.get('error'):
+        kodi.notify(title['error'])
+        return False
+    found = silo_actions(dismissable, bool(title.get('watchlist')), watched, bool(title.get('not_interested')))
+    header = library_header(kind, dbid)
+    publish(dict(header, channel='', live='', note='', target=json.dumps({
+        'kind': 'silo', 'type': kind, 'dbid': dbid, 'content_id': title['content_id'],
+        'rating': title.get('rating') or 0, 'title': header['title']})), found)
+    kodi.log('Options: %s (Silo %s): %s' % (header['title'], kind, ', '.join(found)))
+    import xbmc
+    xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
+    return True
+
+
+def run_silo(key, target):
+    import xbmc
+    from . import context
+    from .plugin import ask_service
+    plugin = 'plugin://plugin.video.kodiconnectforsilo/'
+    if key == 'dismiss':
+        context._dismiss(target['type'], target['dbid'])
+    elif key in ('watchlist_add', 'watchlist_remove'):
+        ask_service('command/watchlist', timeout=20, id=target['content_id'],
+                    add='1' if key == 'watchlist_add' else '0')
+    elif key == 'rate':
+        xbmc.executebuiltin('RunPlugin(%s?mode=rate&id=%s&current=%s)' % (plugin, target['content_id'],
+                                                                         target.get('rating') or 0))
+    elif key in ('silo_watched', 'silo_unwatched'):
+        xbmc.executebuiltin('RunPlugin(%s?mode=mark&type=%s&dbid=%s&action=%s)' % (
+            plugin, target['type'], target['dbid'], 'watched' if key == 'silo_watched' else 'unwatched'))
+    elif key in ('not_interested', 'interested'):
+        context._not_interested(target['content_id'], key == 'not_interested')
 
 
 def run_iplayer(key, target):
@@ -157,6 +234,8 @@ def run(n):
     kodi.log('Options: %s on %s' % (key, target.get('title')))
     if target.get('kind') == 'iplayer':
         return run_iplayer(key, target)
+    if target.get('kind') == 'silo':
+        return run_silo(key, target)
     if key == 'from_start':
         if fromstart.play(target['channel'], target['start']):
             xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)

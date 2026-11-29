@@ -79,3 +79,10 @@ def test_mark_as_watched_sets_kodis_play_count(monkeypatch):
     options.run_iplayer('watched', {'kind': 'iplayer', 'path': 'plugin://plugin.video.iplayerwww/?url=x&mode=202'})
     assert asked == [('Files.SetFileDetails', {'file': 'plugin://plugin.video.iplayerwww/?url=x&mode=202',
                                                'media': 'video', 'playcount': 1})]
+
+
+def test_a_silo_cards_options_in_its_menus_order():
+    from resources.lib.silokodi.options import silo_actions
+    assert silo_actions(True, False, False, False) == ['dismiss', 'watchlist_add', 'rate', 'silo_watched',
+                                                       'not_interested']
+    assert silo_actions(False, True, True, True) == ['watchlist_remove', 'rate', 'silo_unwatched', 'interested']

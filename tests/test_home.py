@@ -206,38 +206,46 @@ def test_the_plugin_sends_the_relays_token(monkeypatch):
     assert asked == ['http://127.0.0.1:%d/command/sync?token=secret' % plugin.relay_port()]
 
 
-def test_the_home_menu_key_offers_remove_on_a_continue_watching_card(monkeypatch):
-    labels = {'ListItem.Property(home.dismiss)': '1', 'ListItem.Property(home.type)': 'episode',
-              'ListItem.Property(home.dbid)': '42'}
-    asked, ran = [], []
+def silo_panel(monkeypatch, labels, card):
+    """Home's Menu key on a Silo card, with the service's answer card: the side
+    panel's properties, the service's questions and Kodi builtins run."""
+    from resources.lib.silokodi import options, plugin
+    props, asked, ran = {}, [], []
     monkeypatch.setattr(context.xbmc, 'getInfoLabel', lambda label: labels.get(label, ''))
     monkeypatch.setattr(context.xbmc, 'executebuiltin', ran.append)
-    monkeypatch.setattr(context.xbmcgui, 'Dialog', lambda: type('D', (), {'contextmenu': lambda self, items: 0})())
-    card = {'content_id': 'series-1', 'watchlist': False, 'rating': 0, 'not_interested': False}
-    monkeypatch.setattr(context, 'ask_service',
-                        lambda path, **query: asked.append((path, query)) or (card if path == 'command/card' else {}))
+    monkeypatch.setattr(options.kodi, 'set_property', props.__setitem__)
+    monkeypatch.setattr(options.kodi, 'get_property', lambda key: props.get(key, ''))
+    monkeypatch.setattr(options.kodi, 'jsonrpc', lambda method, **params: {})
+    ask = lambda path, **query: asked.append((path, query)) or (card if path == 'command/card' else {})
+    monkeypatch.setattr(plugin, 'ask_service', ask)
+    monkeypatch.setattr(context, 'ask_service', ask)
     context.home_menu()
+    return props, asked, ran
+
+
+def test_the_home_menu_key_offers_remove_on_a_continue_watching_card(monkeypatch):
+    from resources.lib.silokodi import options
+    labels = {'ListItem.Property(home.dismiss)': '1', 'ListItem.Property(home.type)': 'episode',
+              'ListItem.Property(home.dbid)': '42'}
+    props, asked, ran = silo_panel(monkeypatch, labels, {'content_id': 'series-1', 'watchlist': False,
+                                                         'rating': 0, 'not_interested': False})
+    assert props['opt.1.key'] == 'dismiss' and 'ActivateWindow(%d)' % options.WINDOW in ran
+    options.run('1')
     assert asked == [('command/card', {'timeout': 20, 'type': 'episode', 'dbid': '42'}),
-                     ('command/dismiss', {'timeout': 20, 'type': 'episode', 'dbid': '42'})] and ran == []
+                     ('command/dismiss', {'timeout': 20, 'type': 'episode', 'dbid': '42'})]
 
 
 def test_the_card_menu_marks_a_title_not_interested(monkeypatch):
+    from resources.lib.silokodi import options
     labels = {'ListItem.Property(home.type)': 'movie', 'ListItem.Property(home.dbid)': '7'}
-    asked, shown, notes = [], [], []
-    monkeypatch.setattr(context.xbmc, 'getInfoLabel', lambda label: labels.get(label, ''))
+    notes = []
     monkeypatch.setattr(context.kodi, 'notify', notes.append)
-
-    class Dialog(object):
-        def contextmenu(self, items):
-            shown.extend(items)
-            return len(items) - 1  # the last: Not interested
-    monkeypatch.setattr(context.xbmcgui, 'Dialog', Dialog)
-    card = {'content_id': 'movie-1', 'watchlist': True, 'rating': 4, 'not_interested': False}
-    monkeypatch.setattr(context, 'ask_service',
-                        lambda path, **query: asked.append((path, query)) or (card if path == 'command/card' else {}))
-    context.home_menu()
+    props, asked, _ = silo_panel(monkeypatch, labels, {'content_id': 'movie-1', 'watchlist': True, 'rating': 4,
+                                                       'not_interested': False})
     # Not on Continue Watching: no Remove; on the watchlist: Remove from Watchlist.
-    assert len(shown) == 4 and shown[0] == context.kodi.string(30203)
+    keys = [props.get('opt.%d.key' % n) for n in range(1, 7)]
+    assert keys == ['watchlist_remove', 'rate', 'silo_watched', 'not_interested', '', '']
+    options.run('4')
     assert asked[-1] == ('command/not_interested', {'timeout': 20, 'id': 'movie-1', 'on': '1'})
     assert notes
 
