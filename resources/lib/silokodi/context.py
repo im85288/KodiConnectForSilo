@@ -38,11 +38,18 @@ def home_menu(menu_key=False):
         return
     kind = xbmc.getInfoLabel('ListItem.Property(home.type)')
     dbid = xbmc.getInfoLabel('ListItem.Property(home.dbid)')
-    if kind not in ('movie', 'tvshow', 'episode') or not dbid.isdigit():
+    playcount = xbmc.getInfoLabel('ListItem.Property(home.playcount)')
+    if not kind:
+        # A card of a row the add-on lists (Trending This Week, Popular on
+        # Netflix...) is a library item: its own type and id.
+        kind, dbid = xbmc.getInfoLabel('ListItem.DBType'), xbmc.getInfoLabel('ListItem.DBID')
+        playcount = xbmc.getInfoLabel('ListItem.PlayCount')
+    if kind not in ('movie', 'tvshow', 'episode') or not dbid.isdigit() or int(dbid) <= 0:
         xbmc.executebuiltin('Action(ContextMenu)')
         return
-    card_menu(kind, dbid, xbmc.getInfoLabel('ListItem.Property(home.playcount)') not in ('', '0'),
-              bool(xbmc.getInfoLabel('ListItem.Property(home.dismiss)')))
+    card_menu(kind, dbid, playcount not in ('', '0'),
+              bool(xbmc.getInfoLabel('ListItem.Property(home.dismiss)') or
+                   xbmc.getInfoLabel('ListItem.Property(silo.dismiss)')))
 
 
 def info_menu():
