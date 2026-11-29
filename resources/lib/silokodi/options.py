@@ -176,7 +176,13 @@ def run_silo(key, target):
         item = {'movieid' if target['type'] == 'movie' else 'episodeid': int(target['dbid'])}
         kodi.jsonrpc('Player.Open', item=item, options={'resume': key == 'play_resume'})
     elif key == 'more':
-        xbmc.sleep(200)  # the panel closes first, so Kodi's menu is for the focused card
+        # Kodi's own menu for the focused card, once the panel has closed: sent
+        # while it's still closing, the action goes to the panel and is lost.
+        for _ in range(30):
+            if not xbmc.getCondVisibility('Window.IsVisible(%d)' % WINDOW):
+                break
+            xbmc.sleep(50)
+        xbmc.sleep(100)
         xbmc.executebuiltin('Action(ContextMenu)')
     elif key == 'dismiss':
         context._dismiss(target['type'], target['dbid'])
