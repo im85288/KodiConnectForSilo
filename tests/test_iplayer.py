@@ -217,3 +217,14 @@ def test_played_highlights_get_the_watched_tick(tmp_path):
     cards = iplayer.mark_watched([{'tv.play': iplayer.play_command(played)},
                                   {'tv.play': iplayer.play_command(iplayer.episode_path('m0035xx', 'Other'))}], seen)
     assert [c.get('playcount') for c in cards] == ['1', None]
+
+
+def test_continue_watching_cards_name_their_episode():
+    card = iplayer.continue_card({'title': 'MasterChef: The Professionals', 'left': 'next episode', 'path': 'p',
+                                  'plot': 'MasterChef: The Professionals - Series 19: Episode 2', 'picture': ''})
+    assert (card['card.sub'], card['left']) == ('Series 19: Episode 2', 'Next episode')
+    card = iplayer.continue_card({'title': 'Match of the Day', 'left': 'next episode', 'path': 'p',
+                                  'plot': 'Match of the Day - Crystal Palace v Hull City Highlights', 'picture': ''})
+    assert card['card.sub'] == 'Crystal Palace v Hull City Highlights'
+    assert iplayer.continue_card({'title': 'Kin', 'left': '', 'path': 'p', 'plot': 'Drama.', 'picture': ''})[
+        'card.sub'] == 'BBC iPlayer'

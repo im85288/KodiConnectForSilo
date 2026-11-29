@@ -313,10 +313,20 @@ def remove_watching(programme):
     xbmc.executebuiltin('RunPlugin(plugin://%s/?mode=301&episode_id=%s&url=url)' % (ADDON, programme))
 
 
+def episode_line(title, plot):
+    """Which episode a Continue watching item is (iPlayer WWW's description
+    is "Programme - Episode": "Series 19: Episode 2", a match's highlights),
+    else ''."""
+    prefix = '%s - ' % title
+    return plot[len(prefix):].strip() if title and plot.startswith(prefix) else ''
+
+
 def continue_card(item):
     left = item['left'][:1].upper() + item['left'][1:] if item['left'] else ''
-    return {'type': 'tv', 'label': item['title'], 'card.title': item['title'], 'card.sub': 'BBC iPlayer',
-            'card.wide_sub': 'BBC iPlayer', 'hero.title': item['title'], 'hero.meta': 'BBC iPlayer',
+    # As Silo's Continue Watching: the programme, its episode, then where you are.
+    sub = episode_line(item['title'], item['plot']) or 'BBC iPlayer'
+    return {'type': 'tv', 'label': item['title'], 'card.title': item['title'], 'card.sub': sub,
+            'card.wide_sub': sub, 'hero.title': item['title'], 'hero.meta': 'BBC iPlayer',
             'hero.facts': left, 'plot': item['plot'], 'left': left,
             # How far in (the account's resume point, as iPlayer WWW lists it): the card's bar.
             'percent': str(max(1, int(item['position'] * 100 / item['total'])))
