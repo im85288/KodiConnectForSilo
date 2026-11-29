@@ -19,9 +19,10 @@ import threading
 import time
 from urllib.parse import quote, unquote
 
-from . import kodi
+from . import fileio, kodi
 
 REFRESH = 10 * 60
+SAVED = 'custom_rows.json'  # the kept rows, so they're ready at once after Kodi restarts
 LIMIT = 40
 CACHED = ('plugin://', 'nfs://', 'smb://', '/')
 WIDGET = re.compile(r'^widgetPath(\.\d+)?$')
@@ -87,25 +88,65 @@ def entries(listing):
 
 
 class CustomRows(object):
-    def __init__(self, list_directory=None, playing=None):
+    def __init__(self, list_directory=None, playing=None, saved=None):
         self.list_directory = list_directory or self.ask_kodi
         self.playing = playing or (lambda: False)
+        self.saved = saved
         self.kept = {}  # path: (when listed, items)
+        self.listing = {}  # path: an Event set once its listing ends (one listing a row at a time)
         self.lock = threading.Lock()
+        self.read_saved()
+
+    def saved_path(self):
+        return self.saved if self.saved is not None else os.path.join(kodi.profile_dir(), SAVED)
+
+    def read_saved(self):
+        """The rows kept before Kodi restarted: shown at once, listed again
+        when the refresh reaches them (their times kept)."""
+        try:
+            with open(self.saved_path(), encoding='utf-8') as handle:
+                saved = json.load(handle)
+            self.kept = {path: (float(when), items) for path, (when, items) in saved.items()}
+        except (OSError, ValueError, TypeError):
+            self.kept = {}
+
+    def save(self):
+        with self.lock:
+            kept = dict(self.kept)
+        try:
+            fileio.write_json(self.saved_path(), kept)
+        except OSError as error:
+            kodi.log_warning('Custom rows: not saved: %s' % error)
 
     @staticmethod
     def ask_kodi(path):
         return kodi.jsonrpc('Files.GetDirectory', directory=path, media='video', properties=FIELDS)
 
     def load(self, path):
+        """List a row (and keep it); while it's being listed already, wait
+        for that listing instead of starting another."""
+        with self.lock:
+            busy = self.listing.get(path)
+            if not busy:
+                self.listing[path] = threading.Event()
+        if busy:
+            busy.wait(60)
+            with self.lock:
+                kept = self.kept.get(path)
+            return kept[1] if kept else None
         started = time.time()
         try:
             items = entries(self.list_directory(path))
         except Exception as error:  # the row keeps what it had
             kodi.log_warning('Custom row: listing failed: %s' % error)
-            return None
+            items = None
         with self.lock:
-            self.kept[path] = (time.time(), items)
+            if items is not None:
+                self.kept[path] = (time.time(), items)
+            self.listing.pop(path).set()
+        if items is None:
+            return None
+        self.save()
         kodi.log('Custom row: %d items listed in %.1f s (%s)' % (len(items), time.time() - started,
                                                                 path.split('://')[0] if '://' in path else 'folder'))
         return items

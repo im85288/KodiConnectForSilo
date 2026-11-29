@@ -32,10 +32,11 @@ def test_a_listing_becomes_the_rows_items():
          'art': {'icon': 'DefaultVideo.png', 'thumb': 'image://video@nfs%3A%2F%2Fnas%2Fshare%2Fa%20b.mkv/'}}]
 
 
-def test_rows_are_kept_listed_again_after_refresh_and_not_while_playing(monkeypatch):
+def test_rows_are_kept_listed_again_after_refresh_and_not_while_playing(monkeypatch, tmp_path):
     asked, playing = [], [False]
     rows = customrows.CustomRows(list_directory=lambda path: asked.append(path) or {'files': [
-        {'label': path, 'file': path + '1', 'filetype': 'file'}]}, playing=lambda: playing[0])
+        {'label': path, 'file': path + '1', 'filetype': 'file'}]}, playing=lambda: playing[0],
+        saved=str(tmp_path / 'rows.json'))
     monkeypatch.setattr(rows, 'paths', lambda: ['plugin://a/', 'nfs://b/'])
     rows.refresh(now=1000)
     assert asked == ['plugin://a/', 'nfs://b/']
@@ -95,3 +96,34 @@ def test_pictures_are_unwrapped_as_the_add_on_gave_them():
         '/storage/.kodi/addons/plugin.x/fanart.jpg'
     assert customrows.unwrapped('image://video@nfs%3a%2f%2fnas%2fa.mkv/') == 'image://video@nfs%3a%2f%2fnas%2fa.mkv/'
     assert customrows.unwrapped('DefaultVideo.png') == 'DefaultVideo.png'
+
+
+def test_kept_rows_are_ready_after_a_restart(tmp_path):
+    saved = str(tmp_path / 'rows.json')
+    rows = customrows.CustomRows(list_directory=lambda path: {'files': [{'label': 'A', 'file': 'f', 'filetype': 'file'}]},
+                                 saved=saved)
+    rows.items('plugin://a/')
+    again = customrows.CustomRows(list_directory=lambda path: 1 / 0, saved=saved)  # not asked: it was saved
+    assert [i['label'] for i in again.items('plugin://a/')] == ['A']
+
+
+def test_a_row_being_listed_is_waited_for_not_listed_twice(tmp_path):
+    import threading
+    started, release, asked = threading.Event(), threading.Event(), []
+
+    def slow(path):
+        asked.append(path)
+        started.set()
+        release.wait(5)
+        return {'files': [{'label': 'A', 'file': 'f', 'filetype': 'file'}]}
+    rows = customrows.CustomRows(list_directory=slow, saved=str(tmp_path / 'rows.json'))
+    background = threading.Thread(target=rows.load, args=('plugin://a/',))
+    background.start()
+    started.wait(5)
+    answer = []
+    asking = threading.Thread(target=lambda: answer.append(rows.items('plugin://a/')))
+    asking.start()
+    release.set()
+    background.join(5)
+    asking.join(5)
+    assert asked == ['plugin://a/'] and [i['label'] for i in answer[0]] == ['A']
