@@ -21,7 +21,7 @@ def home_menu(menu_key=False):
     recent = xbmc.getInfoLabel('ListItem.Property(home.tv.recent)')
     from .tvrows import card_channel
     channel_id = card_channel(xbmc.getInfoLabel('ListItem.Property(home.tv.play)'))
-    if channel_id is not None and tv_card_menu(channel_id, '' if menu_key else recent):
+    if channel_id is not None and tv_card_menu(channel_id, recent):
         return
     if recent.isdigit():  # the TV page's Recent channels: leave one out, as the OK screen's row can
         if xbmcgui.Dialog().contextmenu([kodi.string(30168)]) == 0:
@@ -47,25 +47,25 @@ def home_menu(menu_key=False):
 
 
 def tv_card_menu(channel_id, recent=''):
-    """Menu on a TV page card of a channel or a live match: from the
-    beginning (fromstart.py), as Menu in Live TV, at once; long OK on a
-    Recent channels card (recent given) a menu of that and Remove. False when it can't start from
-    the beginning (the card's other menu, if any, instead)."""
+    """Menu (or long OK) on a TV page card of a channel or a live match: a
+    menu of Start from the beginning (fromstart.py) and, on a Recent channels
+    card, Remove (a pop-up, not at once: starting straight away from a row
+    was confusing). False when it can't start from the beginning (the
+    card's other menu, if any, instead)."""
     from . import fromstart
     details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id),
                             properties=['hasarchive']) or {}).get('channeldetails') or {}
     if not details or not fromstart.startable(details):
         return False
     name = details.get('label') or ''
-    if recent.isdigit():
-        choice = xbmcgui.Dialog().contextmenu([kodi.string(30264), kodi.string(30168)])
-        if choice == 1:
-            from .plugin import forget_channel
-            forget_channel(recent)
-            kodi.set_property('tv.refresh', '1')  # the service rebuilds the TV page's rows
-        if choice != 0:
-            return True
-    fromstart.play(name)
+    options = [kodi.string(30264)] + ([kodi.string(30168)] if recent.isdigit() else [])
+    choice = xbmcgui.Dialog().contextmenu(options)
+    if choice == 0:
+        fromstart.play(name)
+    elif choice == 1:
+        from .plugin import forget_channel
+        forget_channel(recent)
+        kodi.set_property('tv.refresh', '1')  # the service rebuilds the TV page's rows
     return True
 
 

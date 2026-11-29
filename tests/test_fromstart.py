@@ -59,6 +59,6 @@ def test_menu_on_a_channel_card_starts_it_from_the_beginning(monkeypatch):
             return 0
     monkeypatch.setattr(context.xbmcgui, 'Dialog', Dialog, raising=False)
     monkeypatch.setattr(context.kodi, 'string', lambda number: str(number))
-    assert context.tv_card_menu('3') and played == ['BBC Two'] and asked == []  # straight away
+    assert context.tv_card_menu('3') and played == ['BBC Two'] and asked == [['30264']]  # a pop-up first
     assert context.tv_card_menu('3', recent='3') and played == ['BBC Two', 'BBC Two']
-    assert asked == [['30264', '30168']]  # a Recent card: with Remove
+    assert asked[-1] == ['30264', '30168']  # a Recent card: with Remove
