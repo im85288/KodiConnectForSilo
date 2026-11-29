@@ -165,6 +165,12 @@ def run(argv):
         if banner.play():
             xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
         return None
+    if mode == 'tv_seek':
+        # Live TV's Left / Right while behind live (catch-up), held, and the
+        # overlay's bar: seek to a whole minute (catchup.minute_step).
+        from . import catchup
+        by = params.get('by') or ''
+        return catchup.seek(int(by)) if by.lstrip('-').isdigit() else None
     if mode == 'forget_channel':
         return forget_channel(params.get('id'))
     if mode == 'iplayer':

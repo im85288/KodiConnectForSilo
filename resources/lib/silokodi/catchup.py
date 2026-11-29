@@ -114,3 +114,30 @@ def reload_live_tv(pause=8):
     xbmc.Monitor().waitForAbort(pause)
     kodi.jsonrpc('Addons.SetAddonEnabled', addonid='pvr.iptvsimple', enabled=True)
     kodi.log('Catch-up: reloaded Live TV')
+
+
+# ----- seeking (the skin's Left / Right, held, and the overlay's bar) -----
+
+def minute_step(by, position):
+    """The seconds to seek by for a step of by seconds from position (the
+    picture's clock time, PVR.TimeShiftCur: "8:03:13"), landing on a whole
+    minute in the step's direction; by itself when position isn't known.
+    The provider's catch-up starts only on whole minutes (catchup_granularity
+    60): a seek to 08:01:17 opens 08:01 and Kodi seeks again for the rest,
+    reopening the same minute two or three times, ~2.5 s each, the picture
+    black meanwhile; a seek to 08:02:00 opens once."""
+    parts = (position or '').strip().split(':')
+    if len(parts) < 2 or not all(p.isdigit() for p in parts):
+        return by
+    second = int(parts[-1]) if len(parts) == 3 else 0
+    landing = (second + by) % 60
+    return by + (60 - landing) % 60 if by > 0 else by - landing
+
+
+def seek(by):
+    """Seek the playing channel by about by seconds, to a whole minute."""
+    import xbmc
+    from . import kodi
+    step = minute_step(by, xbmc.getInfoLabel('PVR.TimeShiftCur'))
+    kodi.jsonrpc('Player.Seek', playerid=1, value={'seconds': step})
+

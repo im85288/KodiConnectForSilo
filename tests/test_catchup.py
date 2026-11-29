@@ -43,3 +43,15 @@ def test_uhd_channels_let_their_audio_through():
     assert '#EXTINF:-1 tvg-id="c"' in rewritten                  # UHD only in its logo's address
     assert rewritten.count('realtime=') == 3                      # the tagged one isn't tagged twice
     assert catchup.rewrite(rewritten) == (rewritten, 0)
+
+
+def test_a_seek_lands_on_a_whole_minute_in_its_direction():
+    from resources.lib.silokodi.catchup import minute_step
+    assert minute_step(30, '8:01:47') == 73      # to 08:03:00, at least 30 s on
+    assert minute_step(30, '8:03:00') == 60
+    assert minute_step(-10, '8:01:47') == -47    # back to 08:01:00
+    assert minute_step(-10, '8:01:05') == -65    # at least 10 s back: 08:00:00
+    assert minute_step(-10, '8:01:00') == -60
+    assert minute_step(300, '8:01:13') == 347    # held: 5 minutes on, to 08:07:00
+    assert minute_step(-300, '8:01:13') == -313  # held: back to 07:56:00
+    assert minute_step(30, '') == 30             # position unknown: as asked
