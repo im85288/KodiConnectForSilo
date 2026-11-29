@@ -48,15 +48,21 @@ def home_menu(menu_key=False):
 def info_menu():
     """Menu or long OK on Skyline's info page (Kodi's video information window):
     on an episode or film card, the side panel (play, Silo's lists, More
-    options: Kodi's own menu); anywhere else, Kodi's own menu."""
-    kind = xbmc.getInfoLabel('ListItem.DBType')
-    dbid = xbmc.getInfoLabel('ListItem.DBID')
+    options: Kodi's own menu); anywhere else, Kodi's own menu. The focused
+    card of a row (the season's episodes) comes first: ListItem is the item
+    the page was opened for, not the card in focus."""
+    item = 'ListItem.%s'
+    focused = xbmc.getInfoLabel('System.CurrentControlId')
+    if focused.isdigit() and xbmc.getInfoLabel('Container(%s).ListItem.DBID' % focused):
+        item = 'Container(%s).ListItem.%%s' % focused
+    kind = xbmc.getInfoLabel(item % 'DBType')
+    dbid = xbmc.getInfoLabel(item % 'DBID')
     if kind not in ('movie', 'episode') or not dbid.isdigit() or int(dbid) <= 0:
         xbmc.executebuiltin('Action(ContextMenu)')
         return
     from . import options
-    if not options.open_silo(kind, dbid, xbmc.getCondVisibility('Integer.IsGreater(ListItem.PlayCount,0)'), False,
-                             playable=True):
+    if not options.open_silo(kind, dbid, xbmc.getCondVisibility('Integer.IsGreater(%s,0)' % (item % 'PlayCount')),
+                             False, playable=True):
         xbmc.executebuiltin('Action(ContextMenu)')
 
 
