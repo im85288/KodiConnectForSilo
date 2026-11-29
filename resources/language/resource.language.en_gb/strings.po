@@ -673,3 +673,23 @@ msgstr ""
 msgctxt "#30271"
 msgid "From catch-up"
 msgstr ""
+
+msgctxt "#30272"
+msgid "Resume"
+msgstr ""
+
+msgctxt "#30273"
+msgid "Play"
+msgstr ""
+
+msgctxt "#30274"
+msgid "Mark as watched"
+msgstr ""
+
+msgctxt "#30275"
+msgid "Mark as unwatched"
+msgstr ""
+
+msgctxt "#30276"
+msgid "All episodes"
+msgstr ""

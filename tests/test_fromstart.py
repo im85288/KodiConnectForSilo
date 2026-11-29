@@ -63,3 +63,19 @@ def test_the_options_for_a_programme_likeliest_first():
     assert actions('past', False, False, False, False, False) == []
     assert actions('future', True, True, True, False, False) == ['remind']
     assert actions('future', True, True, True, True, True) == ['unremind', 'remove_recent']
+
+
+def test_an_iplayer_cards_options():
+    from resources.lib.silokodi.options import iplayer_actions
+    assert iplayer_actions(True, False, True, 'b006wnfw') == ['resume', 'watched', 'remove_iplayer', 'episodes']
+    assert iplayer_actions(False, True, False, '') == ['play', 'unwatched']
+
+
+def test_mark_as_watched_sets_kodis_play_count(monkeypatch):
+    from resources.lib.silokodi import options
+    asked = []
+    monkeypatch.setattr(options.kodi, 'jsonrpc', lambda method, **params: asked.append((method, params)))
+    monkeypatch.setattr(options.kodi, 'set_property', lambda key, value: None)
+    options.run_iplayer('watched', {'kind': 'iplayer', 'path': 'plugin://plugin.video.iplayerwww/?url=x&mode=202'})
+    assert asked == [('Files.SetFileDetails', {'file': 'plugin://plugin.video.iplayerwww/?url=x&mode=202',
+                                               'media': 'video', 'playcount': 1})]

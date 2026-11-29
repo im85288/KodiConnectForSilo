@@ -29,13 +29,12 @@ def home_menu(menu_key=False):
             forget_channel(recent)
             kodi.set_property('tv.refresh', '1')  # the service rebuilds the TV page's rows
         return
-    programme = xbmc.getInfoLabel('ListItem.Property(home.tv.iplayer)')
-    if programme:  # the TV page's Continue watching on iPlayer: Remove, as iPlayer's (iplayer.py)
-        if xbmcgui.Dialog().contextmenu([kodi.string(30263)]) == 0:
-            from . import iplayer
-            iplayer.remove_watching(programme)
-            xbmc.sleep(3000)  # iPlayer WWW tells the BBC, then the service rebuilds the TV page's rows
-            kodi.set_property('tv.refresh', '1')
+    play = xbmc.getInfoLabel('ListItem.Property(home.tv.play)')
+    if play.startswith('plugin://plugin.video.kodiconnectforsilo/?mode=iplayer&'):
+        # A TV page iPlayer card: the options panel (options.py), as Live TV's.
+        from . import options
+        options.open_iplayer_card({field: xbmc.getInfoLabel('ListItem.Property(home.%s)' % field) for field in (
+            'card.title', 'card.sub', 'plot', 'art.landscape', 'tv.play', 'tv.iplayer', 'left', 'playcount')})
         return
     kind = xbmc.getInfoLabel('ListItem.Property(home.type)')
     dbid = xbmc.getInfoLabel('ListItem.Property(home.dbid)')

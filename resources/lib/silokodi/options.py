@@ -19,9 +19,13 @@ WINDOW = 1181
 SLOTS = 6  # Skyline's options list holds as many
 ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplayer': 'silo/play_circle.png',
          'catchup': 'silo/play_circle.png', 'remind': 'silo/icon_info.png', 'unremind': 'silo/icon_info.png',
-         'remove_recent': 'silo/close.png'}
+         'remove_recent': 'silo/close.png', 'resume': 'silo/play_circle.png', 'play': 'silo/play_circle.png',
+         'watched': 'silo/icon_info.png', 'unwatched': 'silo/icon_info.png', 'remove_iplayer': 'silo/close.png',
+         'episodes': 'silo/icon_info.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
-          'unremind': 30269, 'remove_recent': 30168}
+          'unremind': 30269, 'remove_recent': 30168, 'resume': 30272, 'play': 30273, 'watched': 30274,
+          'unwatched': 30275, 'remove_iplayer': 30263, 'episodes': 30276}
+IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
 
 
 def actions(when, archive, startable, bbc, reminded, recent):
@@ -34,6 +38,67 @@ def actions(when, archive, startable, bbc, reminded, recent):
     else:
         found += ['unremind' if reminded else 'remind']
     return found + (['remove_recent'] if recent else [])
+
+
+def iplayer_actions(resumable, watched, continuing, programme):
+    """An iPlayer card's actions (the TV page's iPlayer rows), likeliest first."""
+    return (['resume' if resumable else 'play', 'unwatched' if watched else 'watched']
+            + (['remove_iplayer'] if continuing else []) + (['episodes'] if programme else []))
+
+
+def publish(values, found):
+    for key, value in values.items():
+        kodi.set_property('opt.' + key, value)
+    for n in range(1, SLOTS + 1):
+        key = found[n - 1] if n <= len(found) else ''
+        kodi.set_property('opt.%d.key' % n, key)
+        kodi.set_property('opt.%d.label' % n, kodi.string(LABELS[key]) if key else '')
+        kodi.set_property('opt.%d.icon' % n, ICONS.get(key, ''))
+
+
+def open_iplayer_card(card):
+    """Open the panel for an iPlayer card of the TV page (card: its home.*
+    fields: card.title, card.sub, plot, art.landscape, tv.play, tv.iplayer,
+    left, playcount)."""
+    from . import iplayer
+    from urllib.parse import parse_qs, urlsplit
+    path = ''.join(parse_qs(urlsplit(card.get('tv.play') or '').query).get('path') or [])
+    if not path:
+        return False
+    continuing = card.get('tv.iplayer') or ''
+    programme = continuing or iplayer.programme_of(path)
+    left = card.get('left') or ''
+    found = iplayer_actions('left' in left.lower() and iplayer.resume_at(path) >= 5,
+                            card.get('playcount') not in ('', '0', None), bool(continuing), programme)
+    title = card.get('card.title') or ''
+    publish({'channel': 'BBC iPlayer', 'title': title, 'plot': card.get('plot') or '',
+             'times': ' · '.join(part for part in (card.get('card.sub') or '', left) if part and part != 'BBC iPlayer'),
+             'live': '', 'note': '', 'picture': card.get('art.landscape') or '', 'logo': IPLAYER_LOGO,
+             'target': json.dumps({'kind': 'iplayer', 'path': path, 'play': card.get('tv.play'), 'title': title,
+                                   'programme': programme, 'continuing': continuing})}, found)
+    kodi.log('Options: %s (iPlayer): %s' % (title, ', '.join(found)))
+    import xbmc
+    xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
+    return True
+
+
+def run_iplayer(key, target):
+    import xbmc
+    from . import iplayer
+    if key in ('resume', 'play'):
+        xbmc.executebuiltin('RunPlugin(%s)' % target['play'])
+    elif key in ('watched', 'unwatched'):
+        # Kodi's play count for the episode's address: our cards' tick and iPlayer WWW's
+        # (iplayer.watched); the BBC account isn't told.
+        kodi.jsonrpc('Files.SetFileDetails', file=target['path'], media='video',
+                     playcount=1 if key == 'watched' else 0)
+        kodi.set_property('tv.refresh', '1')
+    elif key == 'remove_iplayer' and target.get('continuing'):
+        iplayer.remove_watching(target['continuing'])
+        xbmc.sleep(3000)  # iPlayer WWW tells the BBC, then the service rebuilds the TV page's rows
+        kodi.set_property('tv.refresh', '1')
+    elif key == 'episodes' and target.get('programme'):
+        iplayer.play(iplayer.programme_episodes_path(target['programme'], target.get('title') or ''))
 
 
 def note(when, startable, bbc):
@@ -67,13 +132,7 @@ def open_for(name, start=None, recent='', now=None):
               'live': '1' if when == 'now' else '', 'note': note(when, startable, bbc),
               'target': json.dumps({'channel': name, 'channelid': channel['channelid'], 'start': int(show['start']),
                                     'broadcastid': show.get('broadcastid'), 'title': title, 'recent': recent})}
-    for key, value in values.items():
-        kodi.set_property('opt.' + key, value)
-    for n in range(1, SLOTS + 1):
-        key = found[n - 1] if n <= len(found) else ''
-        kodi.set_property('opt.%d.key' % n, key)
-        kodi.set_property('opt.%d.label' % n, kodi.string(LABELS[key]) if key else '')
-        kodi.set_property('opt.%d.icon' % n, ICONS.get(key, ''))
+    publish(values, found)
     kodi.log('Options: %s on %s (%s): %s' % (title, name, when, ', '.join(found)))
     import xbmc
     xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
@@ -92,6 +151,8 @@ def run(n):
     if not key or not target:
         return
     kodi.log('Options: %s on %s' % (key, target.get('title')))
+    if target.get('kind') == 'iplayer':
+        return run_iplayer(key, target)
     if key == 'from_start':
         if fromstart.play(target['channel'], target['start']):
             xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)

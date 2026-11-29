@@ -400,7 +400,7 @@ def rows(teams, mentions):
         seen = set()
     return {'iplayer_league': mark_watched([highlight_card(i) for i in team_first(matches, teams, mentions)], seen),
             'iplayer_motd': mark_watched([programme_card(i) for i in items if not i['match']], seen),
-            'iplayer_continue': [continue_card(i) for i in watching],
+            'iplayer_continue': mark_watched([continue_card(i) for i in watching], seen),
             'iplayer_popular': mark_watched([popular_card(i) for i in popular()], seen),
             'iplayer_uhd': mark_watched([uhd_card(i) for i in uhd_programmes()[:UHD_CARDS]], seen)}
 
