@@ -641,3 +641,7 @@ msgstr ""
 msgctxt "#30263"
 msgid "Remove from Continue watching"
 msgstr ""
+
+msgctxt "#30264"
+msgid "Start from the beginning"
+msgstr ""

@@ -44,3 +44,21 @@ def test_other_channels_from_catch_up_or_not_at_all(monkeypatch):
 def test_a_programme_not_started_isnt_played(monkeypatch):
     _, played, notices = setup(monkeypatch, archive=True, bbc=False, episode=None)
     assert not fromstart.play('Sky Sports Main Event', start=2000, now=1500) and not played and notices
+
+
+def test_menu_on_a_channel_card_starts_it_from_the_beginning(monkeypatch):
+    from resources.lib.silokodi import context
+    played, asked = [], []
+    monkeypatch.setattr(context.kodi, 'jsonrpc', lambda method, **params: {
+        'channeldetails': {'channelid': 3, 'label': 'BBC Two', 'hasarchive': True}})
+    monkeypatch.setattr(fromstart, 'play', lambda name, start=None, now=None: played.append(name) or True)
+
+    class Dialog(object):
+        def contextmenu(self, options):
+            asked.append(options)
+            return 0
+    monkeypatch.setattr(context.xbmcgui, 'Dialog', Dialog, raising=False)
+    monkeypatch.setattr(context.kodi, 'string', lambda number: str(number))
+    assert context.tv_card_menu('3') and played == ['BBC Two'] and asked == []  # straight away
+    assert context.tv_card_menu('3', recent='3') and played == ['BBC Two', 'BBC Two']
+    assert asked == [['30264', '30168']]  # a Recent card: with Remove
