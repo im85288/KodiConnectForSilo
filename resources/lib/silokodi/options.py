@@ -20,11 +20,11 @@ SLOTS = 6  # Skyline's options list holds as many
 ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplayer': 'silo/play_circle.png',
          'catchup': 'silo/play_circle.png', 'remind': 'silo/icon_info.png', 'unremind': 'silo/icon_info.png',
          'remove_recent': 'silo/close.png', 'resume': 'silo/play_circle.png', 'play': 'silo/play_circle.png',
-         'watched': 'silo/icon_info.png', 'unwatched': 'silo/icon_info.png', 'remove_iplayer': 'silo/close.png',
-         'episodes': 'silo/icon_info.png', 'dismiss': 'silo/close.png', 'watchlist_add': 'silo/icon_info.png',
-         'watchlist_remove': 'silo/close.png', 'rate': 'silo/icon_info.png', 'silo_watched': 'silo/icon_info.png',
-         'silo_unwatched': 'silo/icon_info.png', 'not_interested': 'silo/close.png',
-         'interested': 'silo/icon_info.png'}
+         'watched': 'silo/watched.png', 'unwatched': 'silo/watched_on.png', 'remove_iplayer': 'silo/close.png',
+         'episodes': 'silo/episodes.png', 'dismiss': 'silo/close.png', 'watchlist_add': 'silo/menu_watchlist_add.png',
+         'watchlist_remove': 'silo/menu_watchlist.png', 'rate': 'silo/menu_rate.png',
+         'silo_watched': 'silo/watched.png', 'silo_unwatched': 'silo/watched_on.png', 'not_interested': 'silo/close.png',
+         'interested': 'silo/check.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
           'unremind': 30269, 'remove_recent': 30168, 'resume': 30272, 'play': 30273, 'watched': 30274,
           'unwatched': 30275, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
