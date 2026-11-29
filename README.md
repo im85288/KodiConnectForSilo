@@ -202,6 +202,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.2 (2026-11-29)
+- **iPlayer in 1080p while a programme is on air**: its only version then is the simulcast, which iPlayer WWW's
+  episode route asks for as on-demand video and so got 720p; such a card now plays the HD channel from the
+  programme's start (iPlayer WWW's channel route, `watch_from_start`), as live video in 1080p.
+
 ### v0.48.1 (2026-11-29)
 - **Silo's panel on every Home row**: the rows the add-on lists (Trending This Week, Popular on..., Recently Added
   in Movies) are library items with Kodi's own type and id, so Menu fell through to Kodi's menu; it now opens the
