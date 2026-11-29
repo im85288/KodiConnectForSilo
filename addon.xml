@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.46.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.47.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -35,12 +35,12 @@
     <assets>
       <icon>icon.png</icon>
     </assets>
-    <news>0.46.0: with Skyline 0.42.0, Menu in Live TV, the guide and on the TV page opens an options panel, as Sky's: Start from the beginning (BBC from iPlayer, others from catch-up, without tuning in live), Watch live, Watch on iPlayer, reminders. The SHIELD remote's menu button works on CoreELEC.
+    <news>0.47.0: iPlayer Continue watching resumes where you left off and its cards show how far in you are.
+
+0.46.0: with Skyline 0.42.0, Menu in Live TV, the guide and on the TV page opens an options panel, as Sky's: Start from the beginning (BBC from iPlayer, others from catch-up, without tuning in live), Watch live, Watch on iPlayer, reminders. The SHIELD remote's menu button works on CoreELEC.
 
 0.45.0: with Skyline 0.41.0, the TV page plays the channel in its Recent channels card, as Sky Stream's (the add-on tells the skin which channel is playing).
 
-0.44.0: Skyline 0.40.0's custom menu pages (Skin Shortcuts widgets) open at once: their add-on lists and folders are listed in the background, kept across restarts and refreshed every 10 minutes.
-
-0.43.0: Live TV seeks land on whole minutes, so catch-up jumps without a long black screen; with Skyline 0.39.0 the overlay's bar scrubs (Left / Right move a marker, OK or a pause jumps there once). My teams ends with catch-up of your teams' matches and highlights, and England no longer matches New England.</news>
+0.44.0: Skyline 0.40.0's custom menu pages (Skin Shortcuts widgets) open at once: their add-on lists and folders are listed in the background, kept across restarts and refreshed every 10 minutes.</news>
   </extension>
 </addon>

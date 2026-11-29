@@ -202,6 +202,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.47.0 (2026-11-29)
+- **iPlayer Continue watching resumes**: iPlayer WWW puts the resume point only on its own list's items, so
+  opened by address they started at 0; the address's `resume_time` is now passed as the start (Player.Open's
+  resume). The cards show how far in (Kodi's resume position and length) as their progress bar.
+
 ### v0.46.0 (2026-11-29)
 - **Options panel** (`options.py`, Skyline 0.42.0's window 1181, as Sky's sidebar): Menu on a programme (the banner's,
   the guide's, a TV page card's, or the one on now) opens it with the programme's picture and channel logo and only
