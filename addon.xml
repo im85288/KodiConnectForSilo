@@ -41,10 +41,6 @@
 
 0.41.0: an Ultra HD on iPlayer row on Skyline 0.38.0's TV page: programmes iPlayer has in UHD, newest first (a film plays; a series opens its episodes in iPlayer WWW).
 
-0.40.0: BBC iPlayer on Skyline 0.37.0's TV page, played by the iPlayer WWW add-on: Premier League highlights (your teams' first), Match of the Day, your Continue watching (long OK: Remove) and Most popular. In the guide and banner, OK on a finished BBC programme with no catch-up plays it from iPlayer.
-
-0.39.0: after a pause longer than Silo's paused-playback timeout (15 minutes by default), pressing play picks up where you left off instead of stalling and losing your progress. Silo's notices (a new Next Up episode, a request or watchlist title arriving) show in Kodi, with a setting to turn them off. Skyline 0.33.0's info page lists the collections a title is in (Also in).
-
-0.38.0: for Skyline 0.31.0's mini TV guide (Right in Live TV, as Sky's): every channel with what's on and next, ready as soon as it opens.</news>
+0.40.0: BBC iPlayer on Skyline 0.37.0's TV page, played by the iPlayer WWW add-on: Premier League highlights (your teams' first), Match of the Day, your Continue watching (long OK: Remove) and Most popular. In the guide and banner, OK on a finished BBC programme with no catch-up plays it from iPlayer.</news>
   </extension>
 </addon>
