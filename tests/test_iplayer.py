@@ -228,3 +228,20 @@ def test_continue_watching_cards_name_their_episode():
     assert card['card.sub'] == 'Crystal Palace v Hull City Highlights'
     assert iplayer.continue_card({'title': 'Kin', 'left': '', 'path': 'p', 'plot': 'Drama.', 'picture': ''})[
         'card.sub'] == 'BBC iPlayer'
+
+
+def test_mark_as_watched_tells_the_bbc_a_play_ended(monkeypatch):
+    monkeypatch.setattr(iplayer, 'get', lambda path, **query: {'episodes': [{'id': 'm0035mc', 'versions': [
+        {'id': 'p0audio', 'kind': 'audio-described', 'duration': {'value': 'PT58M'}},
+        {'id': 'p0main', 'kind': 'original', 'duration': {'value': 'PT58M10.73S'}}]}]})
+    sent = []
+
+    class Answer(object):
+        status_code = 202
+    assert iplayer.tell_bbc_watched(iplayer.episode_path('m0035mc', 'MasterChef'), cookies=object(),
+                                    post=lambda url, **kwargs: sent.append((url, kwargs['json'])) or Answer())
+    assert sent == [(iplayer.PLAYS, {'action': 'paused', 'id': 'm0035mc', 'offset': 3490, 'version_id': 'p0main'})]
+    monkeypatch.setattr(iplayer, 'www_cookies', lambda folder=None: None)  # iPlayer WWW not signed in
+    assert not iplayer.tell_bbc_watched(iplayer.episode_path('m0035mc', 'MasterChef'),
+                                        post=lambda url, **kwargs: 1 / 0)
+    assert iplayer.duration_seconds('PT1H2M3S') == 3723 and iplayer.duration_seconds('') == 0

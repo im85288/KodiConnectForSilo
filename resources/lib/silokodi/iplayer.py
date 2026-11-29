@@ -364,6 +364,74 @@ def watched(folder=None):
     return found
 
 
+# Telling the BBC an episode is watched, as iPlayer WWW's own progress reports
+# do (its ipwww_progress): a play paused at the episode's end, sent with
+# iPlayer WWW's signed-in BBC session (its saved cookies), so the account's
+# Continue watching moves on to the next episode. Its cookies are only read,
+# never logged or kept.
+PLAYS = 'https://user.ibl.api.bbc.co.uk/ibl/v1/user/plays'
+WWW_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0'
+
+
+def duration_seconds(value):
+    """An ISO 8601 duration ("PT58M10.73S") in whole seconds, or 0."""
+    match = re.match(r'^P(?:\d+D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$', value or '')
+    if not match:
+        return 0
+    hours, minutes, seconds = match.groups()
+    return int(hours or 0) * 3600 + int(minutes or 0) * 60 + int(float(seconds or 0))
+
+
+def episode_version(pid):
+    """(version id, length in seconds) of an episode's main version, or None."""
+    episode = ((get('episodes/%s' % pid, rights='web').get('episodes') or [{}])[0]) or {}
+    versions = episode.get('versions') or []
+    version = next((v for v in versions if v.get('kind') == 'original'), versions[0] if versions else None)
+    if not version or not version.get('id'):
+        return None
+    return version['id'], duration_seconds((version.get('duration') or {}).get('value'))
+
+
+def www_cookies(folder=None):
+    """iPlayer WWW's saved BBC session (its iplayer.cookies), or None."""
+    import os
+    from http.cookiejar import LWPCookieJar
+    path = os.path.join(folder or kodi.addon_data_dir(), ADDON, 'iplayer.cookies')
+    if not os.path.exists(path):
+        return None
+    jar = LWPCookieJar(path)
+    try:
+        jar.load(ignore_discard=True)
+    except Exception:
+        return None
+    return jar
+
+
+def tell_bbc_watched(path, post=None, cookies=None):
+    """Tell the BBC account an iPlayer WWW address's episode is watched.
+    Whether the BBC took it."""
+    match = EPISODE_PID.search(''.join(parse_qs(urlsplit(path).query).get('url') or []))
+    found = episode_version(match.group(1)) if match else None
+    jar = cookies if cookies is not None else www_cookies()
+    if not found or not found[1] or jar is None:
+        kodi.log('iPlayer: watched not sent to the BBC (%s)' % (
+            'no episode' if not found else 'no length' if not found[1] else 'iPlayer WWW not signed in'))
+        return False
+    if post is None:
+        import requests
+        post = requests.post
+    try:
+        answer = post(PLAYS, json={'action': 'paused', 'id': match.group(1), 'offset': found[1],
+                                   'version_id': found[0]},
+                      headers={'User-Agent': WWW_AGENT}, cookies=jar, timeout=15)
+        status = answer.status_code
+    except Exception as error:
+        kodi.log_warning('iPlayer: watched not sent to the BBC: %s' % type(error).__name__)
+        return False
+    kodi.log('iPlayer: watched sent to the BBC for %s: HTTP %s' % (match.group(1), status))
+    return 200 <= status < 300
+
+
 def card_episode(card):
     """The iPlayer episode a card plays (its tv.play's iPlayer WWW address), or ''."""
     path = ''.join(parse_qs(urlsplit(card.get('tv.play') or '').query).get('path') or [])

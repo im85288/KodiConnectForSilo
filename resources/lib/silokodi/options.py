@@ -89,9 +89,13 @@ def run_iplayer(key, target):
         xbmc.executebuiltin('RunPlugin(%s)' % target['play'])
     elif key in ('watched', 'unwatched'):
         # Kodi's play count for the episode's address: our cards' tick and iPlayer WWW's
-        # (iplayer.watched); the BBC account isn't told.
+        # (iplayer.watched); Mark as watched tells the BBC account too, so its Continue
+        # watching moves on to the next episode (Mark as unwatched is Kodi's only).
         kodi.jsonrpc('Files.SetFileDetails', file=target['path'], media='video',
                      playcount=1 if key == 'watched' else 0)
+        if key == 'watched' and not iplayer.tell_bbc_watched(target['path']):
+            kodi.notify(kodi.string(30277))
+        # The service rebuilds the rows: Continue watching is asked of iPlayer WWW afresh.
         kodi.set_property('tv.refresh', '1')
     elif key == 'remove_iplayer' and target.get('continuing'):
         iplayer.remove_watching(target['continuing'])
