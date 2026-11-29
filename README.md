@@ -202,6 +202,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.45.0 (2026-11-29)
+- **TV page preview in its card** (Skyline 0.41.0): the service publishes the playing channel's Kodi id
+  (`tv.playing_id`), so Skyline plays the preview in that channel's Recent channels card, as Sky Stream's, and the
+  hero keeps the programme's picture.
+
 ### v0.44.0 (2026-11-29)
 - **Custom menus' rows kept ready** (`customrows.py`, Skyline 0.40.0): Skyline's custom pages loaded each row from
   its path as the page opened (an add-on's list started its Python each time, 1.4 s; a network folder reconnected
