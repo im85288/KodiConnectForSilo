@@ -18,7 +18,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, channels, commands, display, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, theme, tvrows
+from . import bigart, channels, commands, customrows, display, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -401,6 +401,8 @@ class Service(object):
         self.personal_events = Debouncer(quiet=PERSONAL_QUIET, limit=PERSONAL_WAIT)
         self.personal_due = True
         self.tv_publishing = False
+        # Custom menus' rows (Skyline's custom pages), listed in the background (customrows.py).
+        self.custom_rows = customrows.CustomRows(playing=lambda: xbmc.Player().isPlayingVideo())
         self.tv_follower = tvrows.Follower()  # the TV page's preview follows focus
         self.live_prompts = liveprompts.Prompts(playing=tvrows.playing_channel)  # Start from the beginning, Coming up next
         self.live_prompts_for = ''  # the channel they were for
@@ -457,6 +459,9 @@ class Service(object):
         logos = threading.Thread(target=self.watch_guide_logo, name='silokodi-guide-logo')
         logos.daemon = True
         logos.start()
+        custom = threading.Thread(target=self.custom_rows.watch, args=(self.monitor,), name='silokodi-custom-rows')
+        custom.daemon = True
+        custom.start()
         ticks = 0
         while not self.monitor.waitForAbort(1):
             ticks += 1

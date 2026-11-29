@@ -50,8 +50,38 @@ def ask_service(path, timeout=75, **query):
         return {'error': kodi.string(30120)}
 
 
+def custom_row(handle, slot):
+    """A custom menu's row on Skyline's custom page (the widget path the
+    skin noted in silo.custom.<slot>.path), as the service keeps it
+    (customrows.py): its items at once, each opening or playing its own
+    address as before."""
+    started = time.time()
+    path = xbmcgui.Window(10000).getProperty('silo.custom.%s.path' % slot) if slot.isdigit() else ''
+    answer = ask_service('command/custom_row', timeout=30, path=path) if path else {}
+    for entry in answer.get('items') or []:
+        item = xbmcgui.ListItem(entry.get('label') or '', offscreen=True)
+        item.setArt(entry.get('art') or {})
+        tag = item.getVideoInfoTag()
+        tag.setTitle(entry.get('label') or '')
+        tag.setPlot(entry.get('plot') or '')
+        if entry.get('runtime'):
+            tag.setDuration(int(entry['runtime']))
+        if entry.get('type'):
+            tag.setMediaType(entry['type'])
+        if not entry.get('folder'):
+            item.setProperty('IsPlayable', 'true')
+        xbmcplugin.addDirectoryItem(handle, entry['file'], item, isFolder=bool(entry.get('folder')))
+    xbmcplugin.setContent(handle, 'videos')
+    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+    kodi.log('Custom row %s: %d items in %.2f s' % (slot, len(answer.get('items') or []), time.time() - started))
+
+
 def run(argv):
     base, handle = argv[0], int(argv[1])
+    if len(argv) > 2 and argv[2].startswith('?custom_row='):
+        # Skyline's custom rows: the row's own path follows (raw, with its own
+        # ?...&mode=...), so the slot is read before anything parses it.
+        return custom_row(handle, argv[2][len('?custom_row='):].split('&', 1)[0])
     params = dict(parse_qsl(argv[2].lstrip('?'))) if len(argv) > 2 else {}
     mode = params.get('mode')
     if mode == 'play':

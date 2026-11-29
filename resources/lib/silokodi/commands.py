@@ -173,6 +173,9 @@ def handle(service, name, query):
             return {'collections': service.library_collections(query.get('libraries') or '')}
         except (ApiError, requests.RequestException) as error:
             return {'error': str(error)}
+    elif name == 'custom_row':
+        # A custom menu's row (Skyline's custom pages): its items, kept by the service.
+        return {'items': service.custom_rows.items(query.get('path') or '')}
     elif name == 'widget' and query.get('collection'):
         try:
             # With the saved library details, as other rows: looking each
