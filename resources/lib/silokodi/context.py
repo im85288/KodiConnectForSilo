@@ -45,6 +45,21 @@ def home_menu(menu_key=False):
               bool(xbmc.getInfoLabel('ListItem.Property(home.dismiss)')))
 
 
+def info_menu():
+    """Menu or long OK on Skyline's info page (Kodi's video information window):
+    on an episode or film card, the side panel (play, Silo's lists, More
+    options: Kodi's own menu); anywhere else, Kodi's own menu."""
+    kind = xbmc.getInfoLabel('ListItem.DBType')
+    dbid = xbmc.getInfoLabel('ListItem.DBID')
+    if kind not in ('movie', 'episode') or not dbid.isdigit() or int(dbid) <= 0:
+        xbmc.executebuiltin('Action(ContextMenu)')
+        return
+    from . import options
+    if not options.open_silo(kind, dbid, xbmc.getCondVisibility('Integer.IsGreater(ListItem.PlayCount,0)'), False,
+                             playable=True):
+        xbmc.executebuiltin('Action(ContextMenu)')
+
+
 def tv_card_menu(channel_id, recent=''):
     """Menu (or long OK) on a TV page card of a channel or a live match: the
     options panel (options.py), as Menu in Live TV: Start from the beginning,
