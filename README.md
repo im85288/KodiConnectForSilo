@@ -202,6 +202,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.43.0 (2026-11-29)
+- **Whole-minute seeks** (`mode=tv_seek`, Skyline 0.39.0): the provider's catch-up starts only on whole minutes, and
+  a seek between them reopened the stream two or three times (~2.5 s each, black). Live TV's Left/Right, held
+  Left/Right and the overlay bar's seeks round to a whole minute in their direction: one reopen.
+- **Scrubbing** (`mode=tv_scrub`): the overlay bar's Left/Right move a target a minute a press (five once pressed
+  quickly), within the programme and no later than live; OK, or Skyline's timer after a 2 s pause, seeks there once.
+- **My teams catch-up**: after the live and upcoming cards, the teams' matches (shown live) and highlights from the
+  last 2 days on channels with catch-up, one card a programme (latest showing, best feed), newest first.
+- Team matching: "England" in "New England" is another team's; a programme word after a team's name
+  (Highlights, Hlts, Live...) isn't.
+
 ### v0.42.0 (2026-11-28)
 - **Match day row**: the playlist's Match day group (its team's channel, each Premier League match, Goal Rush) is
   the first group row while a match is on (not just a lead-in), its cards titled by the match ("Leeds v Coventry",
