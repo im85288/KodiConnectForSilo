@@ -325,6 +325,50 @@ def continue_card(item):
             'tv.play': play_command(item['path']), 'tv.iplayer': item.get('programme') or ''}
 
 
+def watched(folder=None):
+    """The iPlayer episodes Kodi has played to the end (played from iPlayer
+    WWW's lists or this add-on's cards): their ids, from Kodi's video
+    database (read only); none when it can't be read."""
+    import sqlite3
+    from . import kodidb
+    path, _ = kodidb.find_video_db(folder or kodi.database_dir())
+    if not path:
+        return set()
+    try:
+        db = sqlite3.connect('file:%s?mode=ro' % path, uri=True, timeout=2)
+        try:
+            names = [row[0] for row in db.execute(
+                "SELECT strFilename FROM files WHERE playCount > 0 AND strFilename LIKE ?",
+                ('plugin://%s/%%' % ADDON,))]
+        finally:
+            db.close()
+    except sqlite3.Error as error:
+        kodi.log_warning('iPlayer: watched: %s' % error)
+        return set()
+    found = set()
+    for name in names:
+        url = ''.join(parse_qs(urlsplit(name).query).get('url') or [])
+        match = EPISODE_PID.search(url)
+        if match:
+            found.add(match.group(1))
+    return found
+
+
+def card_episode(card):
+    """The iPlayer episode a card plays (its tv.play's iPlayer WWW address), or ''."""
+    path = ''.join(parse_qs(urlsplit(card.get('tv.play') or '').query).get('path') or [])
+    match = EPISODE_PID.search(''.join(parse_qs(urlsplit(path).query).get('url') or []))
+    return match.group(1) if match else ''
+
+
+def mark_watched(cards, seen):
+    """The cards whose episode Kodi has played get its watched tick (playcount)."""
+    for card in cards:
+        if card_episode(card) in seen:
+            card['playcount'] = '1'
+    return cards
+
+
 def rows(teams, mentions):
     """{'iplayer_league', 'iplayer_motd', 'iplayer_continue', 'iplayer_popular',
     'iplayer_uhd'}: the TV page's iPlayer rows' cards (every match's
@@ -339,11 +383,16 @@ def rows(teams, mentions):
         kodi.log_warning('iPlayer: continue watching: %s' % error)
         watching = []
     matches = [i for i in items if i['match']]
-    return {'iplayer_league': [highlight_card(i) for i in team_first(matches, teams, mentions)],
-            'iplayer_motd': [programme_card(i) for i in items if not i['match']],
+    try:
+        seen = watched()
+    except Exception as error:  # the cards just have no ticks
+        kodi.log_warning('iPlayer: watched: %s' % error)
+        seen = set()
+    return {'iplayer_league': mark_watched([highlight_card(i) for i in team_first(matches, teams, mentions)], seen),
+            'iplayer_motd': mark_watched([programme_card(i) for i in items if not i['match']], seen),
             'iplayer_continue': [continue_card(i) for i in watching],
-            'iplayer_popular': [popular_card(i) for i in popular()],
-            'iplayer_uhd': [uhd_card(i) for i in uhd_programmes()[:UHD_CARDS]]}
+            'iplayer_popular': mark_watched([popular_card(i) for i in popular()], seen),
+            'iplayer_uhd': mark_watched([uhd_card(i) for i in uhd_programmes()[:UHD_CARDS]], seen)}
 
 
 # ----- a BBC programme from the guide -----

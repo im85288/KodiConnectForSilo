@@ -199,3 +199,21 @@ def test_match_of_the_day_is_asked_again_sooner_than_other_lists(monkeypatch):
     iplayer.episodes()
     iplayer.popular()
     assert sum('b007t9y1' in u for u in asked) == 2 and sum('popular' in u for u in asked) == 1
+
+
+def test_played_highlights_get_the_watched_tick(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(str(tmp_path / 'MyVideos131.db'))
+    db.execute('CREATE TABLE files (idFile INTEGER, strFilename TEXT, playCount INTEGER)')
+    played = iplayer.episode_path('m00359yg', 'Match of the Day - Brighton v Newcastle Highlights')
+    db.executemany('INSERT INTO files VALUES (?, ?, ?)', [
+        (1, played, 1),
+        (2, 'plugin://plugin.video.iplayerwww/?url=https%3A%2F%2Fwww.bbc.co.uk%2Fiplayer%2Fepisode%2Fm0035xx&mode=202', None),
+        (3, 'plugin://plugin.video.other/?url=https%3A%2F%2Fwww.bbc.co.uk%2Fiplayer%2Fepisode%2Fm0035yy', 2)])
+    db.commit()
+    db.close()
+    seen = iplayer.watched(str(tmp_path))
+    assert seen == {'m00359yg'}
+    cards = iplayer.mark_watched([{'tv.play': iplayer.play_command(played)},
+                                  {'tv.play': iplayer.play_command(iplayer.episode_path('m0035xx', 'Other'))}], seen)
+    assert [c.get('playcount') for c in cards] == ['1', None]
