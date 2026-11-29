@@ -376,6 +376,37 @@ def test_catch_up_is_whats_ended_on_channels_with_catch_up():
     assert tvrows.rows(CHANNELS, found, [], NOW, ended=ended)[tvrows.CATCHUP_ROW] == []
 
 
+TEAM_ENDED = GUIDE.replace('</tv>', '''
+<programme start="20261106120000 +0000" stop="20261106140000 +0000" channel="TNT1.uk"><title>Premier League : Spurs v Newcastle United ᴸᶦᵛᵉ</title></programme>
+<programme start="20261106220000 +0000" stop="20261106223000 +0000" channel="SkyPL.uk"><title>PL: Brighton v Newcastle Highlights</title></programme>
+<programme start="20261107083000 +0000" stop="20261107090000 +0000" channel="SkyPL.uk"><title>PL: Brighton v Newcastle Highlights</title></programme>
+<programme start="20261107100000 +0000" stop="20261107110000 +0000" channel="TNT1.uk"><title>NFL Patriots @ Chargers</title><desc>The New England Patriots visit LA.</desc></programme>
+<programme start="20261104120000 +0000" stop="20261104140000 +0000" channel="SkyPL.uk"><title>Newcastle Classic</title></programme>
+<programme start="20261107100000 +0000" stop="20261107120000 +0000" channel="NewcastleUnited.epl"><title>Newcastle Matchday</title></programme>
+<programme start="20261107121500 +0000" stop="20261107123000 +0000" channel="SkyPL.uk"><title>ENG v SA 2017</title><desc>England and South Africa in 2017.</desc></programme>
+<programme start="20261107050000 +0000" stop="20261107053000 +0000" channel="SkyPL.uk"><title>PL Legends: Shearer</title><desc>Newcastle's record scorer.</desc></programme>
+</tv>''')
+
+
+def test_my_teams_ends_with_catch_up_of_what_mentioned_the_teams():
+    ended = []
+    found = tvrows.programmes(TEAM_ENDED.encode(), tvrows.playlist_names(PLAYLIST), NOW, ended=ended)
+    channels = [dict(c, hasarchive=c['channelid'] in (4, 5)) for c in CHANNELS]
+    teams = ['Newcastle United', 'Newcastle Utd', 'Newcastle', 'England']
+    cards = tvrows.rows(channels, found, teams, NOW, ended=ended)[tvrows.TEAMS_ROW]
+    # The live and upcoming matches first, then catch-up newest first: the
+    # highlights once (their latest showing), yesterday's match; not the
+    # Patriots (New England), a programme over 2 days ago, one on a channel
+    # without catch-up, nor archive replays and features (not live, not highlights).
+    assert [c['card.title'] for c in cards] == ['Fulham v Newcastle Utd', 'Newcastle United v Chelsea',
+                                                'Brighton v Newcastle Highlights', 'Spurs v Newcastle United']
+    highlights = cards[2]
+    assert highlights['left'] == 'Catch up' and highlights['tv.play'].endswith('&start=%d' % int(
+        datetime.datetime(2026, 11, 7, 8, 30, tzinfo=UTC).timestamp()))
+    # No teams, no catch-up cards.
+    assert tvrows.rows(channels, found, [], NOW, ended=ended)[tvrows.TEAMS_ROW] == []
+
+
 def test_a_catch_up_card_plays_its_programme_from_kodis_guide(monkeypatch):
     from resources.lib.silokodi import plugin
     calls = []

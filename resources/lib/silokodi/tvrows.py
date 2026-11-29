@@ -45,6 +45,11 @@ TITLES_FILE = 'tv_rows.json'
 # Catch up: live matches that ended within SPORT_BACK, and what the most recent
 # RECENT_CATCHUP channels showed within RECENT_BACK, on channels with catch-up.
 SPORT_BACK = datetime.timedelta(hours=24)
+# My teams' catch-up: what mentioned the teams within TEAM_BACK (the
+# provider's catch-up keeps 2 days), at most TEAM_CATCHUP cards.
+TEAM_BACK = datetime.timedelta(hours=48)
+TEAM_CATCHUP = 8
+HIGHLIGHTS = re.compile(r'\b(?:Highlights|Higlights|Hlts)\b', re.I)
 RECENT_BACK = datetime.timedelta(hours=6)
 RECENT_CATCHUP = 6
 SHORTEST = datetime.timedelta(minutes=10)  # shorter is a filler between programmes
@@ -227,8 +232,9 @@ def programmes(data, names, now, pictures=None, ended=None):
     """The live programmes of the playlist's channels on now or in AHEAD:
     [{name, title, desc, start, stop, icon}]; into pictures (if given),
     {channel name: the picture of what it shows now}, live or not; and into
-    ended (if given), every programme that ended within SPORT_BACK, each with
-    live (whether it was shown as it happened), for the Catch up row."""
+    ended (if given), every programme that ended within TEAM_BACK, each with
+    live (whether it was shown as it happened), for the Catch up row and My
+    teams' catch-up."""
     out = []
     for _, element in ET.iterparse(io.BytesIO(data), events=('end',)):
         if element.tag != 'programme':
@@ -240,7 +246,7 @@ def programmes(data, names, now, pictures=None, ended=None):
             picture = element.find('icon')
             if picture is not None and picture.get('src'):
                 pictures[name] = picture.get('src')
-        if ended is not None and name and start and stop and now - SPORT_BACK < stop <= now \
+        if ended is not None and name and start and stop and now - max(SPORT_BACK, TEAM_BACK) < stop <= now \
                 and stop - start >= SHORTEST:
             icon = element.find('icon')
             ended.append({'name': name, 'title': title, 'desc': element.findtext('desc') or '', 'start': start,
@@ -265,6 +271,10 @@ def team_names(setting):
 # Words that make a team's name part of another's in front of it: "England"
 # in "New England Patriots" (NFL) or "New England Revolution" (MLS).
 OTHER_BEFORE = re.compile(r'\bNew\s+$')
+# Words after a team's name that are the programme's, not another team's
+# ("Brighton v Newcastle Highlights", Sky's "Higlights" and "Hlts" too).
+PROGRAMME_WORDS = {'highlights', 'higlights', 'hlts', 'live', 'preview', 'review', 'replay', 'classic',
+                   'classics', 'goals', 'extra', 'tv'}
 
 
 def mentions(title, team, teams=()):
@@ -277,7 +287,7 @@ def mentions(title, team, teams=()):
         if before and not any(t.lower() == (before.group(0) + team).lower() for t in teams):
             continue  # another team's name
         following = re.match(r'\s+([A-Z][\w.]*)', title[found.end():])
-        if following:
+        if following and following.group(1).lower().strip('.') not in PROGRAMME_WORDS:
             longer = (team + ' ' + following.group(1)).lower()
             if not any(t.lower() == longer or t.lower().startswith(longer + ' ') for t in teams):
                 continue  # another team's name
@@ -629,13 +639,34 @@ def catchup_card(entry, channel, now):
                                                                      int(entry['start'].timestamp()))}
 
 
+def team_catchup(ended, channels, teams, now):
+    """My teams' catch-up cards: the matches (shown live) and highlights
+    that mentioned a team (title or description, as its live cards) and
+    ended within TEAM_BACK, on a channel with catch-up; not archive replays
+    or filler. A programme shown more than once (highlights' repeats, a
+    match's feeds) is one card, its latest showing on its best feed; newest
+    first, at most TEAM_CATCHUP."""
+    archive = {name: c for name, c in channels.items() if c.get('hasarchive')}
+    mine = [e for e in ended if e['name'] in archive and now - e['stop'] <= TEAM_BACK and not LEAD_IN.match(e['title'])
+            and (e.get('live') or HIGHLIGHTS.search(e['title']))
+            and any(mentions(e['title'], t, teams) or mentions(e['desc'], t, teams) for t in teams)]
+    picks = []
+    for match in group(mine, same_title):
+        latest = max(e['start'] for e in match['entries'])
+        best = min((e for e in match['entries'] if latest - e['start'] <= MATCH_WINDOW),
+                   key=lambda e: (feed_rank(e['name']), e['name']))
+        picks.append(dict(best, title=match['title'] or best['title']))
+    picks.sort(key=lambda e: e['stop'], reverse=True)
+    return [catchup_card(e, archive[e['name']], now) for e in picks[:TEAM_CATCHUP]]
+
+
 def catchup(ended, channels, recent, now):
     """The Catch up row: live matches that ended within SPORT_BACK (one card a
     match, its best feed with catch-up), then what the recent channels showed
     within RECENT_BACK; only on channels with catch-up, newest first."""
     archive = {name: c for name, c in channels.items() if c.get('hasarchive')}
     picks = []
-    sport = [e for e in ended if e.get('live') and e['name'] in archive]
+    sport = [e for e in ended if e.get('live') and e['name'] in archive and now - e['stop'] <= SPORT_BACK]
     for match in group(sport, same_title):
         best = next(e for e in sorted(match['entries'], key=lambda e: (feed_rank(e['name']), e['name'])))
         picks.append(dict(best, title=match['title'] or best['title']))
@@ -768,6 +799,7 @@ def rows(channel_list, entries, teams, now, reminded=(), pictures=None, known=()
         if (groups or {}).get(channel.get('label')) == MATCH_DAY:
             card = match_day_card(card)
         return dict(card, **{'tv.recent': str(channel.get('channelid'))})
+    team_cards += team_catchup(ended, channels, teams, now) if teams else []
     out = {TEAMS_ROW: team_cards[:CARDS], RECENT_ROW: [recent_card(c) for c in recent[:CARDS]],
            CATCHUP_ROW: catchup(ended, channels, recent, now)}
     out[UPCOMING_ROW] = upcoming(entries, channels, now, reminded, known, leagues, groups)
