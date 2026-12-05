@@ -165,6 +165,14 @@ def forget_textures_under(prefix):
     return len(textures)
 
 
+LIBRARY_PATHS = ('videodb://', 'library://video', 'special://videoplaylists', 'special://profile/playlists/video', 'plugin://plugin.video.kodiconnectforsilo')
+
+
+def shows_library(path):
+    """Whether a list (its folder path) shows Kodi's video library or this add-on."""
+    return path.lower().startswith(LIBRARY_PATHS)
+
+
 def refresh_library_views(refresh_list=True, update_library=True):
     """Make Kodi show what was just written to its database. Returns False when
     a library update has to wait (in a library list or during playback).
@@ -175,14 +183,17 @@ def refresh_library_views(refresh_list=True, update_library=True):
     or removed. Not for every change: skin helpers answer each library update
     with a rescan of the whole library (Aeon Tajo's took minutes). Silo's
     add-on paths are noUpdate, so Kodi's own scan doesn't touch them. In a
-    library list it would move the cursor, so there it refreshes the list.
+    library list it would move the cursor, so there it refreshes the list:
+    only a list of the library or of this add-on. Another add-on's list shows
+    nothing of ours, and a refresh runs that add-on again (its spinner, over a
+    list already loaded, every few minutes as resume points come in).
     """
     if refresh_list:
         set_property('library_updated', str(int(time.time())))
     if xbmc.Player().isPlaying():
         return not update_library
     if xbmc.getCondVisibility('Window.IsMedia'):
-        if refresh_list:
+        if refresh_list and shows_library(xbmc.getInfoLabel('Container.FolderPath')):
             xbmc.executebuiltin('Container.Refresh')
         return not update_library
     if update_library:
