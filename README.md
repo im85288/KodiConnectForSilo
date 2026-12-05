@@ -202,6 +202,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.3 (2026-12-05)
+- **No spinner over other add-ons' lists**: after a sync changed the library, the service refreshed whatever video
+  list was open, which ran another add-on again over its loaded list; now only Kodi's library lists and this
+  add-on's are refreshed.
+- **Continue Watching sooner after a stop**: Home's other rows reload after its publish rather than beside it
+  (about 2 s after a stop on the Ugoos, was 3 s), and Silo confirming a watch state or last-played date Kodi
+  already has no longer reloads every row a second time.
+- **Cheaper row rebuilds**: Silo's Discover rows on the Requests page are kept for 30 minutes (6 rows asked for
+  per rebuild, was 15; a request clears them), rebuilds are at least 8 s apart and a burst of library changes
+  reloads the rows once it settles.
+
 ### v0.48.2 (2026-11-29)
 - **iPlayer in 1080p while a programme is on air**: its only version then is the simulcast, which iPlayer WWW's
   episode route asks for as on-demand video and so got 720p; such a card now plays the HD channel from the
