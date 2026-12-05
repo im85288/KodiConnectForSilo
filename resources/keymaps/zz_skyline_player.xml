@@ -7,39 +7,17 @@
        Back       in the TV guide, Skyline's window 1189: to what's playing;
                   with nothing playing, from the timeline up to the channel
                   groups, and from there Kodi's own Back (leave the guide).
-                  Kodi's guide takes Back before the skin's controls see it.
-       Held Left / Right  in the video window, and on the OSD's seek bar: rewind
-                  or fast forward, each hold faster (2x to 32x); a tap still
-                  skips. OK while winding plays on (else Kodi's OSD, as before).
-                  They set silo.trick (back/on/ok); Skyline's timers decide, as
-                  the OSD's other buttons keep a held Left / Right as a move. -->
+                  Kodi's guide takes Back before the skin's controls see it. -->
 <keymap>
   <FullscreenVideo>
     <keyboard>
       <backspace>ActivateWindow(1188)</backspace>
       <browser_back>ActivateWindow(1188)</browser_back>
-      <left mod="longpress">SetProperty(silo.trick,back,home)</left>
-      <right mod="longpress">SetProperty(silo.trick,on,home)</right>
-      <return>SetProperty(silo.trick,ok,home)</return>
-      <enter>SetProperty(silo.trick,ok,home)</enter>
     </keyboard>
     <remote>
       <back>ActivateWindow(1188)</back>
-      <left mod="longpress">SetProperty(silo.trick,back,home)</left>
-      <right mod="longpress">SetProperty(silo.trick,on,home)</right>
-      <select>SetProperty(silo.trick,ok,home)</select>
     </remote>
   </FullscreenVideo>
-  <VideoOSD>
-    <keyboard>
-      <left mod="longpress">SetProperty(silo.trick,back,home)</left>
-      <right mod="longpress">SetProperty(silo.trick,on,home)</right>
-    </keyboard>
-    <remote>
-      <left mod="longpress">SetProperty(silo.trick,back,home)</left>
-      <right mod="longpress">SetProperty(silo.trick,on,home)</right>
-    </remote>
-  </VideoOSD>
   <!-- OK in the guide goes through Skyline (timer silo_guide_ok): a finished BBC
        programme with no catch-up plays from BBC iPlayer, anything else gets
        Kodi's own OK (Action(Select)); Kodi's guide ignores the skin's onclick.
