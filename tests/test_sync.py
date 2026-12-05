@@ -348,6 +348,17 @@ def test_progress_from_other_apps_sets_resume(syncer, query):
                  "WHERE m.c00 = 'Thief'") == [(1325.5, 7380.0)]
 
 
+def test_progress_kodi_already_has_changes_nothing(syncer):
+    syncer.sync()
+    entry = {'media_item_id': 'movie-2', 'position_seconds': 1325.5, 'duration_seconds': 7380,
+             'completed': False, 'updated_at': '2026-10-24T10:00:00Z'}
+    syncer.apply_progress([entry])
+    assert syncer.changed is True
+    syncer.changed = False
+    syncer.apply_progress([dict(entry, position_seconds=1326)])  # Silo confirming Kodi's own
+    assert syncer.changed is False
+
+
 def test_lost_bookkeeping_does_not_duplicate(syncer, silo, query, tmp_path, open_kodi):
     syncer.sync()
     # The add-on's own database is gone (reinstall): a new sync must reuse Kodi's rows.
@@ -1063,6 +1074,7 @@ def test_rows_wait_for_playback_to_stop_before_reloading(monkeypatch):
     service = service_module.Service.__new__(service_module.Service)
     service.layout, service.refresh_token, service.home_cards_due = {'silo.home.5.poster': 'x'}, '7', 0
     service.cards_published = service.rows_refresh_due = service.rows_refreshed = 0
+    service.priority_cards = False
     applied = []
     service.apply_layout = lambda page=None: applied.append(page)
     service.playing = lambda: True
@@ -1072,6 +1084,10 @@ def test_rows_wait_for_playback_to_stop_before_reloading(monkeypatch):
     service.note_refresh()
     assert applied == []          # stopped: once the burst of changes settles
     service.rows_refresh_due = 1  # ... which it has
+    service.priority_cards = True
+    service.note_refresh()
+    assert applied == []          # but a stop's Continue Watching goes first
+    service.priority_cards = False
     service.note_refresh()
     assert applied == [None]      # they reload
 
@@ -1448,3 +1464,12 @@ def test_also_in_lists_the_library_collections_a_title_is_in():
         {'id': 'c1', 'title': 'Christmas', 'count': 24, 'poster': 'https://silo.test/api/v2/art/c1?sig=x',
          'library': '3'}]
     assert also_in_cards({}, 'https://silo.test') == []
+
+
+def test_a_watch_state_kodi_already_has_is_not_a_change():
+    from resources.lib.silokodi.sync import same_play_state
+    assert same_play_state((1, 0), 2, 0)          # watched either way
+    assert same_play_state((0, 600.4), 0, 601)    # resume within 2 s
+    assert not same_play_state((0, 600), 0, 1200)
+    assert not same_play_state((0, 0), 1, 0)       # now watched
+    assert same_play_state((0, None), 0, 0)

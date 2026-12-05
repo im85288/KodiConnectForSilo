@@ -250,6 +250,13 @@ def page_of(key):
     return None
 
 
+
+def same_play_state(current, count, resume):
+    """Whether Kodi's (playcount, resume seconds) already says what Silo does:
+    watched or not alike, and the resume point within 2 seconds."""
+    kodi_count, kodi_resume = current
+    return bool(kodi_count) == bool(count) and abs((kodi_resume or 0) - (resume or 0)) < 2
+
 class Stopped(Exception):
     pass
 
@@ -1049,9 +1056,14 @@ class Syncer(object):
             with self.writing() as kodi:
                 for row, source in batch:
                     count, resume, total, last = mapping.play_state(source)
-                    if row.get('kodi_file_id'):
-                        kodi.set_play_state(row['kodi_file_id'], count, resume, total, last)
                     self.db.set_state(row['content_id'], mapping.state_fingerprint(source))
+                    if not row.get('kodi_file_id'):
+                        continue
+                    if same_play_state(kodi.play_state(row['kodi_file_id']), count, resume):
+                        # Kodi has it already (it wrote its own on stop, and Silo
+                        # confirms it after): nothing for the lists to reload for.
+                        continue
+                    kodi.set_play_state(row['kodi_file_id'], count, resume, total, last)
                     self.changed = True
                     self.touched.add((row['kind'], row.get('kodi_id')))
 

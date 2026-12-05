@@ -249,6 +249,9 @@ class Player(xbmc.Player):
             # Continue Watching at once (the next episode, or this one's new
             # place): on its own thread, as the worker may be busy with what
             # waited for playback to stop (a 6 s details check held it 7 s).
+            # The other rows reload after it (note_refresh): together they took
+            # 3 s to show Continue Watching on the Ugoos, it alone about 1.
+            self.service.priority_cards = True
             cards = threading.Thread(target=self.service.publish_home_cards_safely, name='silokodi-cards')
             cards.daemon = True
             cards.start()
@@ -395,6 +398,7 @@ class Service(object):
         self.cards_published = 0  # when they were last published
         self.rows_refresh_due = 0  # when the rows reload for a library change (note_refresh)
         self.rows_refreshed = 0  # when they last did
+        self.priority_cards = False  # a stop's publish (Continue Watching) runs: rows reload after it
         self.discover_rows = {}  # (page, row id, library id) -> (when, cards): DISCOVER_KEEP
         self.cards_lock = threading.Lock()
         self.native_counts = {}  # (Kodi library row path, refresh token) -> has items
@@ -1422,6 +1426,8 @@ class Service(object):
         # events follow): each reload ran every row's add-on process again, so
         # wait for the burst to settle, and leave CARDS_GAP between reloads.
         if self.layout and kodi.get_property('library_updated') != self.refresh_token and not self.playing():
+            if self.priority_cards:
+                return  # Continue Watching first, after a stop
             now = time.time()
             if not self.rows_refresh_due:
                 self.rows_refresh_due = max(now + ROWS_SETTLE, self.rows_refreshed + CARDS_GAP)
@@ -1444,6 +1450,8 @@ class Service(object):
             self.publish_home_cards()
         except Exception as error:
             kodi.log_warning('Could not publish Home\'s cards: %s' % error)
+        finally:
+            self.priority_cards = False
 
     def publish_home_cards(self):
         """Home's and Requests' rows, in Silo's order, as Home window

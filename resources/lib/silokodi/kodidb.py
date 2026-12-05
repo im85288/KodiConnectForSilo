@@ -376,8 +376,11 @@ class KodiVideoDB(object):
             ''', (file_id, resume, total))
 
     def set_last_played(self, file_id, last_played):
-        """Move lastPlayed forward to Silo's latest watch, never back."""
-        self.cursor.execute('UPDATE files SET lastPlayed = ? WHERE idFile = ? AND (lastPlayed IS NULL OR lastPlayed < ?)',
+        """Move lastPlayed forward to Silo's latest watch, never back, and not
+        for a few minutes' difference: a stop here sets Kodi's own, and Silo's
+        record of the same watch comes a little later."""
+        self.cursor.execute("UPDATE files SET lastPlayed = ? WHERE idFile = ? AND "
+                            "(lastPlayed IS NULL OR lastPlayed < datetime(?, '-5 minutes'))",
                             (last_played, file_id, last_played))
         return self.cursor.rowcount
 
