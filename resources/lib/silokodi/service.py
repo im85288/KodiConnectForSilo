@@ -85,6 +85,13 @@ PUBLISHED_PAGES = {'home': 20, 'requests': 12}
 # Home's first rows only are published (a skin has them at once); the rest
 # load from their paths as Movies' rows do. Skyline's HOME_PUBLISHED_ROWS.
 PUBLISHED_ROWS = {'home': 4, 'requests': 12}
+# A Requests row of Silo's Discover (trending, studios...) is kept this long
+# before it's asked for again: Home's rows publish after every library
+# change, and Discover's dozen rows were most of each publish's time.
+# Yours rows, searches and More Like This are always asked for.
+DISCOVER_KEEP = 1800
+CARDS_GAP = 8  # seconds at least between two publishes: changes come in bursts
+ROWS_SETTLE = 2  # seconds after a library change before the rows reload (note_refresh)
 TV_REFRESH = 300  # seconds between the TV page's rows (Skyline): what's on, and live matches
 TV_AFTER_STOP = 10  # seconds after playback stops: the TV page's rows again
 SWITCHED_FOR = 20  # seconds Skyline may wait for Kodi's banner after a Live TV start (onPlayBackStarted)
@@ -302,6 +309,12 @@ class Monitor(xbmc.Monitor):
                 kodi.log_warning('Could not handle a Kodi library update: %s' % error)
 
 
+def discover_row(page, row_id):
+    """Whether a published row is one of Silo's Discover rows (kept DISCOVER_KEEP):
+    not Home's, Yours, a search or a title's More Like This."""
+    return page == 'requests' and not str(row_id).startswith(('mine', 'search:', 'similar:'))
+
+
 def requested_available(card):
     """Whether a requested title can be watched: in the library (as its
     LIBRARY tag says) or Silo has it."""
@@ -379,6 +392,10 @@ class Service(object):
         self.page_sources = {}  # page -> [(row id, library id)], from the layout
         self.row_titles = {}  # (library id, row id) -> the title Silo last gave it with its items
         self.home_cards_due = 0  # when to publish them again (0: not due)
+        self.cards_published = 0  # when they were last published
+        self.rows_refresh_due = 0  # when the rows reload for a library change (note_refresh)
+        self.rows_refreshed = 0  # when they last did
+        self.discover_rows = {}  # (page, row id, library id) -> (when, cards): DISCOVER_KEEP
         self.cards_lock = threading.Lock()
         self.native_counts = {}  # (Kodi library row path, refresh token) -> has items
         self.native_recheck = False  # set by a library change while a row is held back
@@ -1401,14 +1418,24 @@ class Service(object):
         # past the published ones) reloads through a Python process, and a 4K
         # film starting with a dozen of them got Kodi killed for memory on a
         # 2 GB SHIELD. The rows reload once playback stops.
+        # Changes come in bursts (a stop writes the resume point, then Silo's
+        # events follow): each reload ran every row's add-on process again, so
+        # wait for the burst to settle, and leave CARDS_GAP between reloads.
         if self.layout and kodi.get_property('library_updated') != self.refresh_token and not self.playing():
-            self.apply_layout()
-            self.home_cards_soon()
+            now = time.time()
+            if not self.rows_refresh_due:
+                self.rows_refresh_due = max(now + ROWS_SETTLE, self.rows_refreshed + CARDS_GAP)
+            if now >= self.rows_refresh_due:
+                self.rows_refresh_due, self.rows_refreshed = 0, now
+                self.apply_layout()
+                self.home_cards_soon()
 
     def home_cards_soon(self, delay=2):
-        """Publish Home's cards in a moment: changes come in bursts."""
+        """Publish Home's cards in a moment: changes come in bursts (a stop
+        brings Kodi's library updates, Silo's events and art one after another),
+        so never sooner than CARDS_GAP after the last publish."""
         if not self.home_cards_due:
-            self.home_cards_due = time.time() + delay
+            self.home_cards_due = max(time.time() + delay, self.cards_published + CARDS_GAP)
 
     def publish_home_cards_safely(self):
         """publish_home_cards off the worker (a stopped player's thread):
@@ -1685,13 +1712,23 @@ class Service(object):
         home = xbmcgui.Window(10000)
         retitled = False
 
+        took = {}
+
         def fetch(job):
             page, row_id, library_id = job
+            kept = self.discover_rows.get(job)
+            if kept and time.time() - kept[0] < DISCOVER_KEEP:
+                return kept[1]
+            row_started = time.time()
             try:
-                return self.page_cards(page, row_id, library_id)
+                cards = self.page_cards(page, row_id, library_id)
             except (ApiError, requests.RequestException) as error:
                 kodi.log_warning('%s row %s: %s' % (page, row_id, error))
                 return None
+            took[job] = time.time() - row_started
+            if discover_row(page, row_id):
+                self.discover_rows[job] = (time.time(), cards)
+            return cards
         # Not Movies and Series: the rows Kodi can order load natively, and
         # every published slot costs the skin load time (see the skin).
         for page, count in PUBLISHED_PAGES.items():
@@ -1729,7 +1766,11 @@ class Service(object):
             home.clearProperty(key)
         self.home_cards = props
         self.db.set_meta('home_cards', props)
-        kodi.log('Rows published (%d values changed) in %.1f s' % (changed, time.time() - started))
+        self.cards_published = time.time()
+        slowest = max(took, key=took.get) if took else None
+        kodi.log('Rows published (%d values changed) in %.1f s; %d rows asked for%s'
+                 % (changed, time.time() - started, len(took),
+                    ', slowest %s %s %.1f s' % (slowest[0], slowest[1], took[slowest]) if slowest else ''))
 
     def page_cards(self, page, row_id, library_id):
         """One row's cards: library titles with their cached details; on the
@@ -1919,6 +1960,7 @@ class Service(object):
         if seasons and media_type == 'series':
             body['seasons'] = seasons
         answer = self.client.create_request(body)
+        self.discover_rows.clear()  # Discover's cards show each title's request state
         return {'state': mapping.REQUEST_STATES.get(answer.get('state'), 'Requested'), 'title': detail.get('title')}
 
     def media_allowed(self, path):

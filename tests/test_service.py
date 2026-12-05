@@ -339,7 +339,7 @@ def test_a_home_card_turned_away_gets_a_new_picture_address(tmp_path):
     # never asks again under an address that failed, so the card stayed blank.
     from resources.lib.silokodi.syncdb import SyncDB
     service = bare_service(db=SyncDB(str(tmp_path)), port=57578, art_attempts={}, art_turned_away=set(),
-                           art_retry={}, home_cards_due=None, syncer=type('Syncer', (), {'art_changed': set()})())
+                           art_retry={}, home_cards_due=None, cards_published=0, syncer=type('Syncer', (), {'art_changed': set()})())
     source = {'content_id': 'episode-1', 'backdrop': 'https://silo.test/season.webp?sig=1'}
     plain = 'http://127.0.0.1:57578/art/row%3Aepisode-1/fanart'
     assert service.series_art(source) == plain

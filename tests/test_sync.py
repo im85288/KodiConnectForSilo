@@ -1040,6 +1040,7 @@ def test_home_publishes_cards_for_its_first_rows_only(monkeypatch):
     service = service_module.Service.__new__(service_module.Service)
     import threading
     service.db, service.home_cards, service.cards_lock = Db(), {}, threading.Lock()
+    service.discover_rows, service.cards_published = {}, 0
     service.page_sources = {'home': [('row%d' % n, None) for n in range(1, 8)], 'requests': []}
     service.layout = {'silo.home.%d.title' % n: 'Row %d' % n for n in range(1, 8)}
     # Silo renamed row 6, which loads from its path: its title follows.
@@ -1061,6 +1062,7 @@ def test_rows_wait_for_playback_to_stop_before_reloading(monkeypatch):
     monkeypatch.setattr(kodi, 'get_property', lambda name: '8')
     service = service_module.Service.__new__(service_module.Service)
     service.layout, service.refresh_token, service.home_cards_due = {'silo.home.5.poster': 'x'}, '7', 0
+    service.cards_published = service.rows_refresh_due = service.rows_refreshed = 0
     applied = []
     service.apply_layout = lambda page=None: applied.append(page)
     service.playing = lambda: True
@@ -1068,7 +1070,10 @@ def test_rows_wait_for_playback_to_stop_before_reloading(monkeypatch):
     assert applied == []          # a film is playing: the rows keep their paths
     service.playing = lambda: False
     service.note_refresh()
-    assert applied == [None]      # stopped: they reload
+    assert applied == []          # stopped: once the burst of changes settles
+    service.rows_refresh_due = 1  # ... which it has
+    service.note_refresh()
+    assert applied == [None]      # they reload
 
 
 def test_the_playing_episode_has_its_series_ratings_and_silos_badges(monkeypatch):
