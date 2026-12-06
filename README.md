@@ -202,6 +202,12 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.5 (2026-12-06)
+- **Multi-episode files keep every episode**: Silo now lists a file holding several episodes (S01E67-E68) as one
+  row, the later episodes inside it (`spanned_episodes`, silo-server #5516), so a season's sync would have removed
+  them from Kodi's library. The add-on lists each as an episode of its own again: its number, title and
+  description, with the shared file, picture and watch state.
+
 ### v0.48.4 (2026-12-06)
 - **Home keeps its colour behind the side panel**: opening the panel on a Home or TV page card (Menu, long OK)
   now publishes that card's tint (`opt.tint`), read while Home still has focus. Skyline 0.43.1 keeps Home's wash
