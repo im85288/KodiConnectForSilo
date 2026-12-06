@@ -56,6 +56,7 @@ def iplayer_actions(resumable, watched, continuing, programme):
 def publish(values, found, labels=None):
     # The panel's look: 'home' for Silo's cards (Home's menu colour), else Live TV's glass.
     values.setdefault('style', '')
+    values.setdefault('tint', '')
     for key, value in values.items():
         kodi.set_property('opt.' + key, value)
     for n in range(1, SLOTS + 1):
@@ -139,6 +140,24 @@ def resume_point(kind, dbid):
     return (details.get('resume') or {}).get('position') or 0
 
 
+def home_tint():
+    """The colour of Home's wash for the focused row's card, as Skyline's
+    SiloHeroTint picks it (home.tint, silo.tint, then the silotint art), read
+    while Home still has focus. Under a dialog Skyline can't read it (Kodi
+    looks in the dialog for the row) and hid the wash, leaving Home's left
+    side near black behind the panel; it shows this colour instead."""
+    import xbmc
+    row = xbmc.getInfoLabel('Window(Home).Property(silo.row)')
+    if not row.isdigit():
+        return ''
+    item = 'Container(%s).ListItem.%%s' % row
+    for label in ('Property(home.tint)', 'Property(silo.tint)', 'Art(silotint)'):
+        tint = xbmc.getInfoLabel(item % label)
+        if tint:
+            return tint
+    return ''
+
+
 def open_silo(kind, dbid, watched, dismissable, playable=False):
     """Open the panel for a Silo title's card (Home's rows, or Kodi's own lists'
     Silo menu): Silo's card menu as the side panel; playable (the info page's
@@ -158,7 +177,7 @@ def open_silo(kind, dbid, watched, dismissable, playable=False):
         if resume:
             labels['play_resume'] = kodi.string(30278) % clock(resume)
     header = library_header(kind, dbid)
-    publish(dict(header, channel='', live='', note='', style='home', target=json.dumps({
+    publish(dict(header, channel='', live='', note='', style='home', tint=home_tint(), target=json.dumps({
         'kind': 'silo', 'type': kind, 'dbid': dbid, 'content_id': title['content_id'],
         'rating': title.get('rating') or 0, 'title': header['title']})), found, labels)
     kodi.log('Options: %s (Silo %s): %s' % (header['title'], kind, ', '.join(found)))
