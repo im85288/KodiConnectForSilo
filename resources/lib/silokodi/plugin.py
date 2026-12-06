@@ -264,7 +264,7 @@ def run(argv):
     if mode == 'also_in':
         return also_in(base, handle, params.get('id'))
     if mode == 'cast':
-        return cast(base, handle, params.get('type'), params.get('dbid'))
+        return cast(base, handle, params.get('type'), params.get('dbid'), params.get('rtype'), params.get('tmdb'))
     if mode == 'person':
         # The name as the skin wrote it (it can't URL-encode one), last in the path.
         return person_page(params.get('id'), raw_tail(argv, 'name'))
@@ -704,16 +704,23 @@ def videos(base, handle, content_id):
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
 
 
-def cast(base, handle, kind, dbid):
-    """A library title's cast for a Silo-style skin's info page: name, role
-    and photo. The skin's own list, as Kodi's (control 50) searches the
-    library for a name when one is chosen; the skin opens the person page."""
-    if kind in ('movie', 'tvshow', 'episode') and str(dbid or '').isdigit():
+def cast(base, handle, kind, dbid, request_type=None, tmdb_id=None):
+    """A title's cast for a Silo-style skin's info page: name, role and
+    photo. The skin's own list, as Kodi's (control 50) searches the library
+    for a name when one is chosen; the skin opens the person page. A title
+    not in the library (a request's info page) has no dbid: its cast comes
+    from Silo's request details by TMDB id."""
+    people = []
+    if kind in ('movie', 'tvshow', 'episode') and str(dbid or '').isdigit() and int(dbid) > 0:
         details, _ = details_of(kind, int(dbid))
-        for person in sorted((details or {}).get('cast') or [], key=lambda person: person.get('order', 999)):
-            listitem = xbmcgui.ListItem(person.get('name') or '', person.get('role') or '', offscreen=True)
-            listitem.setArt({'thumb': person.get('thumbnail') or '', 'icon': person.get('thumbnail') or ''})
-            xbmcplugin.addDirectoryItem(handle, base + '?mode=person', listitem, isFolder=False)
+        people = sorted((details or {}).get('cast') or [], key=lambda person: person.get('order', 999))
+    elif request_type and str(tmdb_id or '').isdigit():
+        summary = ask_service('command/request_detail', timeout=30, type=request_type, tmdb=tmdb_id)
+        people = summary.get('cast') or [] if not summary.get('error') else []
+    for person in people:
+        listitem = xbmcgui.ListItem(person.get('name') or '', person.get('role') or '', offscreen=True)
+        listitem.setArt({'thumb': person.get('thumbnail') or '', 'icon': person.get('thumbnail') or ''})
+        xbmcplugin.addDirectoryItem(handle, base + '?mode=person', listitem, isFolder=False)
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
 
 

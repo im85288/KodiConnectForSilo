@@ -36,6 +36,8 @@ def home_menu(menu_key=False):
         options.open_iplayer_card({field: xbmc.getInfoLabel('ListItem.Property(home.%s)' % field) for field in (
             'card.title', 'card.sub', 'plot', 'art.landscape', 'tv.play', 'tv.iplayer', 'left', 'playcount')})
         return
+    if request_menu():
+        return
     kind = xbmc.getInfoLabel('ListItem.Property(home.type)')
     dbid = xbmc.getInfoLabel('ListItem.Property(home.dbid)')
     playcount = xbmc.getInfoLabel('ListItem.Property(home.playcount)')
@@ -52,6 +54,29 @@ def home_menu(menu_key=False):
                    xbmc.getInfoLabel('ListItem.Property(silo.dismiss)')))
 
 
+def request_menu(item='ListItem.%s'):
+    """A card of a title not in the library (Home's Requests rows, the
+    Requests browse page, a request's info page): Request and Details in the
+    side panel. Whether it was one."""
+    def prop(name):
+        return (xbmc.getInfoLabel(item % ('Property(home.request.%s)' % name)) or
+                xbmc.getInfoLabel(item % ('Property(silo.request.%s)' % name)))
+    tmdb = prop('tmdb')
+    if not tmdb.isdigit() or xbmc.getInfoLabel(item % 'DBID') not in ('', '0', '-1'):
+        return False
+    from . import options
+
+    def label(name):
+        return xbmc.getInfoLabel(item % name)
+    return options.open_request({
+        'type': prop('type'), 'tmdb': tmdb, 'library': prop('library'),
+        'requestable': prop('requestable') != 'false',
+        'title': label('Property(home.card.title)') or label('Label'),
+        'sub': label('Property(home.card.sub)') or label('Property(silo.request.caption)'),
+        'plot': label('Property(home.plot)') or label('Plot'),
+        'picture': label('Property(home.art.landscape)') or label('Art(fanart)') or label('Art(landscape)')})
+
+
 def info_menu():
     """Menu or long OK on Skyline's info page (Kodi's video information window):
     on an episode or film card, the side panel (play, Silo's lists, More
@@ -65,7 +90,8 @@ def info_menu():
     kind = xbmc.getInfoLabel(item % 'DBType')
     dbid = xbmc.getInfoLabel(item % 'DBID')
     if kind not in ('movie', 'episode') or not dbid.isdigit() or int(dbid) <= 0:
-        xbmc.executebuiltin('Action(ContextMenu)')
+        if not request_menu(item):
+            xbmc.executebuiltin('Action(ContextMenu)')
         return
     from . import options
     if not options.open_silo(kind, dbid, xbmc.getCondVisibility('Integer.IsGreater(%s,0)' % (item % 'PlayCount')),

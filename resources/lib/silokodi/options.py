@@ -25,13 +25,14 @@ ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplay
          'watchlist_remove': 'silo/menu_watchlist.png', 'rate': 'silo/menu_rate.png',
          'silo_watched': 'silo/watched.png', 'silo_unwatched': 'silo/watched_on.png', 'not_interested': 'silo/close.png',
          'interested': 'silo/check.png', 'play_resume': 'silo/play_circle.png',
-         'play_start': 'silo/start_over.png', 'more': 'silo/icon_info.png'}
+         'play_start': 'silo/start_over.png', 'more': 'silo/icon_info.png',
+         'request': 'silo/menu_watchlist_add.png', 'request_details': 'silo/icon_info.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
           'unremind': 30269, 'remove_recent': 30168, 'resume': 30272, 'play': 30273, 'watched': 30274,
           'unwatched': 30275, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
           'watchlist_add': 30202, 'watchlist_remove': 30203, 'rate': 30204, 'silo_watched': 30205,
           'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208, 'play_resume': 30278,
-          'play_start': 30279, 'more': 30280}
+          'play_start': 30279, 'more': 30280, 'request': 30219, 'request_details': 30220}
 IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
 
 
@@ -187,6 +188,34 @@ def open_silo(kind, dbid, watched, dismissable, playable=False):
     return True
 
 
+def open_request(card):
+    """Open the panel for a title not in the library (a Requests card, or one
+    on a Silo row the server hasn't got): Request (which still asks first)
+    and Details (its info page, as OK opens). card: type, tmdb, title, sub,
+    plot, picture, library ('1' once it's in Silo), requestable (False once
+    requested)."""
+    if not card.get('tmdb'):
+        return False
+    found = (['request'] if card.get('requestable', True) and not card.get('library') else []) + ['request_details']
+    publish({'channel': '', 'live': '', 'note': '', 'style': 'home', 'title': card.get('title') or '',
+             'times': card.get('sub') or '', 'plot': card.get('plot') or '', 'picture': card.get('picture') or '',
+             'logo': '', 'target': json.dumps({'kind': 'request', 'type': card.get('type') or '',
+                                               'tmdb': card['tmdb'], 'title': card.get('title') or ''})}, found)
+    kodi.log('Options: %s (request): %s' % (card.get('title'), ', '.join(found)))
+    import xbmc
+    xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
+    return True
+
+
+def run_request(key, target):
+    import xbmc
+    from urllib.parse import urlencode
+    mode = {'request': 'request', 'request_details': 'request_info'}.get(key)
+    if mode:
+        xbmc.executebuiltin('RunPlugin(plugin://plugin.video.kodiconnectforsilo/?%s)'
+                            % urlencode({'mode': mode, 'type': target['type'], 'tmdb': target['tmdb']}))
+
+
 def run_silo(key, target):
     import xbmc
     from . import context
@@ -296,6 +325,8 @@ def run(n):
         return run_iplayer(key, target)
     if target.get('kind') == 'silo':
         return run_silo(key, target)
+    if target.get('kind') == 'request':
+        return run_request(key, target)
     if key == 'from_start':
         if fromstart.play(target['channel'], target['start']):
             xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)

@@ -73,4 +73,31 @@
       <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</title>
     </remote>
   </window1195>
+  <!-- The Requests browse page (Skyline's 1197): a title's Request / Details panel. -->
+  <window11197>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</title>
+    </remote>
+  </window11197>
+  <window1197>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</title>
+    </remote>
+  </window1197>
 </keymap>
