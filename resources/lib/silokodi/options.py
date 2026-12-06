@@ -56,7 +56,8 @@ def iplayer_actions(resumable, watched, continuing, programme):
 def publish(values, found, labels=None):
     # The panel's look: 'home' for Silo's cards (Home's menu colour), else Live TV's glass.
     values.setdefault('style', '')
-    values.setdefault('tint', '')
+    # Home's wash colour behind the panel, for any card it opens from (Home's rows, the TV page's).
+    values.setdefault('tint', home_tint())
     for key, value in values.items():
         kodi.set_property('opt.' + key, value)
     for n in range(1, SLOTS + 1):
@@ -177,7 +178,7 @@ def open_silo(kind, dbid, watched, dismissable, playable=False):
         if resume:
             labels['play_resume'] = kodi.string(30278) % clock(resume)
     header = library_header(kind, dbid)
-    publish(dict(header, channel='', live='', note='', style='home', tint=home_tint(), target=json.dumps({
+    publish(dict(header, channel='', live='', note='', style='home', target=json.dumps({
         'kind': 'silo', 'type': kind, 'dbid': dbid, 'content_id': title['content_id'],
         'rating': title.get('rating') or 0, 'title': header['title']})), found, labels)
     kodi.log('Options: %s (Silo %s): %s' % (header['title'], kind, ', '.join(found)))
