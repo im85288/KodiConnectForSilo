@@ -202,6 +202,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.6 (2026-12-06)
+- **Request and Details on a requestable title**: Menu or long OK on a card of a title not in the library (Home's
+  Requests rows, the Requests browse page, a request's info page) did nothing useful. It opens the side panel with
+  Request (only while it can still be asked for; it still asks first) and Details (its info page).
+- **A request's info page lists its cast**: its Cast & Crew list asked for a library title's cast, which a request
+  hasn't got; the cast now comes from Silo's request details by TMDB id (with Skyline 0.43.3).
+
 ### v0.48.5 (2026-12-06)
 - **Multi-episode files keep every episode**: Silo now lists a file holding several episodes (S01E67-E68) as one
   row, the later episodes inside it (`spanned_episodes`, silo-server #5516), so a season's sync would have removed
