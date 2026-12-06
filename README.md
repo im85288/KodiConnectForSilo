@@ -202,6 +202,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.4 (2026-12-06)
+- **Home keeps its colour behind the side panel**: opening the panel on a Home or TV page card (Menu, long OK)
+  now publishes that card's tint (`opt.tint`), read while Home still has focus. Skyline 0.43.1 keeps Home's wash
+  in it; before, the wash was hidden under any dialog and Home's left side went near black.
+
 ### v0.48.3 (2026-12-05)
 - **No spinner over other add-ons' lists**: after a sync changed the library, the service refreshed whatever video
   list was open, which ran another add-on again over its loaded list; now only Kodi's library lists and this
