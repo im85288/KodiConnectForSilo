@@ -70,11 +70,14 @@ def request_menu(item='ListItem.%s'):
         return xbmc.getInfoLabel(item % name)
     return options.open_request({
         'type': prop('type'), 'tmdb': tmdb, 'library': prop('library'),
-        'requestable': prop('requestable') != 'false',
+        # A title Silo can still request shows no state; a queued, pending
+        # or declined one does (rows.py's request.state).
+        'requestable': prop('requestable') != 'false' and not xbmc.getInfoLabel(item % 'Property(home.request.state)'),
         'title': label('Property(home.card.title)') or label('Label'),
         'sub': label('Property(home.card.sub)') or label('Property(silo.request.caption)'),
         'plot': label('Property(home.plot)') or label('Plot'),
-        'picture': label('Property(home.art.landscape)') or label('Art(fanart)') or label('Art(landscape)')})
+        'picture': (label('Property(home.art.landscape)') or label('Property(home.art.fanart)') or
+                    label('Art(fanart)') or label('Art(landscape)'))})
 
 
 def info_menu():

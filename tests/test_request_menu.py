@@ -16,7 +16,7 @@ from resources.lib.silokodi import context, kodi, options, plugin
 def card(monkeypatch):
     labels = {'ListItem.Property(home.request.tmdb)': '414906', 'ListItem.Property(home.request.type)': 'movie',
               'ListItem.Property(home.card.title)': 'Clayface', 'ListItem.Property(home.card.sub)': 'MOVIE · 2026',
-              'ListItem.Property(home.plot)': 'A plot.', 'ListItem.Property(home.art.landscape)': 'http://pic'}
+              'ListItem.Property(home.plot)': 'A plot.', 'ListItem.Property(home.art.fanart)': 'http://pic'}
     ran, props = [], {}
     monkeypatch.setattr(xbmc, 'getInfoLabel', lambda label: labels.get(label, ''))
     monkeypatch.setattr(xbmc, 'executebuiltin', ran.append)
@@ -35,6 +35,7 @@ def test_a_request_card_opens_request_and_details(card):
     context.home_menu(True)
     assert keys(card['props']) == ['request', 'request_details']
     assert card['props']['opt.title'] == 'Clayface' and card['props']['opt.style'] == 'home'
+    assert card['props']['opt.picture'] == 'http://pic'  # Requests rows carry only a backdrop
     assert json.loads(card['props']['opt.target'])['tmdb'] == '414906'
     assert card['ran'] == ['ActivateWindow(1181)']
 
@@ -44,6 +45,10 @@ def test_one_in_silo_or_already_asked_for_only_has_details(card):
     context.home_menu(True)
     assert keys(card['props']) == ['request_details']
     card['labels'].pop('ListItem.Property(home.request.library)')
+    card['labels']['ListItem.Property(home.request.state)'] = 'Queued'
+    context.home_menu(True)
+    assert keys(card['props']) == ['request_details']
+    card['labels'].pop('ListItem.Property(home.request.state)')
     card['labels']['ListItem.Property(silo.request.requestable)'] = 'false'
     context.home_menu(True)
     assert keys(card['props']) == ['request_details']
