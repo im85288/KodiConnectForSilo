@@ -17,6 +17,36 @@ TIMEOUT = 30
 PAGE_SIZE = 100
 
 
+
+# A folded episode's own fields; the rest (its video, art, rating, watch
+# state) is its row's: one file plays them all, and Silo marks them together.
+SPANNED_FIELDS = ('content_id', 'episode_number', 'title', 'overview')
+FOLD_FIELDS = ('episode_number_end', 'spanned_episodes')
+OWN_FIELDS = ('sort_title', 'original_title')  # the row's episode's, not a folded one's
+
+
+def unfold_episodes(episodes):
+    """A season's episodes one row each, as before Silo folded a multi-episode
+    file (S12E15-E16) into its first episode's row (silo-server #5516): the
+    later episodes came only in that row's spanned_episodes, so a sync would
+    have removed them from Kodi's library. Each comes back as an episode of
+    its own, with its own number, title and description; the row loses the
+    fold's fields, so its fingerprint is as before."""
+    out = []
+    for episode in episodes:
+        spanned = episode.get('spanned_episodes') or []
+        row = dict((key, value) for key, value in episode.items() if key not in FOLD_FIELDS)
+        out.append(row)
+        for part in spanned:
+            if not part.get('content_id'):
+                continue
+            copy = dict((key, value) for key, value in row.items() if key not in OWN_FIELDS)
+            copy.update((key, part.get(key)) for key in SPANNED_FIELDS)
+            copy['title'] = part.get('title') or ''
+            copy['overview'] = part.get('overview') or ''
+            out.append(copy)
+    return out
+
 class ApiError(Exception):
     def __init__(self, status, code, message):
         Exception.__init__(self, message)
@@ -264,8 +294,8 @@ class SiloClient(object):
         return self.get('/catalog/series/%s/seasons' % series_id, **self.art_query()).get('items') or []
 
     def season_episodes(self, series_id, season_number):
-        return self.get('/catalog/series/%s/seasons/%s/episodes' % (series_id, season_number),
-                        **self.art_query()).get('items') or []
+        return unfold_episodes(self.get('/catalog/series/%s/seasons/%s/episodes' % (series_id, season_number),
+                                        **self.art_query()).get('items') or [])
 
     def progress(self):
         """Watch progress, newest change first."""
