@@ -254,9 +254,7 @@ class Player(xbmc.Player):
             # The other rows reload after it (note_refresh): together they took
             # 3 s to show Continue Watching on the Ugoos, it alone about 1.
             self.service.priority_cards = True
-            cards = threading.Thread(target=self.service.publish_home_cards_safely, name='silokodi-cards')
-            cards.daemon = True
-            cards.start()
+            kodi.background('cards', self.service.publish_home_cards_safely)
 
     def tick(self):
         if not self.service.playback.active:
@@ -439,10 +437,7 @@ class Service(object):
         leftovers = self.playback.leftovers()
         if not leftovers or xbmc.Player().isPlayingVideo():
             return
-        closer = threading.Thread(target=self.playback.close_leftovers, args=(leftovers,),
-                                  name='silokodi-leftover-sessions')
-        closer.daemon = True
-        closer.start()
+        kodi.background('leftover-sessions', self.playback.close_leftovers, leftovers)
 
     # ----- Kodi's database -----
 
@@ -1471,9 +1466,7 @@ class Service(object):
         if self.tv_publishing or not xbmc.getCondVisibility('PVR.HasTVChannels'):
             return
         self.tv_publishing = True
-        thread = threading.Thread(target=self.publish_tv_cards, name='silokodi-tv-rows')
-        thread.daemon = True
-        thread.start()
+        kodi.background('tv-rows', self.publish_tv_cards)
 
     def publish_tv_cards(self):
         try:
@@ -1711,9 +1704,7 @@ class Service(object):
                         tvrows.watch(reminder.get('ids'))
                     else:  # the guide never listed its channels: find it there
                         xbmc.executebuiltin('ActivateWindow(TVGuide)')
-            thread = threading.Thread(target=ask, name='silokodi-tv-reminder')
-            thread.daemon = True
-            thread.start()
+            kodi.background('tv-reminder', ask)
         if due:
             kodi.set_property('tv.refresh', '1')
 

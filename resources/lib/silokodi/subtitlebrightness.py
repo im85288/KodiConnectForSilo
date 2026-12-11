@@ -162,8 +162,5 @@ def apply(client, wait=WAIT_SECONDS):
                 _forget()
             set_kodi_colour(colour)
         kodi.log('Subtitle brightness: %d%% for %s (%s)' % (value, key, colour))
-    thread = threading.Thread(target=run, name='silokodi-subtitle-brightness')
-    thread.daemon = True
-    thread.start()
-    return thread
+    return kodi.background('subtitle-brightness', run)
 

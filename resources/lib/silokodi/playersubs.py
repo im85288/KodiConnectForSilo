@@ -4,7 +4,6 @@ its restart, and the subtitle Silo picks (subtitleprefs: a show's remembered
 choice, else the profile's rules, forced subtitles among them) put on when a
 title starts; a show's choice saved when the viewer changes it. Functions of the
 service (its client, its playback sessions)."""
-import threading
 import time
 
 import requests
@@ -45,9 +44,7 @@ def apply_pick(service, player, session):
             kodi.log_warning('Downloaded subtitle %s not among the player\'s tracks' % stored_id)
         except RuntimeError:
             pass
-    thread = threading.Thread(target=apply, name='silokodi-subtitle')
-    thread.daemon = True
-    thread.start()
+    kodi.background('subtitle', apply)
     return True
 
 def player_audio_language():
@@ -105,9 +102,7 @@ def apply_pref(service, session):
         session.subtitle_state = (enabled, current.get('index'))
         if target is not None:
             kodi.log('Subtitles for %s as Silo picks them: %s' % (session.content_id, target))
-    thread = threading.Thread(target=apply, name='silokodi-subtitle-pref')
-    thread.daemon = True
-    thread.start()
+    kodi.background('subtitle-pref', apply)
 
 
 def save_choice(service, session):

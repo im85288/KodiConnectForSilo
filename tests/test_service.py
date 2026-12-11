@@ -393,3 +393,12 @@ def test_every_command_the_add_on_asks_for_exists():
         asked.update(re.findall(r"command/([a-z_0-9]+)", open(path).read()))
     assert asked and asked <= set(commands.COMMANDS)
     assert commands.handle(None, 'no_such_command', {}) == {'error': 'unknown command'}
+
+
+def test_a_background_jobs_error_reaches_the_log(monkeypatch):
+    logged = []
+    monkeypatch.setattr(kodi, 'log_error', logged.append)
+    kodi.background('broken', lambda: 1 / 0).join()
+    assert logged and logged[0].startswith('broken failed:') and 'ZeroDivisionError' in logged[0]
+    done = []
+    assert kodi.background('fine', done.append, 'x').join() is None and done == ['x']

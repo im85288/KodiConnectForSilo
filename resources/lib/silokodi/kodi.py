@@ -5,7 +5,9 @@ Everything else imports Kodi through here, so the tests can replace these
 modules with stand-ins.
 """
 import json
+import threading
 import time
+import traceback
 
 import xbmc
 import xbmcaddon
@@ -199,3 +201,17 @@ def refresh_library_views(refresh_list=True, update_library=True):
     if update_library:
         xbmc.executebuiltin('UpdateLibrary(video)')
     return True
+
+
+def background(name, target, *args):
+    """Run target(*args) on a daemon thread named silokodi-<name>; an error
+    it doesn't catch itself is logged with its traceback, not lost."""
+    def run():
+        try:
+            target(*args)
+        except Exception:  # a background job never takes the service down
+            log_error('%s failed:\n%s' % (name, traceback.format_exc()))
+    thread = threading.Thread(target=run, name='silokodi-' + name)
+    thread.daemon = True
+    thread.start()
+    return thread

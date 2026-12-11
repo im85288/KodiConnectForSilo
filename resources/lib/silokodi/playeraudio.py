@@ -5,7 +5,6 @@ profile) to a track of the file, as its own apps play it; Kodi would play the
 file's default track, which in a multi-language release can be another
 language (a MULTi release with French first). Direct play only: a converted
 stream carries the track Silo chose."""
-import threading
 import time
 
 from . import kodi
@@ -41,7 +40,4 @@ def apply(session, wait=WAIT_SECONDS):
         if current != wanted:
             kodi.jsonrpc('Player.SetAudioStream', playerid=1, stream=wanted)
             kodi.log('Audio for %s: track %d (%s), as Silo picks it' % (session.content_id, wanted, session.audio_language))
-    thread = threading.Thread(target=run, name='silokodi-audio')
-    thread.daemon = True
-    thread.start()
-    return thread
+    return kodi.background('audio', run)
