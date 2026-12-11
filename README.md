@@ -202,6 +202,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.7 (2026-12-11)
+- **Subtitle brightness by dynamic range**: Silo's `playback.subtitle_brightness` (settings revision 32) holds a
+  percentage each for SDR, HDR and Dolby Vision, per profile or device. As a Silo title starts, Kodi's subtitle
+  text colour is scaled by the percentage for what it plays (`VideoPlayer.HdrType`); your own colour comes back when
+  playback stops, and at the next start if Kodi stopped mid-film. Text subtitles only: picture-based tracks (PGS,
+  VobSub) show as they come.
+
 ### v0.48.6 (2026-12-06)
 - **Request and Details on a requestable title**: Menu or long OK on a card of a title not in the library (Home's
   Requests rows, the Requests browse page, a request's info page) did nothing useful. It opens the side panel with
