@@ -175,3 +175,11 @@ def channel_broadcasts(channel):
     for broadcast in broadcasts:
         broadcast['start'], broadcast['end'] = (utc_seconds(broadcast[key]) for key in ('starttime', 'endtime'))
     return broadcasts
+
+
+def forget(channel_id):
+    """Leave a channel out of the recent row until it is watched again, and
+    have the skin reload the row (silokodi.recent_changed in its path)."""
+    if str(channel_id or '').isdigit():
+        remove(channel_id, last_watched())
+        kodi.set_property('recent_changed', str(int(time.time())))

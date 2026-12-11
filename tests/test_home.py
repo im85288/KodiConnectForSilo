@@ -2,7 +2,7 @@
 """Home's cards as the service builds them (ranks, places, removable cards,
 Next Episode), the widget answer the plugin lists, the commands a skin's
 settings send, and the plugin's and Home menu key's side."""
-from resources.lib.silokodi import context, plugin
+from resources.lib.silokodi import context, plugin, serviceclient
 from resources.lib.silokodi import rows as home_cards
 from resources.lib.silokodi import service as service_module
 
@@ -201,15 +201,15 @@ def test_the_plugin_sends_the_relays_token(monkeypatch):
 
         def read(self):
             return b'{}'
-    monkeypatch.setattr(plugin, 'urlopen', lambda url, timeout: asked.append(url) or Response())
-    plugin.ask_service('command/sync', timeout=1)
-    assert asked == ['http://127.0.0.1:%d/command/sync?token=secret' % plugin.relay_port()]
+    monkeypatch.setattr(serviceclient, 'urlopen', lambda url, timeout: asked.append(url) or Response())
+    serviceclient.ask_service('command/sync', timeout=1)
+    assert asked == ['http://127.0.0.1:%d/command/sync?token=secret' % serviceclient.relay_port()]
 
 
 def silo_panel(monkeypatch, labels, card):
     """Home's Menu key on a Silo card, with the service's answer card: the side
     panel's properties, the service's questions and Kodi builtins run."""
-    from resources.lib.silokodi import options, plugin
+    from resources.lib.silokodi import options, plugin, serviceclient
     props, asked, ran = {}, [], []
     monkeypatch.setattr(context.xbmc, 'getInfoLabel', lambda label: labels.get(label, ''))
     monkeypatch.setattr(context.xbmc, 'executebuiltin', ran.append)
@@ -218,6 +218,7 @@ def silo_panel(monkeypatch, labels, card):
     monkeypatch.setattr(options.kodi, 'jsonrpc', lambda method, **params: {})
     ask = lambda path, **query: asked.append((path, query)) or (card if path == 'command/card' else {})
     monkeypatch.setattr(plugin, 'ask_service', ask)
+    monkeypatch.setattr(serviceclient, 'ask_service', ask)
     monkeypatch.setattr(context, 'ask_service', ask)
     context.home_menu()
     return props, asked, ran

@@ -10,7 +10,6 @@ import time
 
 try:
     from urllib.parse import parse_qsl, unquote, urlencode
-    from urllib.request import urlopen
 except ImportError:  # pragma: no cover
     raise
 
@@ -24,30 +23,10 @@ import xbmcplugin
 from . import channels, display, kodi, mapping, tracks
 from . import rows as home_cards
 from .library import CAST_LIMIT, details_of
-from .mapping import RELAY_PORT as DEFAULT_PORT
+from .serviceclient import ask_service
 from .store import Store
 
 ADAPTIVE = 'inputstream.adaptive'
-
-
-def relay_port():
-    try:
-        return kodi.setting_int('relay_port') or DEFAULT_PORT
-    except Exception:
-        return DEFAULT_PORT
-
-
-def ask_service(path, timeout=75, **query):
-    url = 'http://127.0.0.1:%d/%s' % (relay_port(), path)
-    # The service's key to its commands (relay.token).
-    query['token'] = kodi.get_property('relay_token')
-    url += '?' + urlencode(query)
-    try:
-        with urlopen(url, timeout=timeout) as response:
-            return json.loads(response.read().decode('utf-8'))
-    except Exception as error:
-        kodi.log_error('KodiConnectForSilo service did not answer: %s' % error)
-        return {'error': kodi.string(30120)}
 
 
 def custom_row(handle, slot):
@@ -574,14 +553,7 @@ def tv_remind(start, ids, title):
 
 
 
-def forget_channel(channel_id):
-    """Leave a channel out of the recent row until it is watched again, and
-    have the skin reload the row (silokodi.recent_changed in its path)."""
-    if str(channel_id or '').isdigit():
-        channels.remove(channel_id, channels.last_watched())
-        kodi.set_property('recent_changed', str(int(time.time())))
-
-
+forget_channel = channels.forget  # long press on a recent channel (options, context)
 
 
 RESTART_AFTER = 5 * 60   # a programme this far in is worth restarting; before, the one just ended

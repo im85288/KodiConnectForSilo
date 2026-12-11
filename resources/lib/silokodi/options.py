@@ -165,7 +165,7 @@ def open_silo(kind, dbid, watched, dismissable, playable=False):
     Silo menu): Silo's card menu as the side panel; playable (the info page's
     episodes and films) puts Resume / Play from beginning first and More
     options (Kodi's own menu) last. Whether it opened."""
-    from .plugin import ask_service
+    from .serviceclient import ask_service
     title = ask_service('command/card', timeout=20, type=kind, dbid=dbid)
     if title.get('error'):
         kodi.notify(title['error'])
@@ -219,7 +219,7 @@ def run_request(key, target):
 def run_silo(key, target):
     import xbmc
     from . import context
-    from .plugin import ask_service
+    from .serviceclient import ask_service
     plugin = 'plugin://plugin.video.kodiconnectforsilo/'
     if key in ('play_resume', 'play_start'):
         item = {'movieid' if target['type'] == 'movie' else 'episodeid': int(target['dbid'])}
@@ -345,6 +345,6 @@ def run(n):
         tvrows.toggle_reminder(str(target['start']), str(target['channelid']), target.get('title') or '')
         kodi.set_property('tv.refresh', '1')  # the TV page's cards say so
     elif key == 'remove_recent' and str(target.get('recent') or '').isdigit():
-        from .plugin import forget_channel
+        from .channels import forget as forget_channel
         forget_channel(target['recent'])
         kodi.set_property('tv.refresh', '1')  # the service rebuilds the TV page's rows

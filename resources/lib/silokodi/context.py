@@ -4,7 +4,7 @@ import xbmc
 import xbmcgui
 
 from . import kodi
-from .plugin import ask_service
+from .serviceclient import ask_service
 
 
 def dismiss(listitem):
@@ -25,7 +25,7 @@ def home_menu(menu_key=False):
         return
     if recent.isdigit():  # the TV page's Recent channels: leave one out, as the OK screen's row can
         if xbmcgui.Dialog().contextmenu([kodi.string(30168)]) == 0:
-            from .plugin import forget_channel
+            from .channels import forget as forget_channel
             forget_channel(recent)
             kodi.set_property('tv.refresh', '1')  # the service rebuilds the TV page's rows
         return
