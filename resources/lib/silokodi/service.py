@@ -90,6 +90,11 @@ PUBLISHED_ROWS = {'home': 4, 'requests': 12}
 # change, and Discover's dozen rows were most of each publish's time.
 # Yours rows, searches and More Like This are always asked for.
 DISCOVER_KEEP = 1800
+# preload_pictures: the longest wait for Kodi to have a card's new picture, a
+# moment more to load it, and how long it stays up for the rows to take it.
+PRELOAD_WAIT = 2.5
+PRELOAD_SETTLE = 0.3
+PRELOAD_HOLD = 4
 CARDS_GAP = 8  # seconds at least between two publishes: changes come in bursts
 ROWS_SETTLE = 2  # seconds after a library change before the rows reload (note_refresh)
 TV_REFRESH = 300  # seconds between the TV page's rows (Skyline): what's on, and live matches
@@ -401,6 +406,7 @@ class Service(object):
         self.priority_cards = False  # a stop's publish (Continue Watching) runs: rows reload after it
         self.discover_rows = {}  # (page, row id, library id) -> (when, cards): DISCOVER_KEEP
         self.cards_lock = threading.Lock()
+        self.preloads = 0  # preload_pictures' rounds: a later one keeps its pictures up
         self.native_counts = {}  # (Kodi library row path, refresh token) -> has items
         self.native_recheck = False  # set by a library change while a row is held back
         self.next_recheck = None  # when to confirm the details loaded from disk
@@ -1757,6 +1763,7 @@ class Service(object):
                     retitled = True
         if retitled:
             self.db.set_meta('layout', self.layout)
+        self.preload_pictures(home_cards.pictures_to_preload(self.home_cards, props))
         changed = 0
         for key, value in props.items():
             if self.home_cards.get(key) != value:
@@ -1773,6 +1780,37 @@ class Service(object):
         kodi.log('Rows published (%d values changed) in %.1f s; %d rows asked for%s'
                  % (changed, time.time() - started, len(took),
                     ', slowest %s %s %.1f s' % (slowest[0], slowest[1], took[slowest]) if slowest else ''))
+
+    def preload_pictures(self, pictures):
+        """Cards' new pictures into Skyline's invisible images (silokodi.preload.N)
+        before the cards change, so a card doesn't show its last title's
+        picture while its new one loads; then a moment for Kodi to have them
+        (its texture cache lists each), at most PRELOAD_WAIT. Only while Home
+        shows: elsewhere the cards load afresh when it opens."""
+        if not pictures or not xbmc.getCondVisibility('Window.IsActive(home) + Control.IsVisible(%d)'
+                                                       % home_cards.PRELOAD_GROUP):
+            return
+        self.preloads += 1
+        mine = self.preloads
+        for slot in range(1, home_cards.PRELOAD + 1):
+            kodi.set_property('preload.%d' % slot, pictures[slot - 1] if slot <= len(pictures) else '')
+        started = time.time()
+        waiting = list(pictures)
+        while waiting and time.time() - started < PRELOAD_WAIT:
+            time.sleep(0.1)
+            waiting = [url for url in waiting if not (kodi.jsonrpc(
+                'Textures.GetTextures', filter={'field': 'url', 'operator': 'is', 'value': url},
+                properties=['url']) or {}).get('textures')]
+        time.sleep(PRELOAD_SETTLE)  # from Kodi's cache into memory
+
+        def clear():
+            time.sleep(PRELOAD_HOLD)  # the rows refresh their items once a second
+            if self.preloads == mine:
+                for slot in range(1, home_cards.PRELOAD + 1):
+                    kodi.set_property('preload.%d' % slot, '')
+        kodi.background('preload-clear', clear)
+        kodi.log_debug('Preloaded %d card pictures in %.1f s%s' % (
+            len(pictures), time.time() - started, ' (%d not cached)' % len(waiting) if waiting else ''))
 
     def page_cards(self, page, row_id, library_id):
         """One row's cards: library titles with their cached details; on the

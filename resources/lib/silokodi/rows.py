@@ -215,3 +215,30 @@ def row_properties(row, cards, page='home', count=CARDS):
             props['silo.%s.%d.%d.%s' % (page, row, index, field)] = fields.get(field, '')
     props['silo.%s.%d.cards' % (page, row)] = str(min(len(cards), count))
     return props
+
+
+# Skyline's invisible images on Home (silokodi.preload.1-8): a card's new
+# picture is loaded there before the card switches to it.
+PRELOAD = 8
+PRELOAD_GROUP = 9190  # their group on Home: a skin without it gets no preloading
+PRELOAD_ART = ('art.landscape', 'art.still', 'art.poster')
+
+
+def pictures_to_preload(old, new, limit=PRELOAD):
+    """The pictures cards will change to, Home's first and in row order:
+    a skin's row keeps each slot's image control, and Kodi draws its old
+    picture until the new one has loaded (a finished episode's card showed
+    the last title's for half a second). [address]"""
+    found = []
+    for key, value in new.items():
+        parts = key.split('.')  # silo.<page>.<row>.<slot>.art.<kind>
+        if len(parts) != 6 or '.'.join(parts[4:]) not in PRELOAD_ART or not value or old.get(key) == value:
+            continue
+        if not (parts[2].isdigit() and parts[3].isdigit()):
+            continue
+        found.append((parts[1] != 'home', int(parts[2]), int(parts[3]), value))
+    pictures = []
+    for _, _, _, value in sorted(found):
+        if value not in pictures:
+            pictures.append(value)
+    return pictures[:limit]
