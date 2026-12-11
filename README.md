@@ -202,6 +202,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.8 (2026-12-11)
+- **Stops on a bad network:** a stop Silo couldn't be told about (Silo unreachable, a timeout) is retried, and if it
+  still fails the session stays in the open-sessions ledger, ended at the next start, instead of Silo listing it as
+  playing until its own timeout. A progress report lost on the network is logged instead of cutting the service's
+  second short.
+- **Subtitle brightness:** apply and restore take turns, so a stop just as a title starts can't leave the dimmed
+  colour behind; nothing is dimmed if your own colour can't be noted first.
+- **Inside:** commands are a table of handlers (`commands.COMMANDS`) with one error wrapper; `ask_service` moved to
+  `serviceclient.py`; short background jobs run through `kodi.background`, which logs their errors; the unused
+  `more`, `restart_now` and `from_start` modes are gone.
+
 ### v0.48.7 (2026-12-11)
 - **Subtitle brightness by dynamic range**: Silo's `playback.subtitle_brightness` (settings revision 32) holds a
   percentage each for SDR, HDR and Dolby Vision, per profile or device. As a Silo title starts, Kodi's subtitle

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.48.7" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.48.8" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -35,12 +35,12 @@
     <assets>
       <icon>icon.png</icon>
     </assets>
-    <news>0.48.7: subtitle brightness by dynamic range from Silo (SDR, HDR, Dolby Vision): text subtitles are dimmed on HDR and Dolby Vision titles, and your own colour comes back when playback stops.
+    <news>0.48.8: a stop Silo couldn't be told about (network down) is ended at the next start instead of showing as playing; subtitle brightness can't be left dimmed by a quick stop; errors in background jobs now reach Kodi's log.
+
+0.48.7: subtitle brightness by dynamic range from Silo (SDR, HDR, Dolby Vision): text subtitles are dimmed on HDR and Dolby Vision titles, and your own colour comes back when playback stops.
 
 0.48.6: Menu or long OK on a title you can request opens the side panel with Request and Details (Request only while it can still be asked for); a request's info page lists its cast.
 
-0.48.5: episodes that share a file (S01E67-E68) stay in Kodi's library with Silo's newest builds, which list them as one.
-
-0.48.4: with Skyline 0.43.1, Home and the TV page keep their colour behind the side panel instead of going dark.</news>
+0.48.5: episodes that share a file (S01E67-E68) stay in Kodi's library with Silo's newest builds, which list them as one.</news>
   </extension>
 </addon>
