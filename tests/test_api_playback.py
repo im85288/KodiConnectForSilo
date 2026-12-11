@@ -3,6 +3,7 @@ import json
 import time
 
 import pytest
+import requests
 
 from resources.lib.silokodi import playback
 from resources.lib.silokodi.api import ApiError, SignedOut, SiloClient, normalize_server_url
@@ -428,3 +429,63 @@ def test_no_ledger_or_a_damaged_one_has_no_leftovers(store, tmp_path):
     assert mgr.leftovers() == []  # not written yet
     (tmp_path / 'open_sessions.json').write_text('{not json')
     assert mgr.leftovers() == []
+
+
+class Unreachable(object):
+    """Stands in for a Response: the request fails before Silo answers."""
+
+
+def failing_session(answers):
+    session = Session(answers)
+    plain = session.request
+
+    def request(*args, **kwargs):
+        response = plain(*args, **kwargs)
+        if isinstance(response, Unreachable):
+            raise requests.ConnectionError('Silo unreachable')
+        return response
+    session.request = request
+    return session
+
+
+def test_a_stop_silo_never_hears_stays_in_the_ledger(store, tmp_path, monkeypatch):
+    monkeypatch.setattr(playback.time, 'sleep', lambda seconds: None)
+    mgr, client = manager(store, [('GET', '/api/v2/catalog/items/movie-1', Response(200, movie())),
+                                  ('GET', '/api/v2/playback/capabilities', Response(200, CAPABILITY)),
+                                  ('POST', '/api/v2/playback/start', Response(201, plan()))])
+    client.session = failing_session(client.session.answers + [('DELETE', '/api/v2/playback/s1', Unreachable())] * 3)
+    mgr.ledger = str(tmp_path / 'open_sessions.json')
+    mgr.start('movie-1')
+    mgr.on_started()
+    mgr.on_stopped(10)  # logged, never raised
+    assert len([s for s in client.session.sent if s[0] == 'DELETE']) == 3
+    assert json.load(open(mgr.ledger)) == [['inst-1', 's1']]  # the next start ends it
+
+
+def test_a_stop_that_gets_through_on_a_retry_is_done(store, tmp_path, monkeypatch):
+    monkeypatch.setattr(playback.time, 'sleep', lambda seconds: None)
+    mgr, client = manager(store, [('GET', '/api/v2/catalog/items/movie-1', Response(200, movie())),
+                                  ('GET', '/api/v2/playback/capabilities', Response(200, CAPABILITY)),
+                                  ('POST', '/api/v2/playback/start', Response(201, plan()))])
+    client.session = failing_session(client.session.answers + [
+        ('DELETE', '/api/v2/playback/s1', Unreachable()),
+        ('DELETE', '/api/v2/playback/s1', Response(200, {'outcome': 'stopped'}))])
+    mgr.ledger = str(tmp_path / 'open_sessions.json')
+    mgr.start('movie-1')
+    mgr.on_started()
+    mgr.on_stopped(10)
+    assert json.load(open(mgr.ledger)) == []
+
+
+def test_a_progress_report_lost_on_the_network_is_only_logged(store, monkeypatch):
+    mgr, client = manager(store, [('GET', '/api/v2/catalog/items/movie-1', Response(200, movie())),
+                                  ('GET', '/api/v2/playback/capabilities', Response(200, CAPABILITY)),
+                                  ('POST', '/api/v2/playback/start', Response(201, plan()))])
+    client.session = failing_session(client.session.answers + [('POST', '/api/v2/playback/s1/progress', Unreachable())])
+    logged = []
+    mgr.log = logged.append
+    mgr.start('movie-1')
+    mgr.on_started()
+    mgr.active.last_report = 0
+    mgr.on_tick(30, False)  # no exception into the service's tick
+    assert any('Progress report failed' in line for line in logged)

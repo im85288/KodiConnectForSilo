@@ -12,6 +12,8 @@ import threading
 import time
 import uuid
 
+import requests
+
 from . import fileio, mapping, subtitleprefs, upnext
 from .api import ApiError
 
@@ -176,7 +178,6 @@ class Session(object):
     def stop(self, player_seconds=None):
         if self.stopped:
             return
-        self.stopped = True
         body = {'installation_id': self.installation_id, 'stop_id': self.stop_id}
         if player_seconds is not None:
             sample = self.sample(player_seconds, False)
@@ -184,13 +185,18 @@ class Session(object):
         for attempt in range(3):
             try:
                 self.client.playback_stop(self.session_id, body)
-                return
+                break
             except ApiError as error:
                 if error.status in (404, 410):
-                    return
+                    break
                 if attempt == 2:
                     raise
-                time.sleep(1 + attempt)
+            except requests.RequestException:
+                # Silo unreachable: the session stays in the ledger, ended at the next start.
+                if attempt == 2:
+                    raise
+            time.sleep(1 + attempt)
+        self.stopped = True
 
 
 class PlaybackManager(object):
@@ -207,9 +213,10 @@ class PlaybackManager(object):
         self.version = version
         self.settings = settings
         self.log = log or (lambda message: None)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # _safe_stop takes it, and runs under it too
         self._capability = None
         self.pending = None  # started, waiting for Kodi to begin playing
+        self.unended = []  # stopped here, but Silo couldn't be told
         self.active = None
         self.restart = restart
         # (content_id, position): the next start of that title begins there,
@@ -374,7 +381,7 @@ class PlaybackManager(object):
         if time.time() - session.last_report >= PROGRESS_INTERVAL or paused != session.paused:
             try:
                 session.report(player_seconds, paused)
-            except ApiError as error:
+            except (ApiError, requests.RequestException) as error:
                 self.log('Progress report failed: %s' % error)
 
     def on_stopped(self, player_seconds=None):
@@ -391,6 +398,8 @@ class PlaybackManager(object):
             session.stop(player_seconds)
         except Exception as error:  # never let a failed stop break the player loop
             self.log('Stopping Silo session %s failed: %s' % (session.session_id, error))
+            with self._lock:
+                self.unended.append(session)  # kept in the ledger: the next start ends it
 
     # ----- sessions left open by a Kodi that was killed or crashed -----
 
@@ -398,7 +407,7 @@ class PlaybackManager(object):
         """Write the open sessions to the ledger (under self._lock)."""
         if not self.ledger:
             return
-        sessions = [[s.installation_id, s.session_id] for s in (self.pending, self.active)
+        sessions = [[s.installation_id, s.session_id] for s in [self.pending, self.active] + self.unended
                     if s and s.session_id and not s.stopped]
         try:
             fileio.write_json(self.ledger, sessions)
