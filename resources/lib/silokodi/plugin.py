@@ -115,8 +115,6 @@ def run(argv):
         return play_previous(params.get('dbid'))
     if mode == 'show':
         return show_of(params.get('episode'))
-    if mode == 'more':
-        return more_actions(params.get('type'), params.get('dbid'))
     if mode == 'mark':
         return mark(params.get('type'), params.get('dbid'), params.get('action'))
     if mode == 'info':
@@ -139,8 +137,6 @@ def run(argv):
         return widget(handle, params.get('section') or 'continue_watching', params.get('library'),
                       params.get('collection'), params.get('title'), raw_tail(argv, 'exclude_show'),
                       params.get('person'), params.get('type'))
-    if mode == 'restart_now':
-        return restart_now(base, handle)
     if mode == 'recent_channels':
         return recent_channels(base, handle)
     if mode == 'on_now_channels':
@@ -202,26 +198,6 @@ def run(argv):
         # OK on an action in the options panel.
         from . import options
         return options.run(params.get('n') or '')
-    if mode == 'from_start':
-        # The Menu key in Live TV and the guide (Skyline's timers): from the beginning
-        # (fromstart.py): the banner's stepped programme, the guide's, or the one on
-        # now on the channel shown or playing.
-        from . import banner, fromstart, iplayer
-        if params.get('stepped') == '1':
-            shown = banner.props()
-            if not shown['channel'] or not shown['start'].isdigit():
-                return None
-            played = fromstart.play(shown['channel'], int(shown['start']))
-        elif params.get('channel'):
-            start = iplayer.guide_start(params.get('date') or '')
-            if start is not None and start > time.time():
-                return xbmc.executebuiltin('Action(ContextMenu)')  # not started: the guide's own menu
-            played = fromstart.play(params['channel'], start)
-        else:
-            played = fromstart.play(banner.shown_name())
-        if played:
-            xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
-        return None
     if mode == 'tv_scrub':
         # The overlay bar's Left / Right move a target; OK or a pause (Skyline's timer) seeks there once.
         from . import catchup
@@ -622,27 +598,6 @@ def restart_cards(now=None):
     return cards
 
 
-def restart_now(base, handle):
-    """The guide's restart row's cards: OK plays the programme from its start
-    (play_catchup, as the TV page's Catch up cards)."""
-    import time
-    from . import tvrows
-    found = tv_channels(CHANNEL_FIELDS + ['hasarchive'])
-    for channel, on, start, end in restart_choices(found, channels.last_watched(), time.time(), ended_before):
-        title = tvrows.without_marks(on.get('title') or '')
-        item = xbmcgui.ListItem(title, offscreen=True)
-        picture = on.get('thumbnail') or ''
-        item.setArt({'thumb': picture, 'fanart': picture, 'icon': channel.get('icon') or ''})
-        started = time.strftime('%H:%M', time.localtime(start))
-        item.setProperties({'silo.channelid': str(channel['channelid']), 'silo.start': str(int(start)),
-                            'silo.channel': channel.get('label') or '', 'silo.logo': channel.get('icon') or '',
-                            'silo.started': 'Started at %s' % started, 'silo.plot': on.get('plot') or '',
-                            'silo.minutes': str(int((end - start) // 60)), 'silo.length': tvrows.length(end - start),
-                            'silo.live': '1' if channels.is_live(on.get('genre')) else ''})
-        xbmcplugin.addDirectoryItem(handle, '%s?mode=play_catchup&channel=%d&start=%d'
-                                    % (base, channel['channelid'], start), item, isFolder=False)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-
 
 def play_catchup(channel_id, start):
     """Skyline's Catch up card: the channel's programme that started at start
@@ -988,34 +943,6 @@ def show_of(episode_id):
     if details.get('tvshowid'):
         info('tvshow', details['tvshowid'])
 
-
-def more_actions(kind, dbid):
-    """An info page's More button: Silo's actions Kodi can do for a title."""
-    if kind not in ('movie', 'episode', 'tvshow') or not str(dbid or '').isdigit():
-        return
-    dbid = int(dbid)
-    method, key, result = {'movie': ('Movie', 'movieid', 'moviedetails'),
-                           'episode': ('Episode', 'episodeid', 'episodedetails'),
-                           'tvshow': ('TVShow', 'tvshowid', 'tvshowdetails')}[kind]
-    fields = ['playcount'] + (['resume'] if kind != 'tvshow' else ['watchedepisodes', 'episode'])
-    details = (kodi.jsonrpc('VideoLibrary.Get%sDetails' % method, properties=fields, **{key: dbid}) or {}).get(result) or {}
-    watched = (details.get('watchedepisodes') == details.get('episode')) if kind == 'tvshow' else bool(details.get('playcount'))
-    # A show's is for every episode in it: the label says so.
-    whole = ' series' if kind == 'tvshow' else ''
-    choices = [('unwatched', 'Mark%s as unwatched' % whole) if watched else ('watched', 'Mark%s as watched' % whole)]
-    if (details.get('resume') or {}).get('position'):
-        choices.append(('start', 'Play from the beginning'))
-    # The small context menu, as Silo's More popover (not a big list). Kodi
-    # can't place it at a button inside the page's button row, so the skin
-    # moves it under More while silo.popover says how many rows it has.
-    home = xbmcgui.Window(10000)
-    home.setProperty('silo.popover', str(len(choices)))
-    try:
-        picked = xbmcgui.Dialog().contextmenu([label for _, label in choices])
-    finally:
-        home.clearProperty('silo.popover')
-    if picked >= 0:
-        mark(kind, dbid, choices[picked][0])
 
 
 def mark(kind, dbid, action):

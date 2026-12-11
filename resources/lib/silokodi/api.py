@@ -311,9 +311,6 @@ class SiloClient(object):
     def mark_unwatched(self, content_id):
         return self.request('DELETE', '/watched/%s' % content_id)
 
-    def clear_resume(self, content_id):
-        return self.request('DELETE', '/progress/%s/position' % content_id)
-
     def events_ticket(self):
         return self.post('/events/ws-ticket')
 
@@ -416,10 +413,6 @@ class SiloClient(object):
     def my_requests(self):
         """The profile's requests, newest first (one page of up to 50)."""
         return self.get('/requests/mine', limit=50).get('items') or []
-
-    def discover_sections(self):
-        """Silo's request discovery rows (trending, popular, upcoming...)."""
-        return self.get('/requests/discover').get('items') or []
 
     def discover_section(self, key):
         return self.get('/requests/discover/%s' % key).get('results') or []

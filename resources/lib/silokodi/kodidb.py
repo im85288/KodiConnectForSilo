@@ -562,12 +562,3 @@ class KodiVideoDB(object):
         self.cursor.execute('DELETE FROM episode WHERE idEpisode = ?', (kodi_id,))
         self.remove_file(file_id)
         self.remove_orphaned_people(actors)
-
-    # ----- lookups used when Kodi reports a change -----
-
-    def item_for_file(self, kodi_type, kodi_id):
-        """idFile for a movie or episode."""
-        table, column = ('movie', 'idMovie') if kodi_type == 'movie' else ('episode', 'idEpisode')
-        self.cursor.execute('SELECT idFile FROM %s WHERE %s = ?' % (table, column), (kodi_id,))
-        row = self.cursor.fetchone()
-        return row[0] if row else None

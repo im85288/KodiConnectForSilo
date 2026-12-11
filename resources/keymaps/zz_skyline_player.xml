@@ -22,7 +22,7 @@
        programme with no catch-up plays from BBC iPlayer, anything else gets
        Kodi's own OK (Action(Select)); Kodi's guide ignores the skin's onclick.
        Menu (timer silo_guide_menu): a programme under way or finished from the
-       beginning (KodiConnectForSilo's from_start); one not started, Kodi's menu. -->
+       beginning (KodiConnectForSilo's options panel); one not started, Kodi's menu. -->
   <tvguide>
     <keyboard>
       <backspace>ActivateWindow(1189)</backspace>

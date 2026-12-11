@@ -18,9 +18,9 @@
                   programme before (catch-up) or after on its channel; OK plays an
                   earlier one or sets a later one's reminder. They set silo.live.step
                   (-1/1, held -2/2); Skyline's timers decide.
-       Menu       from the beginning, as Sky's red button (KodiConnectForSilo's
-                  from_start): the banner's programme, else the one on now on the
-                  channel shown (browsing) or playing, without tuning in live first.
+       Menu       KodiConnectForSilo's options panel (from the beginning, as Sky's
+                  red button, among them): for the banner's programme, else the one
+                  on now on the channel shown (browsing) or playing.
                   It sets silo.live.menu; Skyline's timer decides. The SHIELD remote's
                   menu button reaches CoreELEC as KEY_MENU, which Kodi doesn't name:
                   key 0xf200 (61952), mapped beside menu. -->
