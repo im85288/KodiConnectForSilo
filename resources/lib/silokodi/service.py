@@ -18,7 +18,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, channels, commands, customrows, display, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, theme, tvrows
+from . import bigart, channels, commands, customrows, display, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -186,6 +186,7 @@ class Player(xbmc.Player):
             self.show_markers(session)
             self.service.publish_playing(session.content_id)
             playeraudio.apply(session)
+            subtitlebrightness.apply(self.service.client)
             if not playersubs.apply_pick(self.service, self, session):
                 playersubs.apply_pref(self.service, session)
 
@@ -223,6 +224,7 @@ class Player(xbmc.Player):
         # When playback last stopped: an IPTV provider allowing one stream
         # refuses the next for some seconds (Skyline's TV preview waits).
         kodi.set_property('stopped_at', str(int(time.time())))
+        subtitlebrightness.restore()  # the viewer's own subtitle colour, if Silo's brightness dimmed it
         # The TV page's rows soon after (Continue watching on iPlayer takes
         # what was just watched; the BBC has it a few seconds later).
         self.service.tv_rows_due = time.time() + TV_AFTER_STOP  # the service's loop asks for them then
@@ -461,6 +463,7 @@ class Service(object):
             kodi.log_error('Cannot listen on 127.0.0.1:%d: %s' % (self.port, error))
             kodi.notify(kodi.string(30121) % self.port)
         self.close_leftover_sessions()
+        subtitlebrightness.restore()  # Kodi stopped mid-film with a dimmed subtitle colour
         self.start_quickly()
         self.sync_keymap()
         # A skin's settings toggles (Skyline's Silo screensaver, Hide spoilers)
