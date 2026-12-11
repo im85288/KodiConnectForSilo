@@ -383,3 +383,13 @@ def test_stopping_cancels_timers_still_waiting():
     service.cancel_timers()
     timer.join(2)
     assert not timer.is_alive() and ran == ['now'] and service.timers == []
+
+
+def test_every_command_the_add_on_asks_for_exists():
+    import glob
+    import re
+    asked = set()
+    for path in glob.glob('resources/lib/silokodi/*.py'):
+        asked.update(re.findall(r"command/([a-z_0-9]+)", open(path).read()))
+    assert asked and asked <= set(commands.COMMANDS)
+    assert commands.handle(None, 'no_such_command', {}) == {'error': 'unknown command'}

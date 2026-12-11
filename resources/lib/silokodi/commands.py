@@ -19,234 +19,261 @@ PERSONAL_LISTS = {'watchlist': ('/watchlist', 30160), 'favorites': ('/favorites'
 ROW_SLOW = 1.0
 
 
+# Silo unreachable or refusing: the command answers {'error': ...}.
+SILO_ERRORS = (ApiError, requests.RequestException)
+
+
 def handle(service, name, query):
-    if name == 'signed_in':
-        service.store.reload()
-        service.signed_out_notice = False
-        service.stop_listener()
-        service.next_sync = 0
-    elif name == 'profile_switched':
-        # Another profile: its own rows, requests and watch states.
-        service.store.reload()
-        service.stop_listener()
-        service.db.set_meta('history_since', None)  # its own watch history, from the start
-        service.enqueue('layout')
-        service.next_sync = 0
-    elif name == 'signout':
-        service.client.logout()
-        service.stop_listener()
-        service.store.sign_out()
-    elif name in ('sync', 'fullsync', 'reset'):
+    """The command's answer: a dict; {'ok': True} for one with nothing to say."""
+    command = COMMANDS.get(name)
+    if command is None:
+        return {'error': 'unknown command'}
+    try:
+        answer = command(service, query)
+    except SILO_ERRORS as error:
+        return {'error': str(error)}
+    return {'ok': True} if answer is None else answer
+
+
+# ----- the service's state -----
+
+def signed_in(service, query):
+    service.store.reload()
+    service.signed_out_notice = False
+    service.stop_listener()
+    service.next_sync = 0
+
+
+def profile_switched(service, query):
+    # Another profile: its own rows, requests and watch states.
+    service.store.reload()
+    service.stop_listener()
+    service.db.set_meta('history_since', None)  # its own watch history, from the start
+    service.enqueue('layout')
+    service.next_sync = 0
+
+
+def signout(service, query):
+    service.client.logout()
+    service.stop_listener()
+    service.store.sign_out()
+
+
+def sync(name):
+    def run(service, query):
         service.enqueue(name)
         if name == 'fullsync':
             return {'waiting': service.playing()}  # a sync waits for playback to stop
-    elif name == 'tint':
-        # For an info page opened by the plugin: the title's ambient tint,
-        # its trailer and (a film or series) whether it's on the watchlist.
+    return run
+
+
+def top10(service, query):
+    # The Top 10 rows changed in the settings: Home's layout and cards again.
+    service.enqueue('layout')
+
+
+# ----- a title -----
+
+def tint(service, query):
+    # For an info page opened by the plugin: the title's ambient tint,
+    # its trailer and (a film or series) whether it's on the watchlist.
+    try:
+        item = service.client.item(query.get('id') or '')
+    except SILO_ERRORS:
+        return {'tint': ''}
+    answer = {'tint': mapping.ambient_tint(item.get('poster_thumbhash') or ''),
+              'trailer': mapping.trailer_key(item), 'watchlist': '', 'rating': ''}
+    service.offer_theme(item)
+    if item.get('type') in ('movie', 'series'):
         try:
-            item = service.client.item(query.get('id') or '')
-        except (ApiError, requests.RequestException):
-            return {'tint': ''}
-        answer = {'tint': mapping.ambient_tint(item.get('poster_thumbhash') or ''),
-                  'trailer': mapping.trailer_key(item), 'watchlist': '', 'rating': ''}
-        service.offer_theme(item)
-        if item.get('type') in ('movie', 'series'):
-            try:
-                answer['watchlist'] = 'true' if service.client.in_watchlist(item['content_id']) else 'false'
-            except (ApiError, requests.RequestException):
-                pass
-            try:
-                answer['rating'] = str(service.client.rating(item['content_id']))  # '0': not rated
-            except (ApiError, requests.RequestException):
-                pass
-        return answer
-    elif name == 'watchlist':
-        # Add a title to the watchlist or take it off; the lists refresh.
-        content_id = query.get('id') or ''
+            answer['watchlist'] = 'true' if service.client.in_watchlist(item['content_id']) else 'false'
+        except SILO_ERRORS:
+            pass
         try:
-            if query.get('add') == '1':
-                service.client.add_to_watchlist(content_id)
-            else:
-                service.client.remove_from_watchlist(content_id)
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-        service.personal.refresh_soon(['/watchlist'])
-        return {'watchlist': 'true' if query.get('add') == '1' else 'false'}
-    elif name == 'rate':
-        # Rate a film or series 1 to 10 (half stars), or 0 to take the rating away.
-        try:
-            rating = max(0, min(10, int(query.get('rating') or 0)))
-            service.client.rate(query.get('id') or '', rating)
-        except (ApiError, requests.RequestException, ValueError) as error:
-            return {'error': str(error)}
-        return {'rating': str(rating)}
-    elif name == 'subtitle_search':
-        # The Options sheet's Search online: Silo's providers for the playing file.
-        session = service.playback.active
-        file_id = (session.plan.get('effective_media_file_id') if session else None) or ''
-        if not file_id:
-            return {'error': kodi.string(30196)}
-        try:
-            if not service.client.subtitle_search_enabled():
-                return {'error': kodi.string(30201)}
-            return {'results': service.client.search_subtitles(file_id, playersubs.subtitle_languages())}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'subtitle_get':
-        # Store the chosen result with the file, then play on from the same
-        # moment: Silo serves a subtitle only through a session that lists it.
-        session = service.playback.active
-        row = service.db.get(session.content_id) if session else None
-        if not row or row.get('kodi_id') is None or row.get('kind') not in ('movie', 'episode'):
-            return {'error': kodi.string(30196)}
-        try:
-            result = json.loads(query.get('result') or '{}')
-            stored = service.client.download_subtitle(session.plan.get('effective_media_file_id'), result)
-        except (ApiError, requests.RequestException, ValueError) as error:
-            return {'error': str(error)}
-        try:
-            position = xbmc.Player().getTime()
-        except RuntimeError:
-            position = 0
-        service.subtitle_pick = (str(stored.get('id') or ''), position)
-        key = 'movieid' if row['kind'] == 'movie' else 'episodeid'
-        kodi.jsonrpc('Player.Open', item={key: row['kodi_id']}, options={'resume': False})
-        return {'subtitle': stored.get('id')}
-    elif name == 'top10':
-        # The Top 10 rows changed in the settings: Home's layout and cards again.
-        service.enqueue('layout')
-    elif name == 'card':
-        # A card's menu (a library title): its title (an episode's show),
-        # and whether it's on the watchlist, rated and Not interested.
-        row = service.db.by_kodi(query.get('type') or '', query.get('dbid') or '')
-        if not row:
-            return {'error': kodi.string(30196)}
-        title = row.get('parent_id') if row.get('kind') == 'episode' else row['content_id']
-        try:
-            return {'content_id': title, 'watchlist': service.client.in_watchlist(title),
-                    'rating': service.client.rating(title), 'not_interested': service.client.not_interested(title)}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'not_interested':
-        try:
-            service.client.set_not_interested(query.get('id') or '', query.get('on') == '1')
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-        # Silo rebuilds its rows within seconds: Home's cards after that.
-        service.home_cards_soon(delay=20)
-        return {'not_interested': query.get('on') == '1'}
-    elif name == 'dismiss':
-        try:
-            return service.dismiss(query.get('type') or '', query.get('dbid') or '')
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'sections':
-        try:
-            sections = service.home_sections()
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-        for section in sections:
-            section['ranked'] = str(section['id']) in service.ranked
-            section['wide'] = section['type'] in WIDE_SECTIONS
-        return {'sections': sections}
-    elif name == 'requests':
-        try:
-            return {'cards': service.request_cards(query.get('row') or 'mine')}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'request_detail':
-        try:
-            return mapping.request_summary(service.client.request_detail(query.get('type') or 'movie',
-                                                                      query.get('tmdb') or ''))
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'request':
-        try:
-            seasons = [int(n) for n in (query.get('seasons') or '').split(',') if n.strip().isdigit()]
-            answer = service.make_request(query.get('type') or 'movie', query.get('tmdb') or '', seasons)
-            service.home_cards_soon()  # Your requests shows it
-            return answer
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'collections':
-        try:
-            return {'collections': service.library_collections(query.get('libraries') or '')}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'custom_row':
-        # A custom menu's row (Skyline's custom pages): its items, kept by the service.
-        return {'items': service.custom_rows.items(query.get('row') or '')}
-    elif name == 'widget' and query.get('collection'):
-        try:
-            # With the saved library details, as other rows: looking each
-            # title up in Kodi took 13 s for 191 on a SHIELD.
-            return {'items': service.with_details(service.collection_items(query.get('library'), query['collection']))}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'widget' and query.get('person'):
-        try:
-            return {'items': service.with_details(service.person_items(query['person'], query.get('type')))}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'also_in':
-        try:
-            return {'collections': service.also_in(query.get('id') or '')}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'videos':
-        try:
-            return {'videos': service.title_videos(query.get('id') or '')}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'person':
-        try:
-            return service.person(query.get('id'), query.get('name'))
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'widget' and query.get('section') == 'comingsoon':
-        try:
-            return {'items': service.with_details(service.coming_soon()), 'title': kodi.string(30191)}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'widget' and query.get('section') in PERSONAL_LISTS:
-        try:
-            path, title = PERSONAL_LISTS[query['section']]
-            return {'items': service.with_details(service.personal_items(path)), 'title': kodi.string(title)}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'widget':
-        try:
-            section = query.get('section') or 'continue_watching'
-            items = service.with_details(service.widget_items(section, query.get('library')))
-            silo = getattr(service.row_timing, 'silo', 0.0)
-            details, asked = getattr(service.row_timing, 'details', (0.0, 0))
-            if silo + details > ROW_SLOW:
-                kodi.log('Row %s: %d items, Silo %.2f s, library details %.2f s (%d asked of Kodi)'
-                         % (section, len(items), silo, details, asked))
-            if not query.get('library'):
-                numbered = str(section) in service.ranked
-                placed = home_cards.ranking(service.row_titles.get((None, str(section))))
-                for number, item in enumerate(items[:home_cards.CARDS], 1):
-                    if numbered:
-                        item['rank'] = str(number)
-                    if placed and number <= home_cards.PLACES:
-                        item['place'] = str(number)
-            # The title Silo just sent with the items (it names a ranked
-            # row), else the one last published.
-            title = service.row_titles.get((query.get('library') or None, str(section))) \
-                or service.row_title(section, query.get('library'))
-            return {'items': items, 'title': title}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
-    elif name == 'list_libraries':
-        excluded = service.excluded()
-        try:
-            return {'libraries': [{'id': str(library['id']), 'name': library.get('name') or '',
-                                   'type': library.get('type') or '',
-                                   'synced': str(library['id']) not in excluded}
-                                  for library in service.syncer.libraries()]}
-        except (ApiError, requests.RequestException) as error:
-            return {'error': str(error)}
+            answer['rating'] = str(service.client.rating(item['content_id']))  # '0': not rated
+        except SILO_ERRORS:
+            pass
+    return answer
+
+
+def watchlist(service, query):
+    # Add a title to the watchlist or take it off; the lists refresh.
+    content_id = query.get('id') or ''
+    if query.get('add') == '1':
+        service.client.add_to_watchlist(content_id)
     else:
-        return {'error': 'unknown command'}
-    return {'ok': True}
+        service.client.remove_from_watchlist(content_id)
+    service.personal.refresh_soon(['/watchlist'])
+    return {'watchlist': 'true' if query.get('add') == '1' else 'false'}
+
+
+def rate(service, query):
+    # Rate a film or series 1 to 10 (half stars), or 0 to take the rating away.
+    try:
+        rating = max(0, min(10, int(query.get('rating') or 0)))
+    except ValueError as error:
+        return {'error': str(error)}
+    service.client.rate(query.get('id') or '', rating)
+    return {'rating': str(rating)}
+
+
+def card(service, query):
+    # A card's menu (a library title): its title (an episode's show),
+    # and whether it's on the watchlist, rated and Not interested.
+    row = service.db.by_kodi(query.get('type') or '', query.get('dbid') or '')
+    if not row:
+        return {'error': kodi.string(30196)}
+    title = row.get('parent_id') if row.get('kind') == 'episode' else row['content_id']
+    return {'content_id': title, 'watchlist': service.client.in_watchlist(title),
+            'rating': service.client.rating(title), 'not_interested': service.client.not_interested(title)}
+
+
+def not_interested(service, query):
+    service.client.set_not_interested(query.get('id') or '', query.get('on') == '1')
+    # Silo rebuilds its rows within seconds: Home's cards after that.
+    service.home_cards_soon(delay=20)
+    return {'not_interested': query.get('on') == '1'}
+
+
+def dismiss(service, query):
+    return service.dismiss(query.get('type') or '', query.get('dbid') or '')
+
+
+def also_in(service, query):
+    return {'collections': service.also_in(query.get('id') or '')}
+
+
+def videos(service, query):
+    return {'videos': service.title_videos(query.get('id') or '')}
+
+
+def person(service, query):
+    return service.person(query.get('id'), query.get('name'))
+
+
+# ----- subtitles while playing -----
+
+def subtitle_search(service, query):
+    # The Options sheet's Search online: Silo's providers for the playing file.
+    session = service.playback.active
+    file_id = (session.plan.get('effective_media_file_id') if session else None) or ''
+    if not file_id:
+        return {'error': kodi.string(30196)}
+    if not service.client.subtitle_search_enabled():
+        return {'error': kodi.string(30201)}
+    return {'results': service.client.search_subtitles(file_id, playersubs.subtitle_languages())}
+
+
+def subtitle_get(service, query):
+    # Store the chosen result with the file, then play on from the same
+    # moment: Silo serves a subtitle only through a session that lists it.
+    session = service.playback.active
+    row = service.db.get(session.content_id) if session else None
+    if not row or row.get('kodi_id') is None or row.get('kind') not in ('movie', 'episode'):
+        return {'error': kodi.string(30196)}
+    try:
+        result = json.loads(query.get('result') or '{}')
+    except ValueError as error:
+        return {'error': str(error)}
+    stored = service.client.download_subtitle(session.plan.get('effective_media_file_id'), result)
+    try:
+        position = xbmc.Player().getTime()
+    except RuntimeError:
+        position = 0
+    service.subtitle_pick = (str(stored.get('id') or ''), position)
+    key = 'movieid' if row['kind'] == 'movie' else 'episodeid'
+    kodi.jsonrpc('Player.Open', item={key: row['kodi_id']}, options={'resume': False})
+    return {'subtitle': stored.get('id')}
+
+
+# ----- Home, rows and requests -----
+
+def sections(service, query):
+    found = service.home_sections()
+    for section in found:
+        section['ranked'] = str(section['id']) in service.ranked
+        section['wide'] = section['type'] in WIDE_SECTIONS
+    return {'sections': found}
+
+
+def request_cards(service, query):
+    return {'cards': service.request_cards(query.get('row') or 'mine')}
+
+
+def request_detail(service, query):
+    return mapping.request_summary(service.client.request_detail(query.get('type') or 'movie',
+                                                              query.get('tmdb') or ''))
+
+
+def request(service, query):
+    seasons = [int(n) for n in (query.get('seasons') or '').split(',') if n.strip().isdigit()]
+    answer = service.make_request(query.get('type') or 'movie', query.get('tmdb') or '', seasons)
+    service.home_cards_soon()  # Your requests shows it
+    return answer
+
+
+def collections(service, query):
+    return {'collections': service.library_collections(query.get('libraries') or '')}
+
+
+def custom_row(service, query):
+    # A custom menu's row (Skyline's custom pages): its items, kept by the service.
+    return {'items': service.custom_rows.items(query.get('row') or '')}
+
+
+def list_libraries(service, query):
+    excluded = service.excluded()
+    return {'libraries': [{'id': str(library['id']), 'name': library.get('name') or '',
+                           'type': library.get('type') or '',
+                           'synced': str(library['id']) not in excluded}
+                          for library in service.syncer.libraries()]}
+
+
+def widget(service, query):
+    if query.get('collection'):
+        # With the saved library details, as other rows: looking each
+        # title up in Kodi took 13 s for 191 on a SHIELD.
+        return {'items': service.with_details(service.collection_items(query.get('library'), query['collection']))}
+    if query.get('person'):
+        return {'items': service.with_details(service.person_items(query['person'], query.get('type')))}
+    if query.get('section') == 'comingsoon':
+        return {'items': service.with_details(service.coming_soon()), 'title': kodi.string(30191)}
+    if query.get('section') in PERSONAL_LISTS:
+        path, title = PERSONAL_LISTS[query['section']]
+        return {'items': service.with_details(service.personal_items(path)), 'title': kodi.string(title)}
+    return section_row(service, query)
+
+
+def section_row(service, query):
+    """One of Silo's Home sections (or a library's): its items, numbered for a ranked row."""
+    section = query.get('section') or 'continue_watching'
+    items = service.with_details(service.widget_items(section, query.get('library')))
+    silo = getattr(service.row_timing, 'silo', 0.0)
+    details, asked = getattr(service.row_timing, 'details', (0.0, 0))
+    if silo + details > ROW_SLOW:
+        kodi.log('Row %s: %d items, Silo %.2f s, library details %.2f s (%d asked of Kodi)'
+                 % (section, len(items), silo, details, asked))
+    if not query.get('library'):
+        numbered = str(section) in service.ranked
+        placed = home_cards.ranking(service.row_titles.get((None, str(section))))
+        for number, item in enumerate(items[:home_cards.CARDS], 1):
+            if numbered:
+                item['rank'] = str(number)
+            if placed and number <= home_cards.PLACES:
+                item['place'] = str(number)
+    # The title Silo just sent with the items (it names a ranked
+    # row), else the one last published.
+    title = service.row_titles.get((query.get('library') or None, str(section))) \
+        or service.row_title(section, query.get('library'))
+    return {'items': items, 'title': title}
+
+
+COMMANDS = {
+    'signed_in': signed_in, 'profile_switched': profile_switched, 'signout': signout,
+    'sync': sync('sync'), 'fullsync': sync('fullsync'), 'reset': sync('reset'), 'top10': top10,
+    'tint': tint, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,
+    'dismiss': dismiss, 'also_in': also_in, 'videos': videos, 'person': person,
+    'subtitle_search': subtitle_search, 'subtitle_get': subtitle_get,
+    'sections': sections, 'requests': request_cards, 'request_detail': request_detail, 'request': request,
+    'collections': collections, 'custom_row': custom_row, 'list_libraries': list_libraries, 'widget': widget,
+}
