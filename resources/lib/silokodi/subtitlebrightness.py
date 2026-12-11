@@ -74,8 +74,10 @@ def _save(colour):
     try:
         with open(_saved_path(), 'w') as handle:
             json.dump({'colour': colour}, handle)
+        return True
     except (IOError, OSError) as error:
         kodi.log_warning('Subtitle brightness: could not keep the colour: %s' % error)
+        return False
 
 
 def _forget():
@@ -93,14 +95,28 @@ def set_kodi_colour(colour):
     kodi.jsonrpc('Settings.SetSettingValue', setting=KODI_COLOUR, value=colour)
 
 
+# apply's thread and the stop's restore take turns; each start and stop moves
+# the generation on, so an apply that loses the race to a stop does nothing.
+_lock = threading.Lock()
+_generation = [0]
+
+
+def _next_generation():
+    with _lock:
+        _generation[0] += 1
+        return _generation[0]
+
+
 def restore():
     """Playback stopped (or the service starts after a crash): the viewer's
     own colour back, if a dimmed one is set."""
-    colour = _saved()
-    if not colour:
-        return False
-    set_kodi_colour(colour)
-    _forget()
+    _next_generation()
+    with _lock:
+        colour = _saved()
+        if not colour:
+            return False
+        set_kodi_colour(colour)
+        _forget()
     kodi.log('Subtitle brightness: colour back to %s' % colour)
     return True
 
@@ -115,6 +131,8 @@ def target(values, hdr_type, own):
 def apply(client, wait=WAIT_SECONDS):
     """A title starts: Silo's brightness for its dynamic range, on Kodi's
     subtitle colour. Nothing when Silo has none below 100 for this device."""
+    mine = _next_generation()
+
     def run():
         try:
             answer = client.get('/settings/values/effective', keys=SETTING)
@@ -130,16 +148,19 @@ def apply(client, wait=WAIT_SECONDS):
                 if hdr_type or xbmc.getInfoLabel('VideoPlayer.VideoResolution'):
                     break
             time.sleep(0.5)
-        own = _saved() or kodi_colour()
-        colour, key, value = target(values, hdr_type, own)
-        if colour == kodi_colour() or not xbmc.getCondVisibility('Player.HasVideo'):
-            return  # as it should be, or stopped meanwhile (the stop put the colour back)
-        if value < 100:
-            if not _saved():
-                _save(own)
-        else:
-            _forget()
-        set_kodi_colour(colour)
+        with _lock:
+            if mine != _generation[0] or not xbmc.getCondVisibility('Player.HasVideo'):
+                return  # stopped (or the next title started) meanwhile
+            own = _saved() or kodi_colour()
+            colour, key, value = target(values, hdr_type, own)
+            if colour == kodi_colour():
+                return  # as it should be
+            if value < 100:
+                if not _saved() and not _save(own):
+                    return  # dimming without a note of the viewer's colour couldn't be undone
+            else:
+                _forget()
+            set_kodi_colour(colour)
         kodi.log('Subtitle brightness: %d%% for %s (%s)' % (value, key, colour))
     thread = threading.Thread(target=run, name='silokodi-subtitle-brightness')
     thread.daemon = True

@@ -77,3 +77,18 @@ def test_silo_unreachable_changes_nothing(player):
             raise IOError('down')
     sb.apply(Down(), wait=0.5).join()
     assert player['colour'] == 'FFFFFFFF'
+
+
+def test_a_stop_while_silo_is_asked_keeps_the_viewers_colour(player):
+    class Slow(FakeClient):
+        def get(self, path, **params):
+            sb.restore()  # playback stops while the setting is on its way
+            return FakeClient.get(self, path, **params)
+    sb.apply(Slow({'dolbyVision': 60}), wait=0.5).join()
+    assert player['colour'] == 'FFFFFFFF' and not sb.restore()
+
+
+def test_no_dimming_when_the_viewers_colour_cannot_be_kept(player, monkeypatch):
+    monkeypatch.setattr(sb, '_save', lambda colour: False)
+    sb.apply(FakeClient({'dolbyVision': 60}), wait=0.5).join()
+    assert player['colour'] == 'FFFFFFFF'
