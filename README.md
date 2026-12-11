@@ -202,6 +202,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.48.9 (2026-12-11)
+- **Card pictures:** a row's slots keep their image controls, and Kodi draws a slot's old picture until the new one
+  has loaded, so a finished episode's Continue Watching card showed the last title's picture for about half a
+  second. Before changing cards, the service puts their new pictures (Home's first, at most 8) into Skyline's
+  invisible `silokodi.preload.N` images, waits until Kodi's texture cache has them (at most 2.5 s; only while Home
+  shows and the skin has the images, group 9190, Skyline 0.43.6+), then publishes, and clears them a few seconds later.
+
 ### v0.48.8 (2026-12-11)
 - **Stops on a bad network:** a stop Silo couldn't be told about (Silo unreachable, a timeout) is retried, and if it
   still fails the session stays in the open-sessions ledger, ended at the next start, instead of Silo listing it as
