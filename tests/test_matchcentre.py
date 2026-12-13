@@ -82,3 +82,45 @@ def test_centre_url():
     assert mc.centre_url('123') == 'plugin://plugin.video.kodiconnectforsilo/?mode=match_centre&event=123'
     assert mc.centre_url('123', 'fx.2').endswith('&card=fx.2')
     assert mc.centre_url('') == ''
+
+
+def test_preview_form_meetings_and_table():
+    def game(date, result, score, at, opponent):
+        home, away = score.split('-') if at == 'vs' else score.split('-')[::-1]
+        return {'gameDate': date, 'gameResult': result, 'score': score, 'atVs': at, 'homeTeamScore': home,
+                'awayTeamScore': away,
+                'opponent': {'displayName': opponent, 'logo': 'https://a.espncdn.com/i/teamlogos/soccer/500/1.png'}}
+
+    def meeting(date, home, away, home_score, away_score, competition='2025-26 English Premier League'):
+        return {'date': date, 'statusType': {'state': 'post'}, 'competitionName': competition, 'competitors': [
+            {'homeAway': 'home', 'winner': home_score > away_score, 'score': str(home_score),
+             'team': {'id': home[0], 'displayName': home[1]}},
+            {'homeAway': 'away', 'winner': away_score > home_score, 'score': str(away_score),
+             'team': {'id': away[0], 'displayName': away[1]}}]}
+
+    bre, new = ('337', 'Brentford'), ('361', 'Newcastle United')
+    entries = [{'id': str(n), 'team': 'Team %d' % n, 'stats': [{'name': 'rank', 'displayValue': str(n)},
+                                                              {'name': 'points', 'displayValue': str(40 - n)}]}
+               for n in range(1, 21)]
+    entries[4]['id'], entries[8]['id'] = '337', '361'
+    answer = {'header': {'competitions': [{'competitors': [
+        {'homeAway': 'home', 'team': {'id': '337', 'displayName': 'Brentford'}},
+        {'homeAway': 'away', 'team': {'id': '361', 'displayName': 'Newcastle United'}}]}]},
+        'lastFiveGames': [{'team': {'id': '337'}, 'events': [game('2026-11-23T20:00Z', 'W', '4-0', 'vs', 'Everton'),
+                                                             game('2026-12-12T15:00Z', 'W', '2-0', '@', 'Fulham')]},
+                          {'team': {'id': '361'}, 'events': [game('2026-12-06T14:00Z', 'L', '0-1', 'vs', 'Sunderland')]}],
+        'seasonseries': [{'type': 'head-to-head', 'events': [
+            meeting('2025-11-09T14:00:00Z', bre, new, 3, 1), meeting('2026-02-07T17:30:00Z', new, bre, 2, 3),
+            meeting('2024-12-18T19:45:00Z', new, bre, 1, 1, '2024-25 English Carabao Cup')]}],
+        'standings': {'groups': [{'header': 'English Premier League Standings', 'standings': {'entries': entries}}]}}
+    v = mc.summary_values(answer)
+    assert (v['form.home.1.opponent'], v['form.home.1.where'], v['form.home.1.score'], v['form.home.1.outcome']) == \
+        ('Fulham', 'A', '2 – 0', 'W')
+    assert v['form.home.2.opponent'] == 'Everton' and v['form.away.2.opponent'] == ''
+    assert (v['form.away.1.score'], v['form.away.1.outcome']) == ('0 – 1', 'L')
+    assert v['h2h'] == 'Last 3 meetings  ·  Brentford 2 wins  ·  Newcastle United 0 wins  ·  1 draw'
+    assert (v['h2h.1.home'], v['h2h.1.score']) == ('Newcastle United', '2 – 3')
+    assert v['h2h.3.line'].endswith('Carabao Cup')
+    assert v['tbl'] == 'Premier League'
+    assert [v['tbl.%d.rank' % n] for n in range(1, 7)] == ['4', '5', '6', '8', '9', '10']
+    assert (v['tbl.2.mine'], v['tbl.3.mine'], v['tbl.5.mine']) == ('1', '', '1')

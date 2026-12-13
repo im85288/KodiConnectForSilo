@@ -213,6 +213,12 @@ def run(argv):
         return catchup.scrub(int(params.get('dir') or 0), params.get('go') == '1')
     if mode == 'forget_channel':
         return forget_channel(params.get('id'))
+    if mode == 'youtube':
+        # A Sports page highlight on YouTube, played by the YouTube add-on.
+        video = re.sub(r'[^A-Za-z0-9_-]', '', params.get('id') or '')
+        if video:
+            xbmc.executebuiltin('PlayMedia(plugin://plugin.video.youtube/play/?video_id=%s)' % video)
+        return None
     if mode == 'iplayer':
         # A TV page card's iPlayer episode, played by iPlayer WWW (iplayer.py).
         from . import iplayer

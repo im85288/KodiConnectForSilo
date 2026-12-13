@@ -4,13 +4,15 @@ Results or Fixtures (or its next match's Match preview). ESPN's summary of
 the match gives:
 
 - the header: the teams, their badges and formations, the competition, the
-  day, the ground and how it stands (full time, the clock, kick-off); the
-  score only once the viewer asks (the skin's Show score: silokodi.mc.shown);
+  day, the ground, how it stands (full time, the clock, kick-off) and the
+  score;
 - Lineups: each side's starting eleven in its formation's lines (the skin
   draws them on a pitch) and the substitutes who came on, with the minute;
 - Stats: ten of ESPN's team stats, each side's share for the skin's bars;
-- Timeline: cards and substitutions by minute; goals too, which the skin
-  shows only with the score.
+- Timeline: goals, cards and substitutions by minute;
+- Form: each side's last five results; Head to head: their last meetings;
+  Table: the league table around the two sides. A fixture's centre opens on
+  these (there are no lineups or stats yet).
 
 open_match() publishes the values (silokodi.mc.*) and opens the window; the
 service republishes them while a live match's centre is open (publish)."""
@@ -23,6 +25,7 @@ WINDOW = 1187
 SUMMARY = 'https://site.api.espn.com/apis/site/v2/sports/soccer/all/summary'
 PLUGIN = 'plugin://plugin.video.kodiconnectforsilo/'
 LINES, PER_LINE, SUBS, EVENTS = 5, 5, 7, 24  # the skin's places
+FORM, MEETINGS, TABLE = 5, 5, 6
 BADGE = 256
 # The Stats section's rows: ESPN's stat, its label, and how it reads.
 STATS = (('possessionPct', 'Possession', '%'), ('totalShots', 'Shots', ''), ('shotsOnTarget', 'On target', ''),
@@ -194,6 +197,102 @@ def kick_off(stamp):
     return time.strftime('%a ', local) + str(local.tm_mday) + time.strftime(' %b  ·  %H:%M', local)
 
 
+def day(stamp):
+    from .sportshub import stamp_seconds
+    seconds = stamp_seconds(stamp)
+    if not seconds:
+        return ''
+    local = time.localtime(seconds)
+    return '%d %s' % (local.tm_mday, time.strftime('%b %Y' if local.tm_year != time.localtime().tm_year else '%b', local))
+
+
+def side_score(game):
+    """The side's goals first (ESPN's score puts the winner's first)."""
+    home, away = game.get('homeTeamScore'), game.get('awayTeamScore')
+    if home is None or away is None:
+        return (game.get('score') or '').replace('-', ' – ')
+    return '%s – %s' % ((home, away) if game.get('atVs') == 'vs' else (away, home))
+
+
+def form(last_five, team_id):
+    """A side's last results, latest first: date, H or A, the opponent and
+    badge, the score from the side's view and W/D/L."""
+    games = next((t.get('events') or [] for t in last_five or []
+                  if str((t.get('team') or {}).get('id')) == team_id), [])
+    rows = []
+    for game in sorted(games, key=lambda g: g.get('gameDate') or '', reverse=True)[:FORM]:
+        opponent = game.get('opponent') or {}
+        rows.append({'date': day(game.get('gameDate')), 'where': 'H' if game.get('atVs') == 'vs' else 'A',
+                     'opponent': opponent.get('displayName') or '',
+                     'badge': logo(opponent.get('logo') or game.get('opponentLogo')),
+                     'score': side_score(game), 'outcome': game.get('gameResult') or ''})
+    return rows
+
+
+def meetings(series, home_id):
+    """The two sides' last meetings, latest first, and who leads: a line
+    such as "Brentford 3 wins, Newcastle 2, 0 draws"."""
+    series = next((s for s in series or [] if s.get('type') == 'head-to-head'), None) or {}
+    rows, wins = [], {}
+    names = {}
+    for event in sorted(series.get('events') or [], key=lambda e: e.get('date') or '', reverse=True):
+        sides = {c.get('homeAway'): c for c in event.get('competitors') or []}
+        home, away = sides.get('home') or {}, sides.get('away') or {}
+        if (event.get('statusType') or {}).get('state', event.get('status')) != 'post':
+            continue
+        for side in (home, away):
+            team = side.get('team') or {}
+            names[str(team.get('id'))] = team.get('displayName') or ''
+            if side.get('winner'):
+                wins[str(team.get('id'))] = wins.get(str(team.get('id')), 0) + 1
+        if not any(side.get('winner') for side in (home, away)):
+            wins['draw'] = wins.get('draw', 0) + 1
+        if len(rows) < MEETINGS:
+            rows.append({'line': '%s  ·  %s' % (day(event.get('date')),
+                                                re.sub(r'^(\d{4}-\d{2} )?(English )?', '',
+                                                       event.get('competitionName') or '')),
+                         'home': (home.get('team') or {}).get('displayName') or '',
+                         'away': (away.get('team') or {}).get('displayName') or '',
+                         'home_badge': logo((home.get('team') or {}).get('logo')),
+                         'away_badge': logo((away.get('team') or {}).get('logo')),
+                         'score': '%s – %s' % (home.get('score') or '0', away.get('score') or '0')})
+    if not rows:
+        return '', []
+    away_id = next((i for i in names if i != home_id), '')
+    won = lambda n: '1 win' if n == 1 else '%d wins' % n  # noqa: E731
+    draws = wins.get('draw', 0)
+    return '  ·  '.join(('Last %d meetings' % sum(wins.values()), '%s %s' % (names.get(home_id, ''), won(wins.get(home_id, 0))),
+                         '%s %s' % (names.get(away_id, ''), won(wins.get(away_id, 0))),
+                         '1 draw' if draws == 1 else '%d draws' % draws)), rows
+
+
+def table(standings, team_ids):
+    """The league table around the two sides: each side's row and its
+    neighbours', at most TABLE rows, in order."""
+    for group in (standings or {}).get('groups') or []:
+        entries = ((group.get('standings') or {}).get('entries')) or []
+        ids = [str(e.get('id')) for e in entries]
+        mine = [ids.index(i) for i in team_ids if i in ids]
+        if not mine:
+            continue
+        keep = sorted({n for m in mine for n in (m - 1, m, m + 1) if 0 <= n < len(entries)})
+        while len(keep) > TABLE:
+            keep.remove(max((n for n in keep if n not in mine), key=lambda n: min(abs(n - m) for m in mine)))
+        rows = []
+        for n in keep:
+            entry = entries[n]
+            stats = {x.get('name'): x.get('displayValue') for x in entry.get('stats') or []}
+            rows.append({'rank': stats.get('rank') or str(n + 1), 'name': entry.get('team') or '',
+                         'badge': logo(((entry.get('logo') or [{}])[0]).get('href')),
+                         'played': stats.get('gamesPlayed', ''), 'won': stats.get('wins', ''),
+                         'drawn': stats.get('ties', ''), 'lost': stats.get('losses', ''),
+                         'gd': stats.get('pointDifferential', ''), 'points': stats.get('points', ''),
+                         'mine': '1' if n in mine else ''})
+        name = group.get('header') or standings.get('header') or ''
+        return re.sub(r'^English | Standings$', '', name), rows
+    return '', []
+
+
 def summary_values(answer):
     """Every silokodi.mc.* value from ESPN's summary of a match."""
     header = (answer or {}).get('header') or {}
@@ -245,6 +344,22 @@ def summary_values(answer):
             out['ev.%d.%s' % (n, field)] = event.get(field, '')
     out['ev.count'] = str(len(events))
     out['stat.count'] = str(len(rows))
+    for side, team_id in (('home', home_id), ('away', away_id)):
+        rows = form(answer.get('lastFiveGames'), team_id)
+        for n in range(1, FORM + 1):
+            row = rows[n - 1] if n <= len(rows) else {}
+            for field in ('date', 'where', 'opponent', 'badge', 'score', 'outcome'):
+                out['form.%s.%d.%s' % (side, n, field)] = row.get(field, '')
+    out['h2h'], rows = meetings(answer.get('seasonseries'), home_id)
+    for n in range(1, MEETINGS + 1):
+        row = rows[n - 1] if n <= len(rows) else {}
+        for field in ('line', 'home', 'away', 'home_badge', 'away_badge', 'score'):
+            out['h2h.%d.%s' % (n, field)] = row.get(field, '')
+    out['tbl'], rows = table(answer.get('standings'), (home_id, away_id))
+    for n in range(1, TABLE + 1):
+        row = rows[n - 1] if n <= len(rows) else {}
+        for field in ('rank', 'name', 'badge', 'played', 'won', 'drawn', 'lost', 'gd', 'points', 'mine'):
+            out['tbl.%d.%s' % (n, field)] = row.get(field, '')
     return out
 
 

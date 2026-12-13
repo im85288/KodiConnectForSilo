@@ -12,7 +12,8 @@ Sports button (open_hub(full)), the viewer's next match beside it. Its tabs:
 - Results: the viewer's teams' last matches (the add-on's TV teams setting),
   newest first; the score stays hidden until OK on it (the skin's).
 - Table: the league of the viewer's first team that has one, theirs marked.
-- Highlights: the TV page's BBC iPlayer highlights (the service's).
+- Highlights: my teams' only: the TV page's BBC iPlayer highlights (the
+  service's) and the club's own YouTube highlights (CLUB_YOUTUBE).
 
 ESPN's public site API (no key) gives the scores, results and tables. Its
 answers are kept in the profile (CACHE) for the TTLs below, so the panel
@@ -592,6 +593,114 @@ def playing_header(title, start, stop, scores):
     return ''
 
 
+# A club's YouTube channel, whose playlists include each season's "2026/27
+# Match Highlights" (every match, extended ones too).
+CLUB_YOUTUBE = {'newcastle united': '@NUFC'}
+YOUTUBE = 'https://www.youtube.com'
+PLAYLIST_TTL, CLIPS_TTL = 7 * 86400, 3600
+SEASON_HIGHLIGHTS = re.compile(r'^\d{4}/\d{2} Match Highlights$')
+
+
+def fetch_text(url):
+    import requests
+    try:
+        response = requests.get(url, timeout=8, headers={'User-Agent': 'Mozilla/5.0', 'Cookie': 'CONSENT=YES+1'})
+        response.raise_for_status()
+        return response.text
+    except requests.RequestException:
+        return None
+
+
+def season_playlist(page):
+    """The newest season's Match Highlights playlist on a channel's
+    Playlists page (each playlist's title comes just before its id)."""
+    found = [(m.start(), 'title', m.group(1)) for m in re.finditer(r'"title":\{"content":"([^"]+)"', page or '')]
+    found += [(m.start(), 'id', m.group(1)) for m in re.finditer(r'"contentId":"(PL[A-Za-z0-9_-]+)"', page or '')]
+    title = None
+    for _, kind, value in sorted(found):
+        if kind == 'title' and value not in ('Add to queue', 'Share'):
+            title = value
+        elif kind == 'id' and title:
+            if SEASON_HIGHLIGHTS.match(title):
+                return value
+            title = None
+    return None
+
+
+CLUB_SHORT = {'manchester united': 'Man Utd', 'manchester city': 'Man City', 'brighton & hove albion': 'Brighton',
+              'tottenham hotspur': 'Spurs', 'wolverhampton wanderers': 'Wolves', 'nottingham forest': "Nott'm Forest",
+              'west ham united': 'West Ham', 'sheffield united': 'Sheffield Utd'}
+SCORELINE = re.compile(r'^(.+?) (\d+) (.+?) (\d+)$')
+
+
+def club_short(name):
+    return CLUB_SHORT.get(name.lower()) or re.sub(r' (United|Town|City|Albion|Hotspur|Rovers|Athletic|FC)$', '', name)
+
+
+def scoreline(title):
+    """"Ipswich Town 0 Newcastle United 3" as "Ipswich 0–3 Newcastle"."""
+    match = SCORELINE.match(title)
+    if not match:
+        return title
+    return '%s %s–%s %s' % (club_short(match.group(1)), match.group(2), match.group(4), club_short(match.group(3)))
+
+
+def youtube_clips(feed, now):
+    """A playlist feed's videos, latest first: "Ipswich Town 0 Newcastle
+    United 3 | Premier League Highlights" as "Ipswich 0–3 Newcastle" and
+    "Highlights  ·  YouTube  ·  12 Dec" (extended ones say so)."""
+    from html import unescape
+    clips = []
+    for entry in re.findall(r'<entry>(.*?)</entry>', feed or '', re.S):
+        video = re.search(r'<yt:videoId>([^<]+)<', entry)
+        title = re.search(r'<title>([^<]*)</title>', entry)
+        published = re.search(r'<published>([^<]+)<', entry)
+        if not (video and title):
+            continue
+        name, _, kind = unescape(title.group(1)).partition(' | ')
+        seconds = stamp_seconds(published.group(1)) if published else 0
+        sub = ['Extended highlights' if kind.startswith('EXTENDED') else 'Highlights', 'YouTube']
+        if seconds:
+            sub.append(day_label(seconds, now))
+        clips.append({'title': scoreline(name.strip()), 'sub': '  ·  '.join(sub), 'at': seconds,
+                      'picture': 'https://i.ytimg.com/vi/%s/maxresdefault.jpg' % video.group(1),
+                      'play': 'plugin://plugin.video.kodiconnectforsilo/?mode=youtube&id=%s' % video.group(1),
+                      'percent': ''})
+    clips.sort(key=lambda c: c['at'], reverse=True)
+    return clips
+
+
+def day_label(seconds, now):
+    days = (time.localtime(now).tm_yday - time.localtime(seconds).tm_yday) % 366
+    if days == 0:
+        return 'Today'
+    if days == 1:
+        return 'Yesterday'
+    local = time.localtime(seconds)
+    return '%d %s' % (local.tm_mday, time.strftime('%b', local))
+
+
+def club_highlights(store, teams, now):
+    """My teams' clubs' YouTube highlights (those in CLUB_YOUTUBE)."""
+    clips = []
+    for name in teams:
+        handle = CLUB_YOUTUBE.get((name or '').lower())
+        if not handle:
+            continue
+        playlist = store.made('youtube.playlist.' + handle, PLAYLIST_TTL,
+                              lambda: season_playlist(fetch_text('%s/%s/playlists' % (YOUTUBE, handle))))
+        if playlist:
+            clips += store.made('youtube.highlights.' + playlist, CLIPS_TTL, lambda: (lambda feed: youtube_clips(
+                feed, now) if feed else None)(fetch_text('%s/feeds/videos.xml?playlist_id=%s' % (YOUTUBE, playlist)))) or []
+    return clips
+
+
+def mine(clips, teams):
+    """Only my teams' clips (a word of a team's name in the title)."""
+    wanted = set().union(*(words(t) for t in teams)) if teams else set()
+    return [c for c in clips if wanted & words(c.get('title'))]
+
+
 def highlights():
     """The TV page's iPlayer highlights (the service publishes them as its
     'iplayer_league' row: silo.tv.R.N.*)."""
@@ -687,10 +796,14 @@ def gather(online=True):
     league = next((t['league'] for t in known if t.get('league')), '')
     league_name, rows = table(store, league, [t['id'] for t in known]) if league else ('', [])
     try:
-        clips = highlights()
+        clips = mine(highlights(), teams)
     except Exception as error:  # the tab says there are none
         kodi.log_warning('Sports Hub: highlights: %s' % error)
         clips = []
+    try:
+        clips = (clips + club_highlights(store, teams, now))[:HIGHLIGHTS]
+    except Exception as error:  # iPlayer's only
+        kodi.log_warning('Sports Hub: YouTube highlights: %s' % error)
     store.keep()
     return values(header, live[:LIVE], done, league_name, rows, clips, coming, next_match(coming[0] if coming else None, now))
 
