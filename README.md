@@ -202,6 +202,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.49.0 (2026-12-13)
+- **Sports Hub (Skyline 0.47.0):** while Live TV plays sport (the channel's playlist group is a sports one, or the
+  title is a fixture), the service sets `silokodi.tv.playing_sport` and Skyline's overlay shows a Sports Hub button,
+  which opens a panel beside the match (`mode=sports_hub`, `sportshub.py`). Its tabs: **Live now** (live sport on now
+  and starting within 3 hours, from Kodi's guide, with the score and clock for football ESPN knows), **Results** (the
+  TV teams' last six matches in all competitions), **Table** (the first team's league) and **Highlights** (the TV
+  page's BBC iPlayer row). Scores, results and tables come from ESPN's public site API, which needs no key
+  (TheSportsDB's free key gives one result and the top five of a table). Only the fields used are kept, in
+  `sportshub.json` (about 40 KB): scores for 30 s, results and tables for an hour. The hub opens with what's kept and
+  catches up, and the service refreshes it every 30 s while it's open.
+
 ### v0.48.9 (2026-12-11)
 - **Card pictures:** a row's slots keep their image controls, and Kodi draws a slot's old picture until the new one
   has loaded, so a finished episode's Continue Watching card showed the last title's picture for about half a
