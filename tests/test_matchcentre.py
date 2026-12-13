@@ -115,7 +115,7 @@ def test_preview_form_meetings_and_table():
         'standings': {'groups': [{'header': 'English Premier League Standings', 'standings': {'entries': entries}}]}}
     v = mc.summary_values(answer)
     assert (v['form.home.1.opponent'], v['form.home.1.where'], v['form.home.1.score'], v['form.home.1.outcome']) == \
-        ('Fulham', 'A', '2 – 0', 'W')
+        ('Fulham', 'A', '0 – 2', 'W')
     assert v['form.home.2.opponent'] == 'Everton' and v['form.away.2.opponent'] == ''
     assert (v['form.away.1.score'], v['form.away.1.outcome']) == ('0 – 1', 'L')
     assert v['h2h'] == 'Last 3 meetings  ·  Brentford 2 wins  ·  Newcastle United 0 wins  ·  1 draw'

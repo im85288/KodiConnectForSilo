@@ -207,11 +207,12 @@ def day(stamp):
 
 
 def side_score(game):
-    """The side's goals first (ESPN's score puts the winner's first)."""
+    """The home side's goals first, as everywhere (ESPN's score puts the
+    winner's first)."""
     home, away = game.get('homeTeamScore'), game.get('awayTeamScore')
     if home is None or away is None:
         return (game.get('score') or '').replace('-', ' – ')
-    return '%s – %s' % ((home, away) if game.get('atVs') == 'vs' else (away, home))
+    return '%s – %s' % (home, away)
 
 
 def form(last_five, team_id):
