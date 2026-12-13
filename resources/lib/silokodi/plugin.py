@@ -194,6 +194,10 @@ def run(argv):
         else:
             options.open_for(banner.shown_name())
         return None
+    if mode == 'sports_hub':
+        # The Sports Hub button in Skyline's Live TV overlay (sportshub.py).
+        from . import sportshub
+        return sportshub.open_hub()
     if mode == 'option':
         # OK on an action in the options panel.
         from . import options

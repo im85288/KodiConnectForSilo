@@ -195,6 +195,18 @@ def length(seconds):
     return '%dh %dm' % (hours, rest) if rest else '%dh' % hours
 
 
+def all_groups(text):
+    """{channel name: its group} from an M3U playlist, every channel's."""
+    groups = {}
+    for line in text.splitlines():
+        if line.startswith('#EXTINF'):
+            match = re.search(r'group-title="([^"]*)"', line)
+            name = line.rpartition(',')[2].strip()
+            if match and name:
+                groups.setdefault(name, match.group(1))
+    return groups
+
+
 def playlist_groups(text):
     """{channel name: its group} from an M3U playlist (group-title); a channel
     the playlist server marks tvpage="no" (its IPTV_TV_PAGE_SKIP groups: in the
@@ -810,6 +822,9 @@ def rows(channel_list, entries, teams, now, reminded=(), pictures=None, known=()
 
 
 TITLES = 'titles'  # rows()' {group row: its title}, beside the rows' cards
+# Every channel's group (the TV page's leaves some out), from the last
+# gather: the service's Sports Hub button (sportshub.sporty) asks it.
+GROUPS = {}
 
 
 def saved_titles(path=None):
@@ -901,6 +916,8 @@ def gather(teams, reminded=(), now=None):
     if playlist and guide:
         text = read(playlist).decode('utf-8', 'replace')
         names, groups = playlist_names(text), playlist_groups(text)
+        GROUPS.clear()
+        GROUPS.update(all_groups(text))
         kodi.set_property('tv.uhd', playlist_uhd(text))
         entries = programmes(read(guide), names, now, pictures, ended)
     known, fixtures, leagues = sports(teams, now, os.path.join(kodi.profile_dir(), 'sportsdb.json'))

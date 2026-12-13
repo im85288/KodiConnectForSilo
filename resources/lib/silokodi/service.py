@@ -579,6 +579,10 @@ class Service(object):
         if ticks % TV_REFRESH == 5 or kodi.get_property('tv.refresh'):
             kodi.set_property('tv.refresh', '')
             self.publish_tv_cards_soon()
+        # Skyline's Sports Hub, while it's open: the scores, clocks and what's on.
+        if ticks % 30 == 20 and xbmc.getCondVisibility('Window.IsVisible(1184)'):
+            from . import sportshub
+            kodi.background('sports-hub', sportshub.publish)
         if ticks % 30 == 0:  # Live TV's playlist, rewritten by its add-on now and then
             try:
                 self.catchup.check(self.playing())
@@ -1493,6 +1497,7 @@ class Service(object):
                 props['silo.tv.%d.title' % row] = titles.get(key, title)
             if titles != tvrows.saved_titles():
                 tvrows.save_titles(titles)
+            self.publish_sport_flag()  # the playlist's groups are known now
             home = xbmcgui.Window(10000)
             with self.cards_lock:
                 changed = 0
@@ -1552,6 +1557,16 @@ class Service(object):
             logo = ''
         kodi.set_property('tv.catchup_logo', logo)
 
+    def publish_sport_flag(self):
+        """Sport playing on Live TV (its channel's group, or a fixture's title):
+        Skyline's overlay shows its Sports Hub button (sportshub.py). Asked as the
+        programme changes, and after the TV page's rows, which read the groups."""
+        from . import sportshub
+        title, channel = getattr(self, 'tv_playing', None) or ('', '')
+        flag = '1' if channel and sportshub.sporty(tvrows.GROUPS.get(channel), title) else ''
+        if kodi.get_property('tv.playing_sport') != flag:
+            kodi.set_property('tv.playing_sport', flag)
+
     def publish_tv_title(self):
         """What Live TV is playing, without the guide's live mark, for
         Skyline's TV page hero (tv.playing_title): its cards' titles are so."""
@@ -1579,6 +1594,7 @@ class Service(object):
                 kodi.log_warning('TV page: catch-up: %s' % error)
                 archive = False
             kodi.set_property('tv.playing_archive', '1' if archive else '')
+            self.publish_sport_flag()
             # Whether Menu can start what's on it from the beginning (the banner's hint),
             # for the channel shown: browsed (Up/Down) or playing.
             try:
