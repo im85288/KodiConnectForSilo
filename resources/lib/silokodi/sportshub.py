@@ -270,8 +270,10 @@ def results(store, teams, most=RESULTS):
             home, away = match['home'], match['away']
             mine, other = (home, away) if home['id'] == team['id'] else (away, home)
             found.append({'when': match['when'], 'date': day_text(match['when']), 'competition': match['competition'],
+                          'line': '  ·  '.join(p for p in (day_text(match['when']), match['competition']) if p),
                           'home': home['name'], 'away': away['name'], 'home_badge': home['badge'],
                           'away_badge': away['badge'], 'score': score_text(home['goals'], away['goals']),
+                          'centre': centre_url(match['id']),
                           'outcome': 'W' if mine['winner'] else 'L' if other['winner'] else 'D'})
     found.sort(key=lambda r: r['when'], reverse=True)
     return found[:most]
@@ -446,6 +448,12 @@ def live_cards(found, playing, groups, scores, now, soon_too=True):
 
 
 PLUGIN = 'plugin://plugin.video.kodiconnectforsilo/'
+PAGE = 1186  # the Sports page: the hub full screen (the TV page's Sports button)
+
+
+def centre_url(event_id, card=''):
+    from .matchcentre import centre_url as url
+    return url(event_id, card)
 
 
 def watch_url(ids):
@@ -534,7 +542,8 @@ def fixture_cards(found, shows, by_name, reminded, now):
                                              names[0] if names else '') if p),
             'reminded': '1' if reminder and not on else '', 'live': '1' if on else '',
             'watch': watch_url(ids) if on else '', 'remind': remind_url(fixture['start'], ids, title),
-            'play': watch_url(ids) if on else remind_url(fixture['start'], ids, title)})
+            'play': watch_url(ids) if on else remind_url(fixture['start'], ids, title),
+            'centre': centre_url(fixture.get('id'), 'fx.%d' % (len(cards) + 1))})
     return cards
 
 
@@ -566,11 +575,11 @@ def next_match(card, now):
             'next.facts': '  ·  '.join(p for p in (card['venue'], countdown(card['start'], now)) if p),
             'next.channel': ('On %s' % card['channel']) if card['channel'] else "Its channel shows once it's in the guide",
             'next.reminded': card['reminded'], 'next.live': card['live'], 'next.watch': card['watch'],
-            'next.remind': card['remind']}
+            'next.remind': card['remind'], 'next.centre': card.get('centre', '')}
 
 
 NEXT_FIELDS = ('title', 'home', 'away', 'home_badge', 'away_badge', 'competition', 'when', 'facts', 'channel',
-               'reminded', 'live', 'watch', 'remind')
+               'reminded', 'live', 'watch', 'remind', 'centre')
 
 
 def playing_header(title, start, stop, scores):
@@ -604,8 +613,9 @@ def highlights():
 
 LIVE_FIELDS = ('title', 'sub', 'channel', 'logo', 'picture', 'tag', 'progress', 'score', 'clock', 'reminded', 'play')
 FIXTURE_FIELDS = ('title', 'date', 'time', 'competition', 'home', 'away', 'home_badge', 'away_badge', 'line',
-                  'reminded', 'live', 'play')
-RESULT_FIELDS = ('date', 'competition', 'home', 'away', 'home_badge', 'away_badge', 'score', 'outcome')
+                  'reminded', 'live', 'play', 'centre', 'start')
+RESULT_FIELDS = ('date', 'competition', 'line', 'home', 'away', 'home_badge', 'away_badge', 'score', 'outcome',
+                 'centre')
 TABLE_FIELDS = ('rank', 'name', 'badge', 'played', 'gd', 'points', 'mine')
 HIGHLIGHT_FIELDS = ('title', 'sub', 'picture', 'play', 'percent')
 
@@ -705,9 +715,9 @@ def publish(online=True):
 
 def open_hub(full=False):
     """The hub: what's kept at once, then ESPN's latest. full: the TV page's
-    Sports button's, full screen with the next match (the skin's)."""
+    Sports button's, the Sports page (PAGE: the next match, the tabs and a
+    row of cards; the skin's)."""
     import xbmc
-    kodi.set_property('hub.full', '1' if full else '')
     publish(online=False)
-    xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
+    xbmc.executebuiltin('ActivateWindow(%d)' % (PAGE if full else WINDOW))
     publish()

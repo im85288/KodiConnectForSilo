@@ -194,6 +194,10 @@ def run(argv):
         else:
             options.open_for(banner.shown_name())
         return None
+    if mode == 'match_centre':
+        # OK on a result or fixture in Skyline's Sports page (matchcentre.py).
+        from . import matchcentre
+        return matchcentre.open_match(params.get('event') or '', params.get('card') or '')
     if mode == 'sports_hub':
         # The Sports Hub button in Skyline's Live TV overlay, or (full=1) the
         # TV page's Sports button: full screen with the next match (sportshub.py).
@@ -531,9 +535,11 @@ def tv_remind(start, ids, title):
     on = toggle_reminder(start, ids, title)
     kodi.notify(kodi.string(30223) % title if on else kodi.string(30224) % title)
     kodi.set_property('tv.refresh', '1')  # the card says so
-    if xbmc.getCondVisibility('Window.IsVisible(1184)'):  # and the Sports Hub's (sportshub.py)
+    if xbmc.getCondVisibility('Window.IsVisible(1184) | Window.IsVisible(1186)'):  # and the Sports Hub's
         from . import sportshub
         sportshub.publish(online=False)
+    if kodi.get_property('mc.start') == start:  # and the match centre's button
+        kodi.set_property('mc.reminded', '1' if on else '')
 
 
 

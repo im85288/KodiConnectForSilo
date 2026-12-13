@@ -579,10 +579,15 @@ class Service(object):
         if ticks % TV_REFRESH == 5 or kodi.get_property('tv.refresh'):
             kodi.set_property('tv.refresh', '')
             self.publish_tv_cards_soon()
-        # Skyline's Sports Hub, while it's open: the scores, clocks and what's on.
-        if ticks % 30 == 20 and xbmc.getCondVisibility('Window.IsVisible(1184)'):
+        # Skyline's Sports Hub or Sports page, while it's open: the scores, clocks
+        # and what's on; a live match's centre: its stats and timeline.
+        if ticks % 30 == 20 and xbmc.getCondVisibility('Window.IsVisible(1184) | Window.IsVisible(1186)'):
             from . import sportshub
             kodi.background('sports-hub', sportshub.publish)
+        if ticks % 30 == 25 and kodi.get_property('mc.state') == 'in' \
+                and xbmc.getCondVisibility('Window.IsVisible(1187)'):
+            from . import matchcentre
+            kodi.background('match-centre', matchcentre.publish)
         if ticks % 30 == 0:  # Live TV's playlist, rewritten by its add-on now and then
             try:
                 self.catchup.check(self.playing())
