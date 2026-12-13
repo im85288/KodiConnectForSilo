@@ -202,6 +202,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.49.1 (2026-12-13)
+- **Sports Hub pictures:** each Live now card carries its programme's picture from Kodi's guide (`picture`, the
+  broadcast's thumbnail: the playlist server's cached Sky picture). Skyline 0.47.1 shows it, and the channel's logo
+  when a programme has none.
+
 ### v0.49.0 (2026-12-13)
 - **Sports Hub (Skyline 0.47.0):** while Live TV plays sport (the channel's playlist group is a sports one, or the
   title is a fixture), the service sets `silokodi.tv.playing_sport` and Skyline's overlay shows a Sports Hub button,

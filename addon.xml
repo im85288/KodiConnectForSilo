@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.49.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.49.1" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -35,12 +35,12 @@
     <assets>
       <icon>icon.png</icon>
     </assets>
-    <news>0.49.0: Skyline's Sports Hub (Skyline 0.47.0): beside the match you're watching, live sport on now and soon with football scores, your TV teams' latest results and league table (from ESPN), and BBC iPlayer highlights.
+    <news>0.49.1: the Sports Hub's Live now shows each programme's picture, as the TV page does (Skyline 0.47.1).
+
+0.49.0: Skyline's Sports Hub (Skyline 0.47.0): beside the match you're watching, live sport on now and soon with football scores, your TV teams' latest results and league table (from ESPN), and BBC iPlayer highlights.
 
 0.48.9: a Home card that changes (the next episode in Continue Watching) shows its new picture straight away, not the last title's while it loads (Skyline 0.43.6).
 
-0.48.8: a stop Silo couldn't be told about (network down) is ended at the next start instead of showing as playing; subtitle brightness can't be left dimmed by a quick stop; errors in background jobs now reach Kodi's log.
-
-0.48.7: subtitle brightness by dynamic range from Silo (SDR, HDR, Dolby Vision): text subtitles are dimmed on HDR and Dolby Vision titles, and your own colour comes back when playback stops.</news>
+0.48.8: a stop Silo couldn't be told about (network down) is ended at the next start instead of showing as playing; subtitle brightness can't be left dimmed by a quick stop; errors in background jobs now reach Kodi's log.</news>
   </extension>
 </addon>
