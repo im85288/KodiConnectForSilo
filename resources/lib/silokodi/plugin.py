@@ -195,9 +195,10 @@ def run(argv):
             options.open_for(banner.shown_name())
         return None
     if mode == 'sports_hub':
-        # The Sports Hub button in Skyline's Live TV overlay (sportshub.py).
+        # The Sports Hub button in Skyline's Live TV overlay, or (full=1) the
+        # TV page's Sports button: full screen with the next match (sportshub.py).
         from . import sportshub
-        return sportshub.open_hub()
+        return sportshub.open_hub(params.get('full') == '1')
     if mode == 'option':
         # OK on an action in the options panel.
         from . import options
@@ -530,6 +531,9 @@ def tv_remind(start, ids, title):
     on = toggle_reminder(start, ids, title)
     kodi.notify(kodi.string(30223) % title if on else kodi.string(30224) % title)
     kodi.set_property('tv.refresh', '1')  # the card says so
+    if xbmc.getCondVisibility('Window.IsVisible(1184)'):  # and the Sports Hub's (sportshub.py)
+        from . import sportshub
+        sportshub.publish(online=False)
 
 
 

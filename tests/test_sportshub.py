@@ -184,3 +184,163 @@ def test_the_store_keeps_answers_and_pauses_after_a_failure(tmp_path):
     offline = sportshub.Store(path, 5000, get, online=False)
     assert offline.answer('a', 30, 'https://x/a', parse) == 'a' and len(calls) == 2
     assert 'ok' not in (tmp_path / 'hub.json').read_text()
+
+
+def fixture_event(event_id, when, home, away, league='Premier League', venue='St. James\' Park', completed=False):
+    return {'id': event_id, 'date': when, 'league': {'shortName': league},
+            'competitions': [{'competitors': [home, away], 'venue': {'fullName': venue},
+                              'status': {'type': {'completed': completed}}}]}
+
+
+NEWCASTLE_LOGO = 'https://a.espncdn.com/i/teamlogos/soccer/500/361.png'
+
+
+def test_unplayed_fixtures_with_their_sides_and_badges():
+    schedule = {'events': [
+        fixture_event('1', '2026-12-19T12:30Z', side('home', 'Brentford', team_id='337'),
+                      side('away', 'Newcastle United', 'Newcastle', '361', logo=NEWCASTLE_LOGO), venue='Gtech'),
+        fixture_event('2', '2026-12-12T15:00Z', side('home', 'Newcastle United', team_id='361'),
+                      side('away', 'Chelsea', team_id='363'), completed=True),
+        fixture_event('3', '2027-01-11T19:30Z', side('home', 'Blackburn Rovers', 'Blackburn', '365'),
+                      side('away', 'Newcastle United', 'Newcastle', '361'), league='English FA Cup')]}
+    found = sportshub.unplayed(schedule)
+    assert [f['id'] for f in found] == ['1', '3']  # the played one left out
+    assert found[0]['away']['name'] == 'Newcastle' and found[0]['venue'] == 'Gtech'
+    assert found[0]['away']['badge'].endswith('&h=96&w=96') and found[0]['away']['big_badge'].endswith('&h=256&w=256')
+    assert 'newcastle' in found[0]['away']['words'] and 'united' not in found[0]['away']['words']
+    assert found[1]['competition'] == 'FA Cup'  # not "English FA Cup"
+
+
+def test_fixtures_of_every_team_soonest_first_once_each():
+    newcastle, england = {'id': '361'}, {'id': '448'}
+    shared = fixture_event('9', '2026-12-20T15:00Z', side('home', 'England', team_id='448'),
+                           side('away', 'Newcastle United', team_id='361'))
+    store = FakeStore({
+        'fixtures.361': {'events': [fixture_event('1', '2026-12-26T20:00Z', side('home', 'Newcastle United'),
+                                                  side('away', 'Manchester City')), shared,
+                                    fixture_event('0', '2026-12-01T20:00Z', side('home', 'Newcastle United'),
+                                                  side('away', 'Fulham'))]},
+        'fixtures.448': {'events': [shared]}})
+    now = calendar.timegm((2026, 12, 13, 17, 0, 0))
+    found = sportshub.fixtures(store, [newcastle, england], now)
+    # Soonest first, the shared one once, one long past (ESPN not yet marking it played) left out.
+    assert [f['id'] for f in found] == ['9', '1']
+    assert found[0]['start'] == calendar.timegm((2026, 12, 20, 15, 0, 0))
+
+
+def a_fixture(start, home='Brentford', away='Newcastle'):
+    return {'start': start, 'when': time_stamp(start), 'competition': 'Premier League', 'venue': 'Gtech',
+            'home': {'name': home, 'words': sorted(sportshub.words(home)), 'badge': 'h.png', 'big_badge': 'H.png'},
+            'away': {'name': away, 'words': sorted(sportshub.words(away)), 'badge': 'a.png', 'big_badge': 'A.png'}}
+
+
+def time_stamp(seconds):
+    import time
+    return time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(seconds))
+
+
+KICK_OFF = calendar.timegm((2026, 12, 19, 12, 30, 0))
+CHANNELS = {'Sky Sports Main Event': {'channelid': 11, 'label': 'Sky Sports Main Event', 'icon': 'sky.png'},
+            'Sky Sports Premier League': {'channelid': 12, 'label': 'Sky Sports Premier League', 'icon': 'pl.png'}}
+
+
+def test_a_fixtures_showing_names_both_sides_near_kick_off():
+    fixture = a_fixture(KICK_OFF)
+    live = {'title': 'Brentford v Newcastle United', 'start': KICK_OFF - 3600, 'channels': ['Sky Sports Main Event']}
+    repeat = dict(live, start=KICK_OFF + 10 * 3600)
+    other = dict(live, title='Brentford v Everton')
+    assert sportshub.showing(fixture, [other, repeat, live]) is live
+    assert sportshub.showing(fixture, [other, repeat]) is None
+
+
+def test_fixture_cards_give_the_channel_and_a_reminder_or_watch():
+    now = KICK_OFF - 5 * 86400
+    shows = [{'title': 'Brentford v Newcastle', 'start': KICK_OFF - 1800,
+              'channels': ['Sky Sports Main Event', 'Sky Sports Premier League', 'Unknown']}]
+    card, = sportshub.fixture_cards([a_fixture(KICK_OFF)], shows, CHANNELS, [str(KICK_OFF - 1800)], now)
+    assert card['channel'] == 'Sky Sports Main Event' and card['line'].endswith('Premier League  ·  Sky Sports Main Event')
+    assert card['reminded'] == '1' and card['live'] == ''
+    assert card['play'] == card['remind'] and 'mode=tv_remind&start=%d&ids=11,12&' % KICK_OFF in card['play']
+    # Not in the guide yet: a reminder without channels; on now: watch it.
+    later, = sportshub.fixture_cards([a_fixture(KICK_OFF)], [], CHANNELS, [], now)
+    assert later['channel'] == '' and 'ids=&title=Brentford%20v%20Newcastle' in later['play']
+    on, = sportshub.fixture_cards([a_fixture(KICK_OFF)], shows, CHANNELS, [str(KICK_OFF)], KICK_OFF + 600)
+    assert on['live'] == '1' and on['reminded'] == '' and 'mode=tv_watch&ids=11,12' in on['play']
+
+
+def test_on_tv_adds_the_guides_live_sport_to_come_with_reminders():
+    now = KICK_OFF - 86400
+    shows = [{'title': 'Napoli v AC Milan', 'start': now + 3600, 'stop': now + 3 * 3600, 'picture': 'nap.jpg',
+              'channels': ['Sky Sports Main Event']},
+             {'title': 'On now already', 'start': now - 60, 'stop': now + 3600, 'channels': ['Sky Sports Main Event']},
+             {'title': 'Darts', 'start': now + 7200, 'stop': now + 9000, 'channels': ['Sky Sports Premier League']},
+             {'title': 'Nowhere', 'start': now + 7200, 'stop': now + 9000, 'channels': ['Unknown']}]
+    cards = sportshub.upcoming_cards(shows, CHANNELS, [str(now + 3600)], now, skip={'darts'})
+    assert [c['title'] for c in cards] == ['Napoli v AC Milan']
+    card = cards[0]
+    assert card['tag'] == 'UPCOMING' and card['reminded'] == '1' and card['logo'] == 'sky.png'
+    assert card['sub'].endswith('Sky Sports Main Event  ·  reminder set') and card['picture'] == 'nap.jpg'
+    assert 'mode=tv_remind&start=%d&ids=11&' % (now + 3600) in card['play']
+
+
+def test_the_countdown_to_a_match():
+    import time
+    noon = int(time.mktime((2026, 12, 13, 12, 0, 0, 0, 0, -1)))
+    assert sportshub.countdown(noon, noon) == 'On now'
+    assert sportshub.countdown(noon + 40 * 60, noon) == 'In 40 minutes'
+    assert sportshub.countdown(noon + 3 * 3600, noon) == 'In 3 hours'
+    assert sportshub.countdown(noon + 8 * 3600, noon) == 'Today'
+    assert sportshub.countdown(noon + 86400, noon) == 'Tomorrow'
+    assert sportshub.countdown(noon + 5 * 86400, noon) == 'In 5 days'
+
+
+def test_the_next_match_is_the_first_fixtures_card():
+    now = KICK_OFF - 5 * 86400
+    card, = sportshub.fixture_cards([a_fixture(KICK_OFF)], [], CHANNELS, [], now)
+    found = sportshub.next_match(card, now)
+    assert found['next.title'] == 'Brentford v Newcastle' and found['next.home_badge'] == 'H.png'
+    assert found['next.facts'] == 'Gtech  ·  In 5 days'
+    assert found['next.channel'] == "Its channel shows once it's in the guide"
+    assert set(sportshub.next_match(None, now).values()) == {''}
+    values = sportshub.values({'title': ''}, [], [], '', [], [], [card], found)
+    assert values['fx.count'] == '1' and values['fx.1.home'] == 'Brentford' and values['fx.2.home'] == ''
+    assert values['next.title'] == 'Brentford v Newcastle'
+
+
+def test_the_store_keeps_what_it_made(tmp_path):
+    made = []
+
+    def make():
+        made.append(1)
+        return ['show'] if len(made) < 3 else None
+    path = str(tmp_path / 'hub.json')
+    store = sportshub.Store(path, 1000, get=lambda *a, **k: None)
+    assert store.made('guide', 600, make) == ['show'] and len(made) == 1
+    assert store.made('guide', 600, make) == ['show'] and len(made) == 1  # kept
+    store.now = 2000
+    assert store.made('guide', 600, make) == ['show'] and len(made) == 2  # made again
+    store.now = 3000
+    assert store.made('guide', 600, make) == ['show'] and len(made) == 3  # failed: the kept one
+    store.keep()
+    offline = sportshub.Store(path, 99999, online=False)
+    assert offline.made('guide', 600, make) == ['show'] and len(made) == 3
+
+
+def test_on_tv_to_come_is_matches_not_the_shows_between(monkeypatch):
+    import datetime
+    from resources.lib.silokodi import tvrows
+    now = calendar.timegm((2026, 12, 13, 18, 0, 0))
+    utc = datetime.timezone.utc
+
+    def entry(title, hours, name='Sky Sports Main Event'):
+        start = datetime.datetime.fromtimestamp(now + hours * 3600, utc)
+        return {'name': name, 'title': title, 'desc': '', 'start': start, 'stop': start + datetime.timedelta(hours=2),
+                'icon': ''}
+    entries = [entry('Napoli v AC Milan', 1), entry('Ref Watch', 2), entry('NHL: Columbus at NY Rangers', 3),
+               entry('NFL Rams @ 49ers', 4), entry('Real Madrid v Osasuna', 60)]
+    monkeypatch.setattr(tvrows, 'read', lambda location, timeout=60: b'')
+    monkeypatch.setattr(tvrows, 'programmes', lambda data, names, moment: entries)
+    shows = sportshub.guide_sport(now, {'Sky Sports Main Event': 'Sky Sports'}, {}, 'guide.xml')
+    # Two days ahead: not the one in 60 hours.
+    assert [s['title'] for s in shows] == ['Napoli v AC Milan', 'NHL: Columbus at NY Rangers', 'NFL Rams @ 49ers']
+    assert shows[0]['start'] == now + 3600 and shows[0]['channels'] == ['Sky Sports Main Event']

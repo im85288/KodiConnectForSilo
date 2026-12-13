@@ -751,9 +751,23 @@ def upcoming(entries, channels, now, reminded=(), known=(), leagues=(), groups=N
     """Coming up live's cards: the live programmes starting after now and
     within UPCOMING_AHEAD, the same event on several channels as one card
     (by its title), soonest first."""
+    cards = []
+    for match in upcoming_matches(entries, now, groups):
+        card = match_card(match, channels, now, reminded, known, '', leagues)
+        if card:
+            cards.append(card)
+        if len(cards) >= CARDS:
+            break
+    return cards
+
+
+def upcoming_matches(entries, now, groups=None, ahead=UPCOMING_AHEAD):
+    """The live programmes starting after now and within ahead, the same
+    event on several channels as one match (group()), soonest first: Coming
+    up live's, and the Sports Hub's On TV (sportshub.py, two days ahead)."""
     # News channels' programmes are all live ("Lunchtime"): not events to look out for.
     groups = groups or {}
-    soon = [e for e in entries if now < e['start'] <= now + UPCOMING_AHEAD
+    soon = [e for e in entries if now < e['start'] <= now + ahead
             and 'news' not in (groups.get(e['name']) or '').lower()]
     # One event's titles differ by a competition in front ("Premier League :
     # Brentford v Everton", an event channel's "Premier League Brentford v
@@ -765,14 +779,7 @@ def upcoming(entries, channels, now, reminded=(), known=(), leagues=(), groups=N
             if shorter and len(shorter) < len(keys[id(e)]) and keys[id(e)].endswith(shorter) \
                     and abs(other['start'] - e['start']) <= MATCH_WINDOW:
                 keys[id(e)] = shorter
-    cards = []
-    for match in group(soon, same=lambda e: keys[id(e)]):
-        card = match_card(match, channels, now, reminded, known, '', leagues)
-        if card:
-            cards.append(card)
-        if len(cards) >= CARDS:
-            break
-    return cards
+    return group(soon, same=lambda e: keys[id(e)])
 
 
 def rows(channel_list, entries, teams, now, reminded=(), pictures=None, known=(), fixtures=(),
