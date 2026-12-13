@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.49.1" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.50.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -35,7 +35,9 @@
     <assets>
       <icon>icon.png</icon>
     </assets>
-    <news>0.49.1: the Sports Hub's Live now shows each programme's picture, as the TV page does (Skyline 0.47.1).
+    <news>0.50.0: Skyline's Sports page (Skyline 0.48.0), from the TV page's Sports button: your next match, live sport on TV, fixtures, results, table and your team's highlights (BBC iPlayer and the club's YouTube), over your team's latest photo. OK on a result or fixture opens its match centre: lineups, stats, timeline, form, head to head and the table.
+
+0.49.1: the Sports Hub's Live now shows each programme's picture, as the TV page does (Skyline 0.47.1).
 
 0.49.0: Skyline's Sports Hub (Skyline 0.47.0): beside the match you're watching, live sport on now and soon with football scores, your TV teams' latest results and league table (from ESPN), and BBC iPlayer highlights.
 

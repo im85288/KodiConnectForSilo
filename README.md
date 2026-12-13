@@ -202,6 +202,21 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.50.0 (2026-12-13)
+- **Sports page (Skyline 0.48.0):** the TV page's Sports button opens Skyline's Sports page (window 1186,
+  `mode=sports_hub&full=1`): the next match (Remind me or Watch, Match preview) and tabs for On TV, Fixtures,
+  Results, Table and Highlights. Scores show everywhere.
+- **Match centre** (window 1187, `matchcentre.py`, `mode=match_centre&event=`): OK on a result or fixture, or Match
+  preview, reads ESPN's summary of the match: the score and status, each side's lineup in its formation's lines and
+  who came on, ten team stats, a timeline of goals, cards and substitutions, each side's last five results, the last
+  meetings and the league table around the two sides. A fixture's centre has its Remind me (or Watch), and a live
+  match's refreshes while it's open.
+- **Highlights:** only your TV teams' BBC iPlayer matches, then the club's own YouTube highlights
+  (`CLUB_YOUTUBE`, Newcastle's @NUFC): the season's "Match Highlights" playlist, found weekly on the channel's
+  Playlists page and read hourly from its feed, played by the YouTube add-on (`mode=youtube`).
+- **Backdrop:** `silokodi.hub.backdrop` is the latest header photo from ESPN's news for your first team that names one
+  of its players (its roster), so the page shows your team rather than its opponents.
+
 ### v0.49.1 (2026-12-13)
 - **Sports Hub pictures:** each Live now card carries its programme's picture from Kodi's guide (`picture`, the
   broadcast's thumbnail: the playlist server's cached Sky picture). Skyline 0.47.1 shows it, and the channel's logo
