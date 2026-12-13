@@ -701,6 +701,54 @@ def mine(clips, teams):
     return [c for c in clips if wanted & words(c.get('title'))]
 
 
+SQUAD_TTL, NEWS_TTL = 7 * 86400, 3600
+
+
+def squad(answer):
+    """A team's players' surnames, from ESPN's roster."""
+    return sorted({(a.get('lastName') or (a.get('displayName') or '').split(' ')[-1]).strip()
+                   for a in (answer or {}).get('athletes') or []} - {''})
+
+
+def news_photos(answer):
+    """ESPN's news stories' header photos, latest first: what the photo
+    shows (its caption, alt text and name) and its address."""
+    photos = []
+    for article in (answer or {}).get('articles') or []:
+        image = next((i for i in article.get('images') or [] if i.get('type') == 'header' and i.get('url')), None)
+        if image and (image.get('width') or 0) >= 1000:
+            photos.append({'about': ' '.join(image.get(k) or '' for k in ('caption', 'alt', 'name')),
+                           'url': image['url']})
+    return photos
+
+
+def backdrop_photo(photos, surnames):
+    """The latest photo of one of the team's players (stories about a team
+    often show the other side's)."""
+    names = [n for n in surnames if len(n) >= 3]
+    for photo in photos:
+        if any(re.search(r'\b%s\b' % re.escape(n), photo['about'], re.I) for n in names):
+            return photo['url']
+    return ''
+
+
+def backdrop(store, known):
+    """The Sports page's backdrop: my first team's latest player photo from
+    ESPN's news for it, or '' (the skin's stripes)."""
+    for team in known:
+        if not team.get('league'):
+            continue
+        surnames = store.answer('squad.%s' % team['id'], SQUAD_TTL,
+                                API + 'site/v2/sports/soccer/%s/teams/%s/roster' % (team['league'], team['id']), squad)
+        photos = store.answer('news.%s' % team['id'], NEWS_TTL,
+                              API + 'site/v2/sports/soccer/%s/news' % team['league'], news_photos,
+                              team=team['id'], limit=25)
+        found = backdrop_photo(photos or [], surnames or [])
+        if found:
+            return found
+    return ''
+
+
 def highlights():
     """The TV page's iPlayer highlights (the service publishes them as its
     'iplayer_league' row: silo.tv.R.N.*)."""
@@ -729,7 +777,7 @@ TABLE_FIELDS = ('rank', 'name', 'badge', 'played', 'gd', 'points', 'mine')
 HIGHLIGHT_FIELDS = ('title', 'sub', 'picture', 'play', 'percent')
 
 
-def values(header, live, done, league, rows, clips, coming=(), upcoming=None):
+def values(header, live, done, league, rows, clips, coming=(), upcoming=None, photo=''):
     """Every silokodi.hub.* value: each list's places, empty past its cards;
     upcoming: the next match's (next_match())."""
     out = dict(header)
@@ -743,6 +791,7 @@ def values(header, live, done, league, rows, clips, coming=(), upcoming=None):
                 out['%s.%d.%s' % (name, n, field)] = str(card.get(field, ''))
         out['%s.count' % name] = str(min(len(cards), most))
     out['table.name'] = league
+    out['backdrop'] = photo
     # Where the Table tab opens: the viewer's team's row, else the top.
     out['table.mine'] = str(next((n for n, r in enumerate(rows[:TABLE]) if r.get('mine')), 0))
     return out
@@ -804,8 +853,14 @@ def gather(online=True):
         clips = (clips + club_highlights(store, teams, now))[:HIGHLIGHTS]
     except Exception as error:  # iPlayer's only
         kodi.log_warning('Sports Hub: YouTube highlights: %s' % error)
+    try:
+        photo = backdrop(store, known)
+    except Exception as error:  # the skin's stripes
+        kodi.log_warning('Sports Hub: backdrop: %s' % error)
+        photo = ''
     store.keep()
-    return values(header, live[:LIVE], done, league_name, rows, clips, coming, next_match(coming[0] if coming else None, now))
+    return values(header, live[:LIVE], done, league_name, rows, clips, coming, next_match(coming[0] if coming else None, now),
+                  photo)
 
 
 def publish(online=True):

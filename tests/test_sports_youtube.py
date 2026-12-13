@@ -41,3 +41,17 @@ def test_scoreline():
     assert sportshub.scoreline('Newcastle United 2 Manchester United 1') == 'Newcastle 2–1 Man Utd'
     assert sportshub.scoreline('Coventry City 4 Newcastle United 1') == 'Coventry 4–1 Newcastle'
     assert sportshub.scoreline('Arrivals in Ipswich') == 'Arrivals in Ipswich'
+
+
+def test_backdrop_is_a_photo_of_one_of_our_players():
+    news = {'articles': [
+        {'images': [{'type': 'header', 'width': 1296, 'url': 'u/fernandes.jpg',
+                     'caption': 'A dejected Bruno Fernandes of Manchester United', 'alt': '', 'name': ''}]},
+        {'images': [{'type': 'Media', 'width': 576, 'url': 'u/small.jpg', 'name': 'Barnes'}]},
+        {'images': [{'type': 'header', 'width': 1296, 'url': 'u/mfp.jpg', 'alt': 'Matias Fernandez-Pardo celebrates.',
+                     'name': 'Matias Fernandez-Pardo [1296x729]'}]}]}
+    surnames = sportshub.squad({'athletes': [{'lastName': 'Fernandez-Pardo'}, {'lastName': 'Barnes'},
+                                             {'displayName': 'Bruno Guimarães'}]})
+    assert surnames == ['Barnes', 'Fernandez-Pardo', 'Guimarães']
+    assert sportshub.backdrop_photo(sportshub.news_photos(news), surnames) == 'u/mfp.jpg'
+    assert sportshub.backdrop_photo(sportshub.news_photos(news), ['Isak']) == ''
