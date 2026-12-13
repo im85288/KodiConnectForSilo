@@ -320,7 +320,9 @@ def live_cards(found, playing, groups, scores, now):
             if key in seen:
                 continue
             seen.add(key)
+            # The programme's picture (the guide's), else the skin shows the logo.
             card = {'title': title, 'channel': name, 'logo': channel.get('icon') or '',
+                    'picture': programme.get('thumbnail') or '',
                     'play': 'plugin://plugin.video.kodiconnectforsilo/?mode=play_channel&id=%d' % channel['channelid'],
                     'start': start}
             if which == 'now':
@@ -368,7 +370,7 @@ def highlights():
     return found
 
 
-LIVE_FIELDS = ('title', 'sub', 'channel', 'logo', 'tag', 'progress', 'score', 'clock', 'play')
+LIVE_FIELDS = ('title', 'sub', 'channel', 'logo', 'picture', 'tag', 'progress', 'score', 'clock', 'play')
 RESULT_FIELDS = ('date', 'competition', 'home', 'away', 'home_badge', 'away_badge', 'score', 'outcome')
 TABLE_FIELDS = ('rank', 'name', 'badge', 'played', 'gd', 'points', 'mine')
 HIGHLIGHT_FIELDS = ('title', 'sub', 'picture', 'play', 'percent')

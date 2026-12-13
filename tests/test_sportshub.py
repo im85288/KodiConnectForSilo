@@ -125,7 +125,8 @@ def programme(title, start, stop, live=True, percent=0):
 
 def test_live_now_is_live_sport_on_now_then_soon_without_the_playing_one():
     found = [
-        channel(1, 1, 'Sky Sports Main Event', programme('Newcastle United v Chelsea', NOW - 3600, NOW + 1800, percent=65)),
+        channel(1, 1, 'Sky Sports Main Event', dict(programme('Newcastle United v Chelsea', NOW - 3600, NOW + 1800, percent=65),
+                                                    thumbnail='http://playlist/img/match.jpg')),
         channel(2, 2, 'Sky Sports Premier League', programme('LIVE: Newcastle United v Chelsea', NOW - 3600, NOW + 1800)),
         channel(3, 3, 'TNT Sports 1', programme('Leeds v Wolves', NOW - 1800, NOW + 3600, percent=30)),
         channel(4, 4, 'Sky News', programme('Live at Five', NOW - 600, NOW + 600)),
@@ -145,6 +146,8 @@ def test_live_now_is_live_sport_on_now_then_soon_without_the_playing_one():
     assert cards[0]['score'] == '1 – 0' and cards[0]['clock'] == "62'" and cards[0]['progress'] == '65'
     assert cards[0]['sub'] == 'Sky Sports Main Event  ·  30 min left'
     assert cards[0]['play'].endswith('mode=play_channel&id=1')
+    assert cards[0]['picture'] == 'http://playlist/img/match.jpg' and cards[1]['picture'] == ''
+    assert cards[1]['logo'] == 'TNT Sports 1.png'
     assert cards[2]['sub'].startswith('Starts ') and cards[2]['score'] == ''
 
 
