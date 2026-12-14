@@ -202,6 +202,19 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.51.0 (2026-12-14)
+- **Your team (Skyline 0.49.0):** the Sports page's Your team button (`mode=sports_team`) lists the Premier League's
+  clubs from ESPN (`eng.1` teams, with badges, opening on your current team). The choice is kept in the profile
+  (`sports_team.json`) and goes first in My teams; with no teams at all, the Sports page asks before it opens.
+- **Main team:** the page is about one club, the first in My teams whose ESPN league is a club league (`eng.1`,
+  `esp.1`; not a national side's `uefa.nations`): the table, the backdrop photo and the YouTube highlights follow it.
+  Other teams' fixtures and results still show. `silokodi.hub.team.badge` is its badge.
+- **Any club's YouTube highlights:** the club's channel is found from TheSportsDB's `strYoutube` (trying its
+  spellings of ESPN's names, such as "Bournemouth" for "AFC Bournemouth"), kept 30 days. Its highlights come from
+  this season's highlights playlist however it's named ("2026/27 Match Highlights", "MEN'S HIGHLIGHTS 26/27"), else
+  from its latest uploads with highlights in the title; women's, U21 and academy ones are left out. Titles in other
+  clubs' styles read as scorelines ("HIGHLIGHTS | Real Madrid 5-0 Osasuna | LaLiga" is "Real Madrid 5–0 Osasuna").
+
 ### v0.50.0 (2026-12-13)
 - **Sports page (Skyline 0.48.0):** the TV page's Sports button opens Skyline's Sports page (window 1186,
   `mode=sports_hub&full=1`): the next match (Remind me or Watch, Match preview) and tabs for On TV, Fixtures,
