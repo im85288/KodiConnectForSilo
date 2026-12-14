@@ -593,27 +593,55 @@ def playing_header(title, start, stop, scores):
     return ''
 
 
-# A club's YouTube channel, whose playlists include each season's "2026/27
-# Match Highlights" (every match, extended ones too).
-CLUB_YOUTUBE = {'newcastle united': '@NUFC'}
+# A club's YouTube channel: TheSportsDB's strYoutube for the team (an old
+# /user/ address redirects to the club's channel), kept for CHANNEL_TTL. Its
+# highlights: this season's playlist of them ("2026/27 Match Highlights",
+# "MEN'S HIGHLIGHTS 26/27", "Highlights 2026/27"), else its latest uploads
+# with highlights in the title.
 YOUTUBE = 'https://www.youtube.com'
-PLAYLIST_TTL, CLIPS_TTL = 7 * 86400, 3600
-SEASON_HIGHLIGHTS = re.compile(r'^\d{4}/\d{2} Match Highlights$')
+CHANNEL_TTL, PLAYLIST_TTL, CLIPS_TTL = 30 * 86400, 7 * 86400, 3600
+NOT_FIRST_TEAM_CLIPS = re.compile(r"\b(women'?s?|ladies|lionesses|u\d\d|under[- ]\d\d|academy|mu\d\d)\b", re.I)
 
 
 def fetch_text(url):
     import requests
     try:
-        response = requests.get(url, timeout=8, headers={'User-Agent': 'Mozilla/5.0', 'Cookie': 'CONSENT=YES+1'})
+        response = requests.get(url, timeout=8, headers={'User-Agent': 'Mozilla/5.0', 'Cookie': 'CONSENT=YES+1',
+                                                         'Accept-Language': 'en-GB'})
         response.raise_for_status()
         return response.text
     except requests.RequestException:
         return None
 
 
-def season_playlist(page):
-    """The newest season's Match Highlights playlist on a channel's
-    Playlists page (each playlist's title comes just before its id)."""
+def youtube_address(answer, name):
+    """TheSportsDB's YouTube address for the football team called name
+    (searchteams.php's answer), as https://..., or None."""
+    teams = [t for t in (answer or {}).get('teams') or [] if t.get('strSport') == 'Soccer' and t.get('strYoutube')]
+    teams.sort(key=lambda t: (t.get('strTeam') or '').lower() != name.strip().lower())
+    if not teams:
+        return None
+    address = teams[0]['strYoutube'].strip()
+    return address if address.startswith('http') else 'https://' + address
+
+
+def channel_id(page):
+    """A channel page's channel id (UC...), or None."""
+    found = re.search(r'"externalId":"(UC[\w-]{22})"', page or '') or re.search(r'"channelId":"(UC[\w-]{22})"', page or '')
+    return found.group(1) if found else None
+
+
+def seasons(now):
+    """This season's names: ('2026/27', '26/27') from August 2026 to July 2027."""
+    local = time.localtime(now)
+    first = local.tm_year if local.tm_mon >= 7 else local.tm_year - 1
+    return '%d/%02d' % (first, (first + 1) % 100), '%02d/%02d' % (first % 100, (first + 1) % 100)
+
+
+def season_playlist(page, now):
+    """This season's first-team highlights playlist on a channel's Playlists
+    page (each playlist's title comes just before its id), or None."""
+    names = seasons(now)
     found = [(m.start(), 'title', m.group(1)) for m in re.finditer(r'"title":\{"content":"([^"]+)"', page or '')]
     found += [(m.start(), 'id', m.group(1)) for m in re.finditer(r'"contentId":"(PL[A-Za-z0-9_-]+)"', page or '')]
     title = None
@@ -621,7 +649,8 @@ def season_playlist(page):
         if kind == 'title' and value not in ('Add to queue', 'Share'):
             title = value
         elif kind == 'id' and title:
-            if SEASON_HIGHLIGHTS.match(title):
+            if 'highlight' in title.lower() and any(n in title for n in names) \
+                    and not NOT_FIRST_TEAM_CLIPS.search(title):
                 return value
             title = None
     return None
@@ -630,25 +659,43 @@ def season_playlist(page):
 CLUB_SHORT = {'manchester united': 'Man Utd', 'manchester city': 'Man City', 'brighton & hove albion': 'Brighton',
               'tottenham hotspur': 'Spurs', 'wolverhampton wanderers': 'Wolves', 'nottingham forest': "Nott'm Forest",
               'west ham united': 'West Ham', 'sheffield united': 'Sheffield Utd'}
-SCORELINE = re.compile(r'^(.+?) (\d+) (.+?) (\d+)$')
+# A match in a highlights video's title: "Ipswich Town 0 Newcastle United 3",
+# "Real Madrid 5-0 Osasuna", "Arsenal vs Bournemouth (4-1)".
+MATCH_TITLES = (
+    (re.compile(r'^(?P<home>.+?) (?P<hs>\d+) ?[-–] ?(?P<as>\d+) (?P<away>.+?)!?$'), 'hs'),
+    (re.compile(r'^(?P<home>.+?) vs?\.? (?P<away>.+?) \((?P<hs>\d+) ?[-–] ?(?P<as>\d+)\)$', re.I), 'hs'),
+    (re.compile(r'^(?P<home>\D+?) (?P<hs>\d+) (?P<away>\D+?) (?P<as>\d+)$'), 'hs'),
+)
+HIGHLIGHT_WORDS = re.compile(r'^(extended |match |full )*(premier league |\w+ )?highlights?:?\s*', re.I)
 
 
 def club_short(name):
+    if name.isupper():
+        name = name.title()
     return CLUB_SHORT.get(name.lower()) or re.sub(r' (United|Town|City|Albion|Hotspur|Rovers|Athletic|FC)$', '', name)
 
 
 def scoreline(title):
-    """"Ipswich Town 0 Newcastle United 3" as "Ipswich 0–3 Newcastle"."""
-    match = SCORELINE.match(title)
-    if not match:
-        return title
-    return '%s %s–%s %s' % (club_short(match.group(1)), match.group(2), match.group(4), club_short(match.group(3)))
+    """A highlights video's match: "Ipswich Town 0 Newcastle United 3",
+    "HIGHLIGHTS | Real Madrid 5-0 Osasuna | LaLiga" or "Arsenal vs Bournemouth
+    (4-1)" as "Ipswich 0–3 Newcastle"; else the title without its
+    "Highlights" parts."""
+    parts = [HIGHLIGHT_WORDS.sub('', p.strip()) for p in title.split(' | ')]
+    for part in parts:
+        for pattern, _ in MATCH_TITLES:
+            match = pattern.match(part)
+            if match:
+                return '%s %s–%s %s' % (club_short(match.group('home')), match.group('hs'), match.group('as'),
+                                        club_short(match.group('away')))
+    kept = [p for p in parts if p and not re.fullmatch(r'[A-Z]{2,3}|.*highlights?', p, re.I)]
+    return kept[0] if kept else title
 
 
-def youtube_clips(feed, now):
-    """A playlist feed's videos, latest first: "Ipswich Town 0 Newcastle
-    United 3 | Premier League Highlights" as "Ipswich 0–3 Newcastle" and
-    "Highlights  ·  YouTube  ·  12 Dec" (extended ones say so)."""
+def youtube_clips(feed, now, only_highlights=False):
+    """A feed's videos, latest first: "Ipswich Town 0 Newcastle United 3 |
+    Premier League Highlights" as "Ipswich 0–3 Newcastle" and "Highlights  ·
+    YouTube  ·  12 Dec" (extended ones say so). only_highlights: a channel's
+    uploads, so only first-team highlights."""
     from html import unescape
     clips = []
     for entry in re.findall(r'<entry>(.*?)</entry>', feed or '', re.S):
@@ -657,9 +704,11 @@ def youtube_clips(feed, now):
         published = re.search(r'<published>([^<]+)<', entry)
         if not (video and title):
             continue
-        name, _, kind = unescape(title.group(1)).partition(' | ')
+        name = unescape(title.group(1))
+        if only_highlights and ('highlight' not in name.lower() or NOT_FIRST_TEAM_CLIPS.search(name)):
+            continue
         seconds = stamp_seconds(published.group(1)) if published else 0
-        sub = ['Extended highlights' if kind.startswith('EXTENDED') else 'Highlights', 'YouTube']
+        sub = ['Extended highlights' if 'extended' in name.lower() else 'Highlights', 'YouTube']
         if seconds:
             sub.append(day_label(seconds, now))
         clips.append({'title': scoreline(name.strip()), 'sub': '  ·  '.join(sub), 'at': seconds,
@@ -680,19 +729,46 @@ def day_label(seconds, now):
     return '%d %s' % (local.tm_mday, time.strftime('%b', local))
 
 
-def club_highlights(store, teams, now):
-    """My teams' clubs' YouTube highlights (those in CLUB_YOUTUBE)."""
-    clips = []
-    for name in teams:
-        handle = CLUB_YOUTUBE.get((name or '').lower())
-        if not handle:
-            continue
-        playlist = store.made('youtube.playlist.' + handle, PLAYLIST_TTL,
-                              lambda: season_playlist(fetch_text('%s/%s/playlists' % (YOUTUBE, handle))))
-        if playlist:
-            clips += store.made('youtube.highlights.' + playlist, CLIPS_TTL, lambda: (lambda feed: youtube_clips(
-                feed, now) if feed else None)(fetch_text('%s/feeds/videos.xml?playlist_id=%s' % (YOUTUBE, playlist)))) or []
-    return clips
+def sportsdb_names(name):
+    """ESPN's name for a club, then TheSportsDB's spellings of it ("AFC
+    Bournemouth" is its "Bournemouth", "Brighton & Hove Albion" its "Brighton
+    and Hove Albion")."""
+    names = [name, re.sub(r'^(AFC|FC) | (AFC|FC)$', '', name), name.replace(' & ', ' and ')]
+    return [n for i, n in enumerate(names) if n and n not in names[:i]]
+
+
+def club_channel(store, name):
+    """The club's YouTube channel id (TheSportsDB's address for it), or None."""
+    from . import sportsdb
+
+    def find():  # None when a call failed (asked again next time); '' when there's none (kept)
+        address = None
+        for spelling in sportsdb_names(name):
+            answer = sportsdb.fetch('searchteams.php', t=spelling)
+            if answer is None:
+                return None
+            address = youtube_address(answer, spelling)
+            if address:
+                break
+        page = fetch_text(address) if address else ''
+        return None if page is None else channel_id(page) or ''
+    return store.made('youtube.channel.' + name.lower(), CHANNEL_TTL, find) or None
+
+
+def club_highlights(store, name, now):
+    """The main team's club's YouTube highlights: this season's playlist of
+    them, else the channel's latest uploads that are highlights."""
+    channel = club_channel(store, name) if name else None
+    if not channel:
+        return []
+    playlist = store.made('youtube.playlist.' + channel, PLAYLIST_TTL, lambda: (lambda page: None if page is None else (
+        season_playlist(page, now) or ''))(fetch_text('%s/channel/%s/playlists' % (YOUTUBE, channel))))
+    if playlist:
+        url, key, only = '%s/feeds/videos.xml?playlist_id=%s' % (YOUTUBE, playlist), playlist, False
+    else:
+        url, key, only = '%s/feeds/videos.xml?channel_id=%s' % (YOUTUBE, channel), channel, True
+    return store.made('youtube.highlights.' + key, CLIPS_TTL, lambda: (lambda feed: youtube_clips(
+        feed, now, only) if feed else None)(fetch_text(url))) or []
 
 
 def mine(clips, teams):
@@ -733,7 +809,7 @@ def backdrop_photo(photos, surnames):
 
 
 def backdrop(store, known):
-    """The Sports page's backdrop: my first team's latest player photo from
+    """The Sports page's backdrop: the main team's latest player photo from
     ESPN's news for it, or '' (the skin's stripes)."""
     for team in known:
         if not team.get('league'):
@@ -777,7 +853,7 @@ TABLE_FIELDS = ('rank', 'name', 'badge', 'played', 'gd', 'points', 'mine')
 HIGHLIGHT_FIELDS = ('title', 'sub', 'picture', 'play', 'percent')
 
 
-def values(header, live, done, league, rows, clips, coming=(), upcoming=None, photo=''):
+def values(header, live, done, league, rows, clips, coming=(), upcoming=None, photo='', badge=''):
     """Every silokodi.hub.* value: each list's places, empty past its cards;
     upcoming: the next match's (next_match())."""
     out = dict(header)
@@ -792,9 +868,103 @@ def values(header, live, done, league, rows, clips, coming=(), upcoming=None, ph
         out['%s.count' % name] = str(min(len(cards), most))
     out['table.name'] = league
     out['backdrop'] = photo
+    out['team.badge'] = badge  # the Your team button's: the main team's
     # Where the Table tab opens: the viewer's team's row, else the top.
     out['table.mine'] = str(next((n for n, r in enumerate(rows[:TABLE]) if r.get('mine')), 0))
     return out
+
+
+# The viewer's team, chosen on the Sports page (its Your team button) from
+# the Premier League's clubs: kept in the profile, first of My teams there.
+TEAM_FILE = 'sports_team.json'
+TEAM_LEAGUE = 'eng.1'
+CLUBS_TTL = 7 * 86400
+
+
+def load_team(path):
+    try:
+        with open(path, encoding='utf-8') as handle:
+            data = json.load(handle)
+        return (data.get('team') or '').strip() if isinstance(data, dict) else ''
+    except (OSError, ValueError):
+        return ''
+
+
+def with_chosen(chosen, teams):
+    """My teams with the chosen team first (once)."""
+    if not chosen:
+        return list(teams)
+    return [chosen] + [t for t in teams if t.strip().lower() != chosen.lower()]
+
+
+def league_clubs(answer):
+    """ESPN's teams in a league, A to Z: [{'id', 'name', 'badge'}]."""
+    clubs = []
+    for sport in (answer or {}).get('sports') or []:
+        for league in sport.get('leagues') or []:
+            for entry in league.get('teams') or []:
+                team = entry.get('team') or {}
+                if team.get('id') and team.get('displayName'):
+                    badge = next((l.get('href') for l in team.get('logos') or [] if l.get('href')), '')
+                    clubs.append({'id': str(team['id']), 'name': team['displayName'], 'badge': logo(badge)})
+    return sorted(clubs, key=lambda c: c['name'].lower())
+
+
+def team_badge(team):
+    """A team's small badge (ESPN's address for any team's), or ''."""
+    return logo('https://a.espncdn.com/i/teamlogos/soccer/500/%s.png' % team['id']) if team and team.get('id') else ''
+
+
+def choose_team(path=None):
+    """The Your team button: the Premier League's clubs with their badges;
+    the one chosen is the Sports page's team. True if one was chosen."""
+    import os
+    import xbmcgui
+    path = path or os.path.join(kodi.profile_dir(), TEAM_FILE)
+    store = Store(os.path.join(kodi.profile_dir(), CACHE), int(time.time()))
+    clubs = store.answer('clubs.' + TEAM_LEAGUE, CLUBS_TTL,
+                         API + 'site/v2/sports/soccer/%s/teams' % TEAM_LEAGUE, league_clubs) or []
+    store.keep()
+    if not clubs:
+        xbmcgui.Dialog().notification('Sports', 'Couldn\'t get the Premier League\'s clubs', xbmcgui.NOTIFICATION_WARNING)
+        return False
+    from . import tvrows
+    names = {c['name'].lower() for c in clubs}
+    chosen = next((t.lower() for t in with_chosen(load_team(path), tvrows.team_names(kodi.setting('tv_teams')))
+                   if t.lower() in names), '')  # the list opens on the current team
+    items = []
+    for club in clubs:
+        item = xbmcgui.ListItem(club['name'])
+        item.setArt({'icon': club['badge'], 'thumb': club['badge']})
+        items.append(item)
+    at = next((n for n, c in enumerate(clubs) if c['name'].lower() == chosen), -1)
+    picked = xbmcgui.Dialog().select('Your team', items, preselect=at, useDetails=True)
+    if picked < 0:
+        return False
+    fileio.write_json(path, {'team': clubs[picked]['name']})
+    return True
+
+
+def pick_team():
+    """The plugin's sports_team: choose, then the page shows the new team."""
+    if choose_team():
+        publish()
+
+
+# A club's league on ESPN: a country and a division ("eng.1", "esp.1",
+# "sco.1"), not a national side's competition ("uefa.nations", "fifa.world").
+CLUB_LEAGUE = re.compile(r'^[a-z]{3}\.\d+$')
+
+
+def main_team(named):
+    """The team the Sports page is about, (name, ESPN team) from My teams'
+    [(name, team)]: the first club, else the first team with a league; its
+    league's table, its players' photo and its club's YouTube highlights.
+    The others' matches are still shown."""
+    for name, team in named:
+        if CLUB_LEAGUE.match(team.get('league') or ''):
+            return name, team
+    return next(((name, team) for name, team in named if team.get('league')), ('', None))
 
 
 def gather(online=True):
@@ -805,7 +975,8 @@ def gather(online=True):
     from . import channels, plugin, tvrows
     now = int(time.time())
     store = Store(os.path.join(kodi.profile_dir(), CACHE), now, online=online)
-    teams = tvrows.team_names(kodi.setting('tv_teams'))
+    teams = with_chosen(load_team(os.path.join(kodi.profile_dir(), TEAM_FILE)),
+                        tvrows.team_names(kodi.setting('tv_teams')))
     scores = scoreboard_events(store)
     # The match playing.
     title = tvrows.clean(tvrows.without_marks(xbmc.getInfoLabel('VideoPlayer.Title')))
@@ -839,10 +1010,12 @@ def gather(online=True):
               if c.get('tag') == 'LIVE']
     live += upcoming_cards(shows or [], by_name, reminded, now, {title_key(c['title']) for c in live})
     live.sort(key=lambda c: (c.get('tag') != 'LIVE', c['start']))
-    known = [t for t in (store.team(name) for name in teams) if t]
+    named = [(name, team) for name, team in ((name, store.team(name)) for name in teams) if team]
+    known = [team for _, team in named]
+    main_name, main = main_team(named)
     coming = fixture_cards(fixtures(store, known, now), on_now + (shows or []), by_name, reminded, now)
     done = results(store, known)
-    league = next((t['league'] for t in known if t.get('league')), '')
+    league = main.get('league') or '' if main else ''
     league_name, rows = table(store, league, [t['id'] for t in known]) if league else ('', [])
     try:
         clips = mine(highlights(), teams)
@@ -850,17 +1023,17 @@ def gather(online=True):
         kodi.log_warning('Sports Hub: highlights: %s' % error)
         clips = []
     try:
-        clips = (clips + club_highlights(store, teams, now))[:HIGHLIGHTS]
+        clips = (clips + club_highlights(store, main_name, now))[:HIGHLIGHTS]
     except Exception as error:  # iPlayer's only
         kodi.log_warning('Sports Hub: YouTube highlights: %s' % error)
     try:
-        photo = backdrop(store, known)
+        photo = backdrop(store, [main]) if main else ''
     except Exception as error:  # the skin's stripes
         kodi.log_warning('Sports Hub: backdrop: %s' % error)
         photo = ''
     store.keep()
     return values(header, live[:LIVE], done, league_name, rows, clips, coming, next_match(coming[0] if coming else None, now),
-                  photo)
+                  photo, team_badge(main))
 
 
 def publish(online=True):
@@ -885,7 +1058,12 @@ def open_hub(full=False):
     """The hub: what's kept at once, then ESPN's latest. full: the TV page's
     Sports button's, the Sports page (PAGE: the next match, the tabs and a
     row of cards; the skin's)."""
+    import os
     import xbmc
+    from . import tvrows
+    if full and not load_team(os.path.join(kodi.profile_dir(), TEAM_FILE)) \
+            and not tvrows.team_names(kodi.setting('tv_teams')):
+        choose_team()  # no team yet: the page is about one
     publish(online=False)
     xbmc.executebuiltin('ActivateWindow(%d)' % (PAGE if full else WINDOW))
     publish()

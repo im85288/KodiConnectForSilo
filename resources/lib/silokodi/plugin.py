@@ -203,6 +203,10 @@ def run(argv):
         # TV page's Sports button: full screen with the next match (sportshub.py).
         from . import sportshub
         return sportshub.open_hub(params.get('full') == '1')
+    if mode == 'sports_team':
+        # The Sports page's Your team button: the Premier League's clubs (sportshub.py).
+        from . import sportshub
+        return sportshub.pick_team()
     if mode == 'option':
         # OK on an action in the options panel.
         from . import options
