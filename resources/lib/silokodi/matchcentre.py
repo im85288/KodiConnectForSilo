@@ -13,6 +13,9 @@ the match gives:
 - Form: each side's last five results; Head to head: their last meetings;
   Table: the league table around the two sides. A fixture's centre opens on
   these (there are no lineups or stats yet).
+- Team news, before kick-off: each Premier League side's injured, doubtful
+  and suspended players, from the Fantasy Premier League's player list
+  (ESPN lists none), and whether the lineups are out.
 
 open_match() publishes the values (silokodi.mc.*) and opens the window; the
 service republishes them while a live match's centre is open (publish)."""
@@ -33,6 +36,13 @@ STATS = (('possessionPct', 'Possession', '%'), ('totalShots', 'Shots', ''), ('sh
          ('totalTackles', 'Tackles', ''), ('foulsCommitted', 'Fouls', ''), ('yellowCards', 'Yellow cards', ''),
          ('offsides', 'Offsides', ''))
 GOAL = re.compile(r'goal|penalty - scored', re.I)
+FPL = 'https://fantasy.premierleague.com/api/bootstrap-static/'
+FPL_TTL = 3 * 3600
+NEWS = 8  # the skin's places a side
+# ESPN's abbreviations that the Fantasy Premier League spells otherwise.
+FPL_CLUBS = {'MAN': 'MUN', 'MNC': 'MCI'}
+# The Fantasy Premier League's statuses: out, then doubtful ('u': left or on loan, left out).
+NEWS_STATUS = {'i': 'out', 's': 'out', 'n': 'out', 'd': 'doubt'}
 
 
 def logo(url, size=BADGE):
@@ -143,7 +153,7 @@ def stats(boxscore, home_id, away_id):
     return found
 
 
-def timeline(key_events, home_id):
+def timeline(key_events, home_id, most=EVENTS):
     """Goals, cards and substitutions: [{'minute', 'side' ('home'/'away'),
     'kind' ('goal', 'yellow', 'red', 'sub'), 'text'}]."""
     found = []
@@ -171,7 +181,7 @@ def timeline(key_events, home_id):
             text = names[0] if names else kind_text
         found.append({'minute': ((event.get('clock') or {}).get('displayValue') or ''),
                       'side': 'home' if str(team.get('id')) == home_id else 'away', 'kind': kind, 'text': text})
-    return found[:EVENTS]
+    return found[:most]
 
 
 def subs(roster, key_events, team_id):
@@ -294,6 +304,46 @@ def table(standings, team_ids):
     return '', []
 
 
+def team_news(answer):
+    """The Fantasy Premier League's player list as each club's absences:
+    {'NEW': [{'name', 'status' ('out' or 'doubt'), 'text'}]}, out first, then
+    the least likely to play. Kept small: the list is nearly 2 MB."""
+    clubs = {t.get('id'): t.get('short_name') for t in (answer or {}).get('teams') or []}
+    found = {}
+    for player in (answer or {}).get('elements') or []:
+        status = NEWS_STATUS.get(player.get('status'))
+        club = clubs.get(player.get('team'))
+        if not status or not club:
+            continue
+        chance = player.get('chance_of_playing_next_round')
+        found.setdefault(club, []).append({
+            'name': player.get('web_name') or '', 'status': status, 'text': (player.get('news') or '').strip(),
+            'order': (status != 'out', chance if isinstance(chance, int) else 0, player.get('web_name') or '')})
+    for club, players in found.items():
+        players.sort(key=lambda p: p.pop('order'))
+    found['clubs'] = sorted(set(clubs.values()))
+    return found
+
+
+def news_values(news, abbreviations):
+    """silokodi.mc.news.* for the two sides (abbreviations: (home, away),
+    ESPN's): news.<side> is '1' when it's a Premier League club (the list
+    has its news, if any); news.<side>.<n>.name/status/text."""
+    out = {}
+    for side, abbreviation in zip(('home', 'away'), abbreviations):
+        club = FPL_CLUBS.get(abbreviation, abbreviation)
+        known = bool(news) and club in (news.get('clubs') or [])
+        players = (news.get(club) or [])[:NEWS] if known else []
+        out['news.' + side] = '1' if known else ''
+        for n in range(1, NEWS + 1):
+            player = players[n - 1] if n <= len(players) else {}
+            for field in ('name', 'status', 'text'):
+                out['news.%s.%d.%s' % (side, n, field)] = player.get(field, '')
+            # "Knee injury - Expected back 19 Dec": the skin's dot between.
+            out['news.%s.%d.text' % (side, n)] = out['news.%s.%d.text' % (side, n)].replace(' - ', '  ·  ')
+    return out
+
+
 def summary_values(answer):
     """Every silokodi.mc.* value from ESPN's summary of a match."""
     header = (answer or {}).get('header') or {}
@@ -356,6 +406,7 @@ def summary_values(answer):
         row = rows[n - 1] if n <= len(rows) else {}
         for field in ('line', 'home', 'away', 'home_badge', 'away_badge', 'score'):
             out['h2h.%d.%s' % (n, field)] = row.get(field, '')
+    out['lineups_out'] = '1' if out['home_lineup'] and out['away_lineup'] else ''
     out['tbl'], rows = table(answer.get('standings'), (home_id, away_id))
     for n in range(1, TABLE + 1):
         row = rows[n - 1] if n <= len(rows) else {}
@@ -374,10 +425,32 @@ def publish(event_id=None):
     answer = fetch(SUMMARY, event=event_id)
     if not answer or not answer.get('header'):
         return False
-    for key, value in summary_values(answer).items():
+    found = summary_values(answer)
+    try:
+        found.update(news_values(fpl_news() if found['state'] == 'pre' else None, abbreviations(answer)))
+    except Exception as error:  # Team news says there's none
+        kodi.log_warning('Match centre: team news: %s' % error)
+    for key, value in found.items():
         if kodi.get_property('mc.' + key) != value:
             kodi.set_property('mc.' + key, value)
     return True
+
+
+def abbreviations(answer):
+    """The two sides' ESPN abbreviations: (home, away)."""
+    competition = (((answer or {}).get('header') or {}).get('competitions') or [{}])[0]
+    sides = {c.get('homeAway'): (c.get('team') or {}).get('abbreviation') or '' for c in competition.get('competitors') or []}
+    return sides.get('home', ''), sides.get('away', '')
+
+
+def fpl_news():
+    """team_news(), kept in the Sports page's store for FPL_TTL."""
+    import os
+    from .sportshub import CACHE, Store
+    store = Store(os.path.join(kodi.profile_dir(), CACHE), int(time.time()))
+    news = store.answer('fpl.news', FPL_TTL, FPL, team_news)
+    store.keep()
+    return news
 
 
 def open_match(event_id, card=''):

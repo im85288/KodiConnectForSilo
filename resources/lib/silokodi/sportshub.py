@@ -544,7 +544,7 @@ def fixture_cards(found, shows, by_name, reminded, now):
             'reminded': '1' if reminder and not on else '', 'live': '1' if on else '',
             'watch': watch_url(ids) if on else '', 'remind': remind_url(fixture['start'], ids, title),
             'play': watch_url(ids) if on else remind_url(fixture['start'], ids, title),
-            'centre': centre_url(fixture.get('id'), 'fx.%d' % (len(cards) + 1))})
+            'id': fixture.get('id') or '', 'centre': centre_url(fixture.get('id'), 'fx.%d' % (len(cards) + 1))})
     return cards
 
 
@@ -564,23 +564,90 @@ def countdown(start, now):
     return 'Tomorrow' if days == 1 else 'In %d days' % days
 
 
-def next_match(card, now):
-    """The full hub's next match (the first fixture's card), or nothing."""
+def scorer(text):
+    """A timeline goal's scorer as the hero says it, and how: "Alexander
+    Isak" is ('Isak', ''), "Dan Burn (penalty)" ('Burn', ' pen'), an own goal
+    ('Wissa', ' og')."""
+    return (re.sub(r'\s*\(.*\)$', '', text).split(' ')[-1],
+            ' pen' if '(penalty)' in text else ' og' if '(own goal)' in text else '')
+
+
+def scorers(goals):
+    """Goals' scorers with their minutes, a scorer once: "Ødegaard 52' pen,
+    75', Havertz 9'"."""
+    order, minutes = [], {}
+    for goal in goals:
+        name, how = scorer(goal['text'])
+        if name not in minutes:
+            order.append(name)
+        minutes.setdefault(name, []).append(goal['minute'] + how if goal['minute'] else how.strip())
+    return ', '.join(' '.join([name] + [', '.join(m for m in minutes[name] if m)]).strip() for name in order)
+
+
+def match_state(answer):
+    """ESPN's summary of the next match as its hero needs it: {'state' (pre,
+    in or post), 'clock' ("67'", 'Half time', 'Full time'), 'score' ("1–2"),
+    'scorers' (the home side's, then the away side's), 'lineups' ('1' once
+    both sides' are out)}."""
+    from . import matchcentre
+    header = (answer or {}).get('header') or {}
+    competition = (header.get('competitions') or [{}])[0]
+    sides = {c.get('homeAway'): c for c in competition.get('competitors') or []}
+    home, away = sides.get('home') or {}, sides.get('away') or {}
+    home_id = str((home.get('team') or {}).get('id'))
+    status = competition.get('status') or {}
+    kind = status.get('type') or {}
+    state = kind.get('state') or 'pre'
+    clock = ('Full time' if state == 'post' else 'Half time' if kind.get('name') == 'STATUS_HALFTIME'
+             else status.get('displayClock') or kind.get('shortDetail') or '') if state != 'pre' else ''
+    goals = [e for e in matchcentre.timeline(answer.get('keyEvents'), home_id, 999) if e['kind'] == 'goal']
+    rosters = answer.get('rosters') or []
+    return {'state': state, 'clock': clock,
+            'score': ('%s–%s' % (home.get('score') or '0', away.get('score') or '0')) if state != 'pre' else '',
+            'scorers': '  ·  '.join(p for p in (scorers([g for g in goals if g['side'] == 'home']),
+                                                scorers([g for g in goals if g['side'] == 'away'])) if p),
+            'lineups': '1' if len(rosters) == 2 and all(r.get('roster') for r in rosters) else ''}
+
+
+def next_match(card, now, match=None):
+    """The full hub's next match (the first fixture's card), or nothing.
+    match: match_state()'s, once it's near: while it's on or just over, the
+    hero is its score, clock and scorers."""
     if not card:
         return {'next.%s' % k: '' for k in NEXT_FIELDS}
+    match = match or {}
     local = time.localtime(card['start'])
-    return {'next.title': card['title'], 'next.home': card['home'], 'next.away': card['away'],
+    playing = match.get('state') in ('in', 'post')
+    facts = [card['venue'], countdown(card['start'], now), 'Lineups are in' if match.get('lineups') else '']
+    return {'next.title': ('%s %s %s' % (card['home'], match['score'], card['away'])) if playing else card['title'],
+            'next.home': card['home'], 'next.away': card['away'],
             'next.home_badge': card['home_big'], 'next.away_badge': card['away_big'],
             'next.competition': card['competition'],
-            'next.when': '%s%d%s' % (time.strftime('%A ', local), local.tm_mday, time.strftime(' %B  ·  %H:%M', local)),
-            'next.facts': '  ·  '.join(p for p in (card['venue'], countdown(card['start'], now)) if p),
+            'next.heading': ('Full time' if match['state'] == 'post' else 'Live now') if playing else 'Next match',
+            'next.state': match['state'] if playing else '',
+            'next.versus': match['score'] if playing else 'v',
+            'next.when': match['clock'] if match.get('state') == 'in' else
+            '%s%d%s' % (time.strftime('%A ', local), local.tm_mday, time.strftime(' %B  ·  %H:%M', local)),
+            'next.facts': (match.get('scorers') or 'No goals yet') if playing else '  ·  '.join(p for p in facts if p),
             'next.channel': ('On %s' % card['channel']) if card['channel'] else "Its channel shows once it's in the guide",
             'next.reminded': card['reminded'], 'next.live': card['live'], 'next.watch': card['watch'],
-            'next.remind': card['remind'], 'next.centre': card.get('centre', '')}
+            'next.remind': card['remind'], 'next.centre': card.get('centre', ''),
+            'next.centre_label': 'Match centre' if playing else 'Match preview'}
 
 
-NEXT_FIELDS = ('title', 'home', 'away', 'home_badge', 'away_badge', 'competition', 'when', 'facts', 'channel',
-               'reminded', 'live', 'watch', 'remind', 'centre')
+NEXT_FIELDS = ('title', 'home', 'away', 'home_badge', 'away_badge', 'competition', 'heading', 'state', 'versus', 'when',
+               'facts', 'channel', 'reminded', 'live', 'watch', 'remind', 'centre', 'centre_label')
+NEAR = 90 * 60  # the next match's summary is asked for this long before kick-off (lineups), and while it's on
+MATCH_TTL = 30
+
+
+def near_match(store, card, now):
+    """match_state() for the next match (the first fixture's card) from an
+    hour and a half before kick-off; None before, or if ESPN didn't answer."""
+    from . import matchcentre
+    if not card or not card.get('id') or now < card['start'] - NEAR:
+        return None
+    return store.answer('match.%s' % card['id'], MATCH_TTL, matchcentre.SUMMARY, match_state, event=card['id'])
 
 
 def playing_header(title, start, stop, scores):
@@ -1031,8 +1098,14 @@ def gather(online=True):
     except Exception as error:  # the skin's stripes
         kodi.log_warning('Sports Hub: backdrop: %s' % error)
         photo = ''
+    first = coming[0] if coming else None
+    try:
+        match = near_match(store, first, now)
+    except Exception as error:  # the hero shows the fixture
+        kodi.log_warning('Sports Hub: next match: %s' % error)
+        match = None
     store.keep()
-    return values(header, live[:LIVE], done, league_name, rows, clips, coming, next_match(coming[0] if coming else None, now),
+    return values(header, live[:LIVE], done, league_name, rows, clips, coming, next_match(first, now, match),
                   photo, team_badge(main))
 
 
