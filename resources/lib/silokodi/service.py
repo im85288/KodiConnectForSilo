@@ -29,7 +29,7 @@ from .store import Store
 from . import rows as home_cards
 from .library import DetailsCache
 from .personal import PersonalLists
-from .sync import FETCH_WORKERS, MAX_ROWS, MOVIE_LIBRARY_TYPES, NEXT_EPISODE_SECTIONS, SHOW_LIBRARY_TYPES, Stopped, Syncer, also_in_cards, collection_cards, home_row_items, page_of, skin_layout
+from .sync import MAX_ROWS, MOVIE_LIBRARY_TYPES, NEXT_EPISODE_SECTIONS, SHOW_LIBRARY_TYPES, Stopped, Syncer, also_in_cards, collection_cards, home_row_items, page_of, skin_layout
 from .syncdb import SyncDB
 
 UNPAUSE_MIN = 5  # seconds paused before unpausing rewinds (unpause_back): a quick pause doesn't
@@ -82,9 +82,15 @@ def release_memory():
 # Pages whose rows are published as cards, with how many cards a row has
 # (the skin's slots: every slot costs it load time).
 PUBLISHED_PAGES = {'home': 20, 'movies': 20, 'series': 20, 'requests': 12}
-# Home's, Movies' and Series' first rows only are published (a skin has them
-# at once); the rest load from their paths. Skyline's PUBLISHED_ROWS.
-PUBLISHED_ROWS = {'home': 4, 'movies': 4, 'series': 4, 'requests': 12}
+# Rows published per page: all a skin has slots for (Skyline's PAGE_ROWS), so
+# none loads through a plugin run. Home's past the fourth did, one at a time:
+# 8 s on the Ugoos after Kodi started and after every library change.
+PUBLISHED_ROWS = {'home': MAX_ROWS, 'movies': 8, 'series': 8, 'requests': 12}
+# Rows published as Home window properties, which a skin writes into its
+# rows (Skyline's PUBLISHED_ROWS): the rest are playlist files (rows.FILE_CARDS).
+INLINE_ROWS = {'home': 4, 'movies': 4, 'series': 4, 'requests': 12}
+# Rows fetched from Silo at once for a publish (up to 46, most 0.1-0.5 s each).
+CARD_WORKERS = 8
 # A Requests row of Silo's Discover (trending, studios...) is kept this long
 # before it's asked for again: Home's rows publish after every library
 # change, and Discover's dozen rows were most of each publish's time.
@@ -1459,12 +1465,15 @@ class Service(object):
     def publish_home_cards_safely(self):
         """publish_home_cards off the worker (a stopped player's thread):
         logged, not lost with the thread, when it fails."""
+        urgent = self.priority_cards
         try:
             self.publish_home_cards()
         except Exception as error:
             kodi.log_warning('Could not publish Home\'s cards: %s' % error)
         finally:
             self.priority_cards = False
+            if urgent:
+                self.home_cards_soon()  # the rows an urgent publish left as they were
 
     def publish_home_cards(self):
         """Home's and Requests' rows, in Silo's order, as Home window
@@ -1743,7 +1752,11 @@ class Service(object):
 
         took = {}
 
+        urgent = self.priority_cards
+
         def fetch(job):
+            if job is None:  # left as it is by an urgent publish
+                return None
             page, row_id, library_id = job
             kept = self.discover_rows.get(job)
             if kept and time.time() - kept[0] < DISCOVER_KEEP:
@@ -1758,22 +1771,26 @@ class Service(object):
             if discover_row(page, row_id):
                 self.discover_rows[job] = (time.time(), cards)
             return cards
-        # Movies' and Series' first rows too: loaded from their paths, each
-        # plugin row a Python run, a page took 2-3 s to fill. Every published
-        # slot costs the skin load time (see the skin), so only the first rows.
         for page, count in PUBLISHED_PAGES.items():
             sources = self.page_sources.get(page, [])
             # A row at a time took seconds (a request to Silo each), and
             # Continue Watching waited on them all after an episode ended.
-            with ThreadPoolExecutor(FETCH_WORKERS) as pool:
-                fetched = list(pool.map(fetch, [(page, row_id, library_id)
-                                                for row_id, library_id in sources[:PUBLISHED_ROWS[page]]]))
+            # An urgent publish (a stop's) asks only for the rows playback
+            # changes, Continue Watching and Next Up; the rest follow.
+            jobs = [None if urgent and (self.layout or {}).get('silo.%s.%d.type' % (page, row))
+                    not in NEXT_EPISODE_SECTIONS else (page, row_id, library_id)
+                    for row, (row_id, library_id) in enumerate(sources[:PUBLISHED_ROWS[page]], 1)]
+            with ThreadPoolExecutor(CARD_WORKERS) as pool:
+                fetched = list(pool.map(fetch, jobs))
             for row, cards in enumerate(fetched, 1):
                 if cards is None:  # keep what the row showed
                     prefix = 'silo.%s.%d.' % (page, row)
                     props.update({key: value for key, value in self.home_cards.items() if key.startswith(prefix)})
                     continue
-                props.update(home_cards.row_properties(row, cards[:count], page, count))
+                if row <= INLINE_ROWS.get(page, row):
+                    props.update(home_cards.row_properties(row, cards[:count], page, count))
+                else:
+                    props.update(home_cards.file_row_properties(row, cards, page, self.row_folder()))
             # Each row's title as Silo last gave it with its items (a row that
             # loads from its path, when the skin last loaded it), if changed.
             for row, (row_id, library_id) in enumerate(sources[:MAX_ROWS], 1):
@@ -1795,6 +1812,10 @@ class Service(object):
         props.update({key: value for key, value in self.home_cards.items() if key.startswith('silo.tv.')})
         for key in set(self.home_cards) - set(props):
             home.clearProperty(key)
+        if os.path.isdir(self.row_folder(create=False)):
+            files = {value for cards in (self.home_cards, props) for key, value in cards.items()
+                     if key.endswith('.file') and value}
+            home_cards.prune_row_files(self.row_folder(), files)
         self.home_cards = props
         self.db.set_meta('home_cards', props)
         self.cards_published = time.time()
@@ -1802,6 +1823,13 @@ class Service(object):
         kodi.log('Rows published (%d values changed) in %.1f s; %d rows asked for%s'
                  % (changed, time.time() - started, len(took),
                     ', slowest %s %s %.1f s' % (slowest[0], slowest[1], took[slowest]) if slowest else ''))
+
+    def row_folder(self, create=True):
+        """Where rows past a skin's inline ones are written (rows.file_row_properties)."""
+        folder = os.path.join(kodi.profile_dir(), 'rows')
+        if create and not os.path.isdir(folder):
+            os.makedirs(folder)
+        return folder
 
     def preload_pictures(self, pictures):
         """Cards' new pictures into Skyline's invisible images (silokodi.preload.N)
@@ -1846,7 +1874,7 @@ class Service(object):
         else:
             entries = [(item['type'], item['kodi_id'], item) for item in self.widget_items(row_id, library_id)]
         cards = []
-        for kind, kodi_id, source in entries[:home_cards.CARDS]:
+        for kind, kodi_id, source in entries[:home_cards.FILE_CARDS]:
             if not kodi_id:
                 cards.append(home_cards.request_card(source))
                 continue

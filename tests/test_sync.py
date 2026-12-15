@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import os
+
 import pytest
 
 from resources.lib.silokodi import mapping
@@ -1030,9 +1032,8 @@ def test_an_episode_without_videos_shows_its_series_trailers():
     assert [video['key'] for video in service.title_videos('show-1')] == ['abc']
 
 
-def test_home_movies_and_series_publish_cards_for_their_first_rows_only(monkeypatch):
+def publishing_service(monkeypatch, props, folder):
     from resources.lib.silokodi import service as service_module
-    props = {}
 
     class Window(object):
         def __init__(self, *args):
@@ -1051,28 +1052,63 @@ def test_home_movies_and_series_publish_cards_for_their_first_rows_only(monkeypa
     service = service_module.Service.__new__(service_module.Service)
     import threading
     service.db, service.home_cards, service.cards_lock = Db(), {}, threading.Lock()
-    service.discover_rows, service.cards_published = {}, 0
-    service.page_sources = {'home': [('row%d' % n, None) for n in range(1, 8)], 'requests': [],
+    service.discover_rows, service.cards_published, service.priority_cards = {}, 0, False
+    service.page_sources = {'home': [('row%d' % n, None) for n in range(1, 21)], 'requests': [],
                             'movies': [('m%d' % n, '1') for n in range(1, 7)],
                             'series': [('s%d' % n, '2') for n in range(1, 7)]}
-    service.layout = {'silo.home.%d.title' % n: 'Row %d' % n for n in range(1, 8)}
-    # Silo renamed row 6, which loads from its path: its title follows.
-    service.row_titles = {(None, 'row6'): 'Because You Watched Heat'}
+    service.layout = {'silo.home.%d.title' % n: 'Row %d' % n for n in range(1, 21)}
+    service.layout.update({'silo.home.1.type': 'continue_watching', 'silo.series.1.type': 'continue_watching',
+                           'silo.home.2.type': 'because_you_watched'})
+    service.row_titles = {}
     asked = []
 
     def page_cards(page, row_id, library_id):
         asked.append((page, row_id, library_id))
         return [{'type': 'movie', 'label': row_id}]
     service.page_cards = page_cards
+    service.row_folder = lambda create=True: str(folder)
+    return service, asked
+
+
+def test_every_row_a_skin_has_slots_for_is_published(monkeypatch, tmp_path):
+    props = {}
+    service, asked = publishing_service(monkeypatch, props, tmp_path)
+    # Silo renamed row 6: its title follows.
+    service.row_titles = {(None, 'row6'): 'Because You Watched Heat'}
     service.publish_home_cards()
     # Asked for together, in any order; a library's rows with their library.
-    assert sorted(asked) == sorted([('home', 'row%d' % n, None) for n in range(1, 5)]
-                                   + [('movies', 'm%d' % n, '1') for n in range(1, 5)]
-                                   + [('series', 's%d' % n, '2') for n in range(1, 5)])
-    assert props['silo.home.4.cards'] == '1' and 'silo.home.5.cards' not in props
-    assert props['silo.movies.4.1.label'] == 'm4' and 'silo.movies.5.cards' not in props
-    assert props['silo.series.1.cards'] == '1' and 'silo.series.5.cards' not in props
+    assert sorted(asked) == sorted([('home', 'row%d' % n, None) for n in range(1, 19)]
+                                   + [('movies', 'm%d' % n, '1') for n in range(1, 7)]
+                                   + [('series', 's%d' % n, '2') for n in range(1, 7)])
+    assert props['silo.home.18.cards'] == '1' and 'silo.home.19.cards' not in props  # 18 slots
+    # The first four rows inline; the rest as playlist files.
+    assert props['silo.movies.4.1.label'] == 'm4' and 'silo.movies.4.file' not in props
+    assert 'silo.movies.5.1.label' not in props and props['silo.series.6.cards'] == '1'
+    with open(props['silo.movies.5.file'], encoding='utf-8') as handle:
+        assert '#EXTINF:-1,m5' in handle.read()
     assert props['silo.home.6.title'] == 'Because You Watched Heat'
+    # Unchanged rows keep their files; the files of rows that changed go.
+    first = sorted(tmp_path.iterdir())
+    service.publish_home_cards()
+    assert sorted(tmp_path.iterdir()) == first
+    stale = props['silo.home.5.file']
+    service.page_cards = lambda page, row_id, library_id: [{'type': 'movie', 'label': row_id + ' new'}]
+    service.publish_home_cards()
+    assert props['silo.home.5.file'] != stale and os.path.exists(stale)  # a list may still read it
+    service.publish_home_cards()
+    assert not os.path.exists(stale)
+
+
+def test_a_stops_publish_asks_only_for_continue_watching_and_keeps_the_rest(monkeypatch, tmp_path):
+    props = {}
+    service, asked = publishing_service(monkeypatch, props, tmp_path)
+    service.publish_home_cards()
+    before = dict(props)
+    del asked[:]
+    service.priority_cards = True
+    service.publish_home_cards()
+    assert sorted(asked) == [('home', 'row1', None), ('series', 's1', '2')]
+    assert props == before  # the others kept what they showed, none cleared
 
 
 def test_rows_wait_for_playback_to_stop_before_reloading(monkeypatch):
@@ -1480,3 +1516,25 @@ def test_a_watch_state_kodi_already_has_is_not_a_change():
     assert not same_play_state((0, 600), 0, 1200)
     assert not same_play_state((0, 0), 1, 0)       # now watched
     assert same_play_state((0, None), 0, 0)
+
+
+def test_a_row_file_gives_its_items_the_published_cards_properties(tmp_path):
+    cards = [{'type': 'movie', 'dbid': '7', 'label': 'Heat', 'card.title': 'Heat', 'plot': 'One.\nTwo.',
+              'art.poster': 'http://x/p.jpg', 'rank': ''},
+             {'type': 'request', 'label': 'Dune', 'request.type': 'movie', 'request.tmdb': '438631'}]
+    text = rows_module.row_file_text(cards)
+    assert text.splitlines() == [
+        '#EXTM3U',
+        '#EXTINF:-1,Heat', '#KODIPROP:home.type=movie', '#KODIPROP:home.dbid=7', '#KODIPROP:home.label=Heat',
+        '#KODIPROP:home.card.title=Heat', '#KODIPROP:home.plot=One.[CR]Two.',
+        '#KODIPROP:home.art.poster=http://x/p.jpg',
+        'plugin://plugin.video.kodiconnectforsilo/?mode=info&type=movie&dbid=7',
+        '#EXTINF:-1,Dune', '#KODIPROP:home.type=request', '#KODIPROP:home.label=Dune',
+        '#KODIPROP:home.request.type=movie', '#KODIPROP:home.request.tmdb=438631',
+        'plugin://plugin.video.kodiconnectforsilo/?mode=request_info&type=movie&tmdb=438631']
+    props = rows_module.file_row_properties(5, cards, 'home', str(tmp_path))
+    assert props['silo.home.5.cards'] == '2' and props['silo.home.5.file'].endswith('.m3u')
+    assert rows_module.file_row_properties(5, cards, 'home', str(tmp_path)) == props  # named by content
+    assert [p.name for p in tmp_path.iterdir()] == [os.path.basename(props['silo.home.5.file'])]
+    assert rows_module.file_row_properties(6, [], 'home', str(tmp_path)) == {'silo.home.6.file': '',
+                                                                              'silo.home.6.cards': '0'}

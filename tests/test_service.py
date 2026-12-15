@@ -165,6 +165,7 @@ def test_a_trailer_or_nothing_stopping_publishes_nothing(monkeypatch):
 
 def test_home_cards_failing_off_the_worker_are_logged(logged):
     service = bare_service()
+    service.priority_cards = False
 
     def broken():
         raise KeyError('row')

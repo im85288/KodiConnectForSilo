@@ -16,6 +16,9 @@ resolved (an episode falls back to its show's). A card's `type` and `dbid`
 open its info page; a title Silo can request has `request.type` and
 `request.tmdb` instead.
 """
+import hashlib
+import os
+
 from . import mapping
 
 # Rows drawn as Netflix's Top 10 (a numeral beside each poster) until you
@@ -202,6 +205,71 @@ def request_status(card):
             else card.get('tint') if step == card.get('step') else '33FFFFFF'
         props['status.seg%d' % step] = colour or ''
     return props
+
+
+# A row past a skin's inline ones (Skyline's first four on Home, Movies and
+# Series) is written as a playlist file instead. Inline cards are parsed as the
+# skin loads, and more slowly the more there are: on the Ugoos Kodi took 6 s
+# with four rows a page, 16 s with all 34. A playlist's #KODIPROP lines give
+# its items the same home.* properties, and Kodi lists it with no Python. With
+# no cost to the skin, it holds a row's every card (Silo's rows go up to 50).
+FILE_CARDS = 50
+PLUGIN_PATH = 'plugin://plugin.video.kodiconnectforsilo/'
+
+
+def one_line(value):
+    """A field's text on one line of a playlist (Kodi's [CR] for its breaks)."""
+    return str(value).replace('\r\n', '[CR]').replace('\n', '[CR]').replace('\r', '[CR]')
+
+
+def item_path(fields):
+    """A playlist item's path: what OK does without the skin's own actions."""
+    if fields.get('type') and fields.get('dbid'):
+        return '%s?mode=info&type=%s&dbid=%s' % (PLUGIN_PATH, fields['type'], fields['dbid'])
+    if fields.get('request.tmdb'):
+        return '%s?mode=request_info&type=%s&tmdb=%s' % (PLUGIN_PATH, fields.get('request.type', ''),
+                                                        fields['request.tmdb'])
+    return PLUGIN_PATH
+
+
+def row_file_text(cards):
+    """A row's cards as an M3U playlist: each card's label, its fields as
+    home.<field> properties (#KODIPROP), as a published row's items have them."""
+    lines = ['#EXTM3U']
+    for fields in cards:
+        lines.append('#EXTINF:-1,%s' % one_line(fields.get('label') or fields.get('card.title') or ''))
+        lines += ['#KODIPROP:home.%s=%s' % (field, one_line(fields[field]))
+                  for field in FIELDS if fields.get(field)]
+        lines.append(item_path(fields))
+    return '\n'.join(lines) + '\n'
+
+
+def file_row_properties(row, cards, page, folder):
+    """A row's cards written to a playlist in folder, named by its content (so
+    its path, and the skin's list, change only when the cards do), and the
+    row's properties: the file's path and how many cards it has."""
+    if not cards:
+        return {'silo.%s.%d.file' % (page, row): '', 'silo.%s.%d.cards' % (page, row): '0'}
+    text = row_file_text(cards)
+    name = '%s-%d-%s.m3u' % (page, row, hashlib.sha1(text.encode('utf-8')).hexdigest()[:12])
+    path = os.path.join(folder, name)
+    if not os.path.exists(path):
+        with open(path + '.part', 'w', encoding='utf-8') as handle:
+            handle.write(text)
+        os.replace(path + '.part', path)  # a list never reads half a file
+    return {'silo.%s.%d.file' % (page, row): path, 'silo.%s.%d.cards' % (page, row): str(len(cards))}
+
+
+def prune_row_files(folder, keep):
+    """Remove the row files no property names now or did before this publish
+    (a list may still be reading one of those)."""
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        if path not in keep:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
 
 def row_properties(row, cards, page='home', count=CARDS):
