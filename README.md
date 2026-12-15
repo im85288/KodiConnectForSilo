@@ -202,6 +202,24 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.53.0 (2026-12-15)
+- **Movies' and Series' rows published (Skyline 0.51.0):** their first four rows are published as cards with Home's
+  (`silo.movies.*`, `silo.series.*`; PUBLISHED_PAGES, PUBLISHED_ROWS), so Skyline shows them the moment the page
+  switches: 0.2-0.4 s on the Ugoos (were 2-3 s, each Silo row a Python run of the plugin).
+- **Every row as a file:** Home's, Movies' and Series' rows past the fourth are written as playlists in
+  `rows/<page>-<row>-<hash>.m3u` (named by content; each card's fields as `#KODIPROP:home.<field>=` lines, path
+  `?mode=info`), given as `silo.<page>.<row>.file` and `.cards`; Kodi lists them with no Python run. Home's lower rows
+  are full once Kodi has started (were ~8 s), Movies' and Series' fill in 0.5-0.9 s. Up to 50 cards a row. A stop's
+  quick publish fetches only Continue Watching and Next Up, keeping the other rows.
+- **Faster info page:** its Cast & Crew and Trailers & More rows are written as playlists as the page opens
+  (`silo.cast_file`, `silo.videos_file`; items carry `silo.role`, `silo.thumb`, `silo.video.key`), from the title's
+  library details and the same Silo lookup as its tint (`command/tint` `videos=1`). They now show with the page, about
+  0.5 s after OK (were 1.0-1.6 s). A page with none gets an empty folder (Kodi keeps the info page's lists between
+  pages, so an empty path showed the last page's). A request's cast comes from the details already fetched. The
+  plugin's `cast` and `videos` lists set the same properties.
+- **Fixed:** Kodi lists a playlist only when it holds more than one item (it takes one item for a stream's link), so a
+  row of a single title showed empty; a lone item gets a hidden one after it (`node.visible=false`).
+
 ### v0.52.0 (2026-12-15)
 - **Live hero (Skyline 0.50.0):** from 90 minutes before kick-off the next match's ESPN summary is read (kept 30
   seconds; the Sports page refreshes every 30 while open). While it's on, the hero is the score, the clock (or Half
