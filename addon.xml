@@ -35,6 +35,7 @@
     <assets>
       <icon>icon.png</icon>
     </assets>
+    <reuselanguageinvoker>true</reuselanguageinvoker>
     <news>0.53.0: Skyline's pages fill faster. Movies' and Series' first rows show the moment you switch page, every lower row loads without waiting (Home's are full once Kodi has started), and an info page's cast and trailers appear with the page (Skyline 0.51.0). Fixed: a row of a single title showed empty.
 
 0.52.0: the Sports page shows your team's match live: the score, the minute and the scorers, then the result (Skyline 0.50.0). Match preview's new Team news lists each Premier League side's injured, suspended and doubtful players, and says when the lineups are in.
