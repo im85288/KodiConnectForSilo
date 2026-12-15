@@ -1030,7 +1030,7 @@ def test_an_episode_without_videos_shows_its_series_trailers():
     assert [video['key'] for video in service.title_videos('show-1')] == ['abc']
 
 
-def test_home_publishes_cards_for_its_first_rows_only(monkeypatch):
+def test_home_movies_and_series_publish_cards_for_their_first_rows_only(monkeypatch):
     from resources.lib.silokodi import service as service_module
     props = {}
 
@@ -1052,19 +1052,26 @@ def test_home_publishes_cards_for_its_first_rows_only(monkeypatch):
     import threading
     service.db, service.home_cards, service.cards_lock = Db(), {}, threading.Lock()
     service.discover_rows, service.cards_published = {}, 0
-    service.page_sources = {'home': [('row%d' % n, None) for n in range(1, 8)], 'requests': []}
+    service.page_sources = {'home': [('row%d' % n, None) for n in range(1, 8)], 'requests': [],
+                            'movies': [('m%d' % n, '1') for n in range(1, 7)],
+                            'series': [('s%d' % n, '2') for n in range(1, 7)]}
     service.layout = {'silo.home.%d.title' % n: 'Row %d' % n for n in range(1, 8)}
     # Silo renamed row 6, which loads from its path: its title follows.
     service.row_titles = {(None, 'row6'): 'Because You Watched Heat'}
     asked = []
 
     def page_cards(page, row_id, library_id):
-        asked.append(row_id)
+        asked.append((page, row_id, library_id))
         return [{'type': 'movie', 'label': row_id}]
     service.page_cards = page_cards
     service.publish_home_cards()
-    assert sorted(asked) == ['row1', 'row2', 'row3', 'row4']  # asked for together, in any order
+    # Asked for together, in any order; a library's rows with their library.
+    assert sorted(asked) == sorted([('home', 'row%d' % n, None) for n in range(1, 5)]
+                                   + [('movies', 'm%d' % n, '1') for n in range(1, 5)]
+                                   + [('series', 's%d' % n, '2') for n in range(1, 5)])
     assert props['silo.home.4.cards'] == '1' and 'silo.home.5.cards' not in props
+    assert props['silo.movies.4.1.label'] == 'm4' and 'silo.movies.5.cards' not in props
+    assert props['silo.series.1.cards'] == '1' and 'silo.series.5.cards' not in props
     assert props['silo.home.6.title'] == 'Because You Watched Heat'
 
 

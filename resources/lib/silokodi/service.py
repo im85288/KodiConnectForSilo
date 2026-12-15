@@ -81,10 +81,10 @@ def release_memory():
 # wait, so Home's rows load first on a small device.
 # Pages whose rows are published as cards, with how many cards a row has
 # (the skin's slots: every slot costs it load time).
-PUBLISHED_PAGES = {'home': 20, 'requests': 12}
-# Home's first rows only are published (a skin has them at once); the rest
-# load from their paths as Movies' rows do. Skyline's HOME_PUBLISHED_ROWS.
-PUBLISHED_ROWS = {'home': 4, 'requests': 12}
+PUBLISHED_PAGES = {'home': 20, 'movies': 20, 'series': 20, 'requests': 12}
+# Home's, Movies' and Series' first rows only are published (a skin has them
+# at once); the rest load from their paths. Skyline's PUBLISHED_ROWS.
+PUBLISHED_ROWS = {'home': 4, 'movies': 4, 'series': 4, 'requests': 12}
 # A Requests row of Silo's Discover (trending, studios...) is kept this long
 # before it's asked for again: Home's rows publish after every library
 # change, and Discover's dozen rows were most of each publish's time.
@@ -1758,8 +1758,9 @@ class Service(object):
             if discover_row(page, row_id):
                 self.discover_rows[job] = (time.time(), cards)
             return cards
-        # Not Movies and Series: the rows Kodi can order load natively, and
-        # every published slot costs the skin load time (see the skin).
+        # Movies' and Series' first rows too: loaded from their paths, each
+        # plugin row a Python run, a page took 2-3 s to fill. Every published
+        # slot costs the skin load time (see the skin), so only the first rows.
         for page, count in PUBLISHED_PAGES.items():
             sources = self.page_sources.get(page, [])
             # A row at a time took seconds (a request to Silo each), and
