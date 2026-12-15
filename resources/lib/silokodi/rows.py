@@ -18,6 +18,8 @@ open its info page; a title Silo can request has `request.type` and
 """
 import hashlib
 import os
+import time
+from urllib.parse import quote
 
 from . import mapping
 
@@ -217,6 +219,12 @@ FILE_CARDS = 50
 PLUGIN_PATH = 'plugin://plugin.video.kodiconnectforsilo/'
 
 
+# Kodi lists a playlist as a folder only when it holds more than one item
+# (one is taken for a link to a stream: its FileDirectoryFactory), so a row of
+# one card showed nothing: a lone item gets a hidden one after it.
+HIDDEN_ITEM = ['#EXTINF:-1,', '#KODIPROP:node.visible=false', PLUGIN_PATH]
+
+
 def one_line(value):
     """A field's text on one line of a playlist (Kodi's [CR] for its breaks)."""
     return str(value).replace('\r\n', '[CR]').replace('\n', '[CR]').replace('\r', '[CR]')
@@ -241,22 +249,28 @@ def row_file_text(cards):
         lines += ['#KODIPROP:home.%s=%s' % (field, one_line(fields[field]))
                   for field in FIELDS if fields.get(field)]
         lines.append(item_path(fields))
+    if len(cards) == 1:
+        lines += HIDDEN_ITEM
     return '\n'.join(lines) + '\n'
 
 
-def file_row_properties(row, cards, page, folder):
-    """A row's cards written to a playlist in folder, named by its content (so
-    its path, and the skin's list, change only when the cards do), and the
-    row's properties: the file's path and how many cards it has."""
-    if not cards:
-        return {'silo.%s.%d.file' % (page, row): '', 'silo.%s.%d.cards' % (page, row): '0'}
-    text = row_file_text(cards)
-    name = '%s-%d-%s.m3u' % (page, row, hashlib.sha1(text.encode('utf-8')).hexdigest()[:12])
-    path = os.path.join(folder, name)
+def write_playlist(folder, prefix, text):
+    """A playlist written to folder, named by its content: its path, and a
+    skin's list showing it, change only when the items do."""
+    path = os.path.join(folder, '%s-%s.m3u' % (prefix, hashlib.sha1(text.encode('utf-8')).hexdigest()[:12]))
     if not os.path.exists(path):
         with open(path + '.part', 'w', encoding='utf-8') as handle:
             handle.write(text)
         os.replace(path + '.part', path)  # a list never reads half a file
+    return path
+
+
+def file_row_properties(row, cards, page, folder):
+    """A row's cards written to a playlist in folder, and the row's
+    properties: the file's path and how many cards it has."""
+    if not cards:
+        return {'silo.%s.%d.file' % (page, row): '', 'silo.%s.%d.cards' % (page, row): '0'}
+    path = write_playlist(folder, '%s-%d' % (page, row), row_file_text(cards))
     return {'silo.%s.%d.file' % (page, row): path, 'silo.%s.%d.cards' % (page, row): str(len(cards))}
 
 
@@ -270,6 +284,66 @@ def prune_row_files(folder, keep):
                 os.remove(path)
             except OSError:
                 pass
+
+
+# ----- the info page's rows -----
+# Its cast and Trailers & More rows as playlists, written as the page opens:
+# a list asking the plugin for them waited for Python to start (0.3 s on the
+# Ugoos) after the page had opened. Each item: (label, path, properties).
+
+INFO_FILES_FOR = 24 * 3600  # seconds an unused info page file is kept
+EMPTY = 'empty'  # an empty folder: an empty row (Kodi won't list an empty playlist)
+
+
+def info_list_text(entries):
+    """Items as an M3U playlist: each one's label, then its properties."""
+    lines = ['#EXTM3U']
+    for label, path, props in entries:
+        lines.append('#EXTINF:-1,%s' % one_line(label))
+        lines += ['#KODIPROP:%s=%s' % (key, one_line(value)) for key, value in props.items() if value]
+        lines.append(path)
+    if len(entries) == 1:
+        lines += HIDDEN_ITEM
+    return '\n'.join(lines) + '\n'
+
+
+def info_list_path(folder, prefix, entries):
+    """The path for an info page's list: its items' playlist, or the empty
+    folder when it has none (an empty path would leave a list showing the
+    last page's: Kodi keeps the info page, and its lists, between pages)."""
+    if not entries:
+        return os.path.join(folder, EMPTY) + os.sep
+    path = write_playlist(folder, prefix, info_list_text(entries))
+    os.utime(path)  # in use: kept another INFO_FILES_FOR
+    return path
+
+
+def cast_entries(cast):
+    """A title's cast (Kodi's or Silo's: name, role, thumbnail) in its order,
+    as the info page's Cast & Crew row."""
+    people = sorted(cast or [], key=lambda person: person.get('order', 999))
+    return [(person.get('name') or '', '%s?mode=person&name=%s' % (PLUGIN_PATH, quote(person.get('name') or '')),
+             {'silo.role': person.get('role') or '', 'silo.thumb': person.get('thumbnail') or ''})
+            for person in people]
+
+
+def video_entries(videos):
+    """A title's YouTube videos (mapping.title_videos) as the info page's
+    Trailers & More row; the skin plays silo.video.key."""
+    return [(video['name'], '%s?mode=videos&key=%s' % (PLUGIN_PATH, quote(video['key'])),
+             {'silo.video.key': video['key'], 'silo.thumb': video.get('thumb') or ''}) for video in videos or []]
+
+
+def prune_info_files(folder, now=None):
+    """Remove info page files not used for INFO_FILES_FOR."""
+    now = now or time.time()
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        try:
+            if name != EMPTY and now - os.path.getmtime(path) > INFO_FILES_FOR:
+                os.remove(path)
+        except OSError:
+            pass
 
 
 def row_properties(row, cards, page='home', count=CARDS):

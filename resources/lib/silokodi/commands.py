@@ -76,7 +76,8 @@ def top10(service, query):
 
 def tint(service, query):
     # For an info page opened by the plugin: the title's ambient tint,
-    # its trailer and (a film or series) whether it's on the watchlist.
+    # its trailer, (a film or series) whether it's on the watchlist and
+    # your rating, and (videos=1) its videos.
     try:
         item = service.client.item(query.get('id') or '')
     except SILO_ERRORS:
@@ -84,6 +85,12 @@ def tint(service, query):
     answer = {'tint': mapping.ambient_tint(item.get('poster_thumbhash') or ''),
               'trailer': mapping.trailer_key(item), 'watchlist': '', 'rating': ''}
     service.offer_theme(item)
+    if query.get('videos') == '1':
+        # Its Trailers & More row, from the same lookup.
+        try:
+            answer['videos'] = service.title_videos(item.get('content_id') or query.get('id'), item)
+        except SILO_ERRORS:
+            pass
     if item.get('type') in ('movie', 'series'):
         try:
             answer['watchlist'] = 'true' if service.client.in_watchlist(item['content_id']) else 'false'

@@ -1532,9 +1532,53 @@ def test_a_row_file_gives_its_items_the_published_cards_properties(tmp_path):
         '#EXTINF:-1,Dune', '#KODIPROP:home.type=request', '#KODIPROP:home.label=Dune',
         '#KODIPROP:home.request.type=movie', '#KODIPROP:home.request.tmdb=438631',
         'plugin://plugin.video.kodiconnectforsilo/?mode=request_info&type=movie&tmdb=438631']
+    assert rows_module.row_file_text(cards[:1]).splitlines()[-3:] == rows_module.HIDDEN_ITEM  # a row of one
     props = rows_module.file_row_properties(5, cards, 'home', str(tmp_path))
     assert props['silo.home.5.cards'] == '2' and props['silo.home.5.file'].endswith('.m3u')
     assert rows_module.file_row_properties(5, cards, 'home', str(tmp_path)) == props  # named by content
     assert [p.name for p in tmp_path.iterdir()] == [os.path.basename(props['silo.home.5.file'])]
     assert rows_module.file_row_properties(6, [], 'home', str(tmp_path)) == {'silo.home.6.file': '',
                                                                               'silo.home.6.cards': '0'}
+
+
+def test_an_info_pages_cast_and_videos_are_playlists_and_an_empty_row_the_empty_folder(tmp_path):
+    folder = str(tmp_path)
+    os.makedirs(os.path.join(folder, rows_module.EMPTY))
+    cast = rows_module.cast_entries([{'name': 'Val Kilmer', 'role': 'Chris', 'order': 2, 'thumbnail': 'image://v/'},
+                                     {'name': 'Al Pacino', 'role': 'Vincent', 'order': 0}])
+    videos = rows_module.video_entries([{'name': 'Trailer', 'key': 'abc', 'thumb': 'http://y/t.jpg'}])
+    path = rows_module.info_list_path(folder, 'cast', cast)
+    with open(path, encoding='utf-8') as handle:
+        assert handle.read().splitlines() == [
+            '#EXTM3U',
+            '#EXTINF:-1,Al Pacino', '#KODIPROP:silo.role=Vincent',
+            'plugin://plugin.video.kodiconnectforsilo/?mode=person&name=Al%20Pacino',
+            '#EXTINF:-1,Val Kilmer', '#KODIPROP:silo.role=Chris', '#KODIPROP:silo.thumb=image://v/',
+            'plugin://plugin.video.kodiconnectforsilo/?mode=person&name=Val%20Kilmer']
+    with open(rows_module.info_list_path(folder, 'videos', videos), encoding='utf-8') as handle:
+        # One video: a hidden item after it, or Kodi takes the file for a stream's link.
+        assert handle.read().splitlines()[-4:] == [
+            'plugin://plugin.video.kodiconnectforsilo/?mode=videos&key=abc',
+            '#EXTINF:-1,', '#KODIPROP:node.visible=false', 'plugin://plugin.video.kodiconnectforsilo/']
+    # No items: the empty folder, never an empty path that leaves the last page's.
+    assert rows_module.info_list_path(folder, 'videos', []) == os.path.join(folder, rows_module.EMPTY) + os.sep
+    old = os.path.getmtime(path) + rows_module.INFO_FILES_FOR + 1
+    rows_module.prune_info_files(folder, now=old)
+    assert sorted(os.listdir(folder)) == [rows_module.EMPTY]
+
+
+def test_the_info_pages_extras_bring_its_videos_from_the_same_lookup():
+    from resources.lib.silokodi import commands, service as service_module
+    looked_up = []
+
+    class Client(object):
+        def item(self, content_id):
+            looked_up.append(content_id)
+            return {'content_id': 'show-1', 'type': 'episode',
+                    'videos': [{'site': 'youtube', 'site_key': 'abc', 'name': 'Trailer'}]}
+    service = service_module.Service.__new__(service_module.Service)
+    service.client = Client()
+    service.offer_theme = lambda item: None
+    answer = commands.tint(service, {'id': 'show-1', 'videos': '1'})
+    assert [video['key'] for video in answer['videos']] == ['abc'] and looked_up == ['show-1']
+    assert 'videos' not in commands.tint(service, {'id': 'show-1'})

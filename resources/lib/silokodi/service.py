@@ -1919,10 +1919,11 @@ class Service(object):
         for field in PLAYING_FIELDS:
             kodi.set_property('playing.' + field, props.get('silo.' + field, ''))
 
-    def title_videos(self, content_id):
+    def title_videos(self, content_id, item=None):
         """A title's trailers and more: an episode (or season) with none of its
-        own shows its series', as the show's page does."""
-        item = self.client.item(content_id)
+        own shows its series', as the show's page does. item: the title's
+        details when already fetched."""
+        item = item or self.client.item(content_id)
         videos = mapping.title_videos(item)
         if not videos and item.get('series_id') and item.get('series_id') != content_id:
             videos = mapping.title_videos(self.client.item(item['series_id']))

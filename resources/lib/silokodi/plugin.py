@@ -5,6 +5,7 @@ The plugin runs in a short-lived process per call. Everything that needs the
 Silo session goes through the service's loopback relay.
 """
 import json
+import os
 import re
 import time
 
@@ -650,6 +651,7 @@ def videos(base, handle, content_id):
     for video in answer.get('videos') or []:
         listitem = xbmcgui.ListItem(video['name'], 'YouTube', offscreen=True)
         listitem.setArt({'thumb': video['thumb'], 'icon': video['thumb']})
+        listitem.setProperty('silo.thumb', video['thumb'])  # as the info page's file has it
         listitem.setProperty('silo.video.key', video['key'])
         xbmcplugin.addDirectoryItem(handle, base + '?mode=videos', listitem, isFolder=False)
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
@@ -671,6 +673,9 @@ def cast(base, handle, kind, dbid, request_type=None, tmdb_id=None):
     for person in people:
         listitem = xbmcgui.ListItem(person.get('name') or '', person.get('role') or '', offscreen=True)
         listitem.setArt({'thumb': person.get('thumbnail') or '', 'icon': person.get('thumbnail') or ''})
+        # As the info page's file has them (no label2 or art in a playlist).
+        listitem.setProperty('silo.role', person.get('role') or '')
+        listitem.setProperty('silo.thumb', person.get('thumbnail') or '')
         xbmcplugin.addDirectoryItem(handle, base + '?mode=person', listitem, isFolder=False)
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
 
@@ -839,6 +844,9 @@ def request_info(base, media_type, tmdb_id):
         listitem.setProperty('TotalSeasons', str(summary['season_count']))
     similar = urlencode({'mode': 'requests', 'row': 'similar:%s:%s' % (media_type, tmdb_id)})
     listitem.setProperty('silo.similar', '%s?%s' % (base, similar))
+    # Its cast from these details (the plugin's cast list asked Silo again).
+    info_lists(listitem, home_cards.cast_entries([dict(person, order=index) for index, person
+                                                  in enumerate(summary.get('cast') or [])]), [])
     xbmcgui.Dialog().info(listitem)
 
 
@@ -1001,10 +1009,14 @@ def info(kind, dbid):
         return
     if kind == 'set':
         return box_set_info(int(dbid))
-    item = library_item(kind, int(dbid))
+    details, show = details_of(kind, int(dbid))
+    if not details:
+        return
+    item = library_item(kind, int(dbid), cached={'details': details, 'show': show})
     if item:
         url, listitem, _ = item
         listitem.setPath(url)
+        videos = []
         content_id = mapping.content_id_from_path(url)
         if not content_id and kind == 'tvshow':
             # A show opens from its library path (videodb://), which has no
@@ -1013,7 +1025,8 @@ def info(kind, dbid):
                     or {}).get('tvshowdetails') or {}
             content_id = mapping.content_id_from_path(show.get('file') or '')
         if content_id:
-            extra = ask_service('command/tint', timeout=5, id=content_id)
+            extra = ask_service('command/tint', timeout=5, id=content_id, videos=1)
+            videos = extra.get('videos') or []
             listitem.setProperty('silo.tint', extra.get('tint') or '')
             # A Silo-style skin's Trailer button plays this through the YouTube
             # add-on (or offers to install it); its Watchlist button toggles.
@@ -1025,15 +1038,27 @@ def info(kind, dbid):
             # A toggle on an earlier page doesn't carry over to this one.
             xbmcgui.Window(12003).clearProperty('silo.watchlist.for')
             xbmcgui.Window(12003).clearProperty('silo.myrating.for')
-        if kind == 'movie':
+        if kind == 'movie' and details.get('setid'):
             # Its box set (Silo's, as Kodi's movie set), for the page's row of the set's films.
-            movie = (kodi.jsonrpc('VideoLibrary.GetMovieDetails', movieid=int(dbid), properties=['setid', 'set'])
-                     or {}).get('moviedetails') or {}
-            if movie.get('setid'):
-                listitem.setProperty('silo.set_id', str(movie['setid']))
-                listitem.setProperty('silo.set_title', movie.get('set') or '')
+            listitem.setProperty('silo.set_id', str(details['setid']))
+            listitem.setProperty('silo.set_title', details.get('set') or '')
+        info_lists(listitem, home_cards.cast_entries(details.get('cast')), home_cards.video_entries(videos))
         xbmcgui.Window(12003).clearProperty('silo.marked')
         xbmcgui.Dialog().info(listitem)
+
+
+def info_lists(listitem, cast, videos):
+    """The info page's Cast & Crew and Trailers & More rows as files (a
+    Silo-style skin lists silo.cast_file and silo.videos_file), so they show
+    with the page: listed by the plugin, each waited for its own Python."""
+    folder = os.path.join(kodi.profile_dir(), 'info')
+    try:
+        os.makedirs(os.path.join(folder, home_cards.EMPTY), exist_ok=True)
+        listitem.setProperty('silo.cast_file', home_cards.info_list_path(folder, 'cast', cast))
+        listitem.setProperty('silo.videos_file', home_cards.info_list_path(folder, 'videos', videos))
+        home_cards.prune_info_files(folder)
+    except OSError as error:  # the skin lists them through the plugin instead
+        kodi.log_error('Info page rows not written: %s' % error)
 
 
 def box_set_info(set_id):
@@ -1070,6 +1095,7 @@ def box_set_info(set_id):
         listitem.setProperty('silo.boxset.resume', 'true' if resume else '')
         listitem.setProperty('silo.boxset.play_label', '%s %s' % (kodi.string(30195 if resume else 30194),
                                                                   target.get('title') or ''))
+    info_lists(listitem, [], [])  # no cast or videos: no plugin runs for them
     for name in ('silo.marked', 'silo.watchlist.for', 'silo.myrating.for'):
         xbmcgui.Window(12003).clearProperty(name)
     xbmcgui.Dialog().info(listitem)

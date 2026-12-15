@@ -88,9 +88,14 @@ def test_a_request_titles_cast_comes_from_silo_by_tmdb(monkeypatch):
 
         def setArt(self, art):
             self.art = art
+
+        def setProperty(self, key, value):
+            self.props = dict(getattr(self, 'props', {}), **{key: value})
     monkeypatch.setattr(xbmcgui, 'ListItem', ListItem)
     monkeypatch.setattr(xbmcplugin, 'addDirectoryItem', lambda handle, url, item, isFolder: added.append(item))
     monkeypatch.setattr(xbmcplugin, 'endOfDirectory', lambda *args, **kwargs: None)
     # Kodi's info page gives a title it was handed (not the library's) type movie, id 0.
     plugin.cast('plugin://x/', 1, 'movie', '0', 'movie', '414906')
     assert [(item.names, item.art['thumb']) for item in added] == [(('Tom Rhys Harries', 'Matt Hagen'), 'http://face')]
+    # The properties a Silo-style skin's card reads, as the info page's file has them.
+    assert added[0].props == {'silo.role': 'Matt Hagen', 'silo.thumb': 'http://face'}
