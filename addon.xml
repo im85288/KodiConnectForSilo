@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.53.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.53.1" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.53.0: Skyline's pages fill faster. Movies' and Series' first rows show the moment you switch page, every lower row loads without waiting (Home's are full once Kodi has started), and an info page's cast and trailers appear with the page (Skyline 0.51.0). Fixed: a row of a single title showed empty.
+    <news>0.53.1: opening an info page, and every list the add-on gives Skyline, is about 0.2 s quicker: Kodi now keeps the add-on's Python running between calls instead of starting it each time.
+
+0.53.0: Skyline's pages fill faster. Movies' and Series' first rows show the moment you switch page, every lower row loads without waiting (Home's are full once Kodi has started), and an info page's cast and trailers appear with the page (Skyline 0.51.0). Fixed: a row of a single title showed empty.
 
 0.52.0: the Sports page shows your team's match live: the score, the minute and the scorers, then the result (Skyline 0.50.0). Match preview's new Team news lists each Premier League side's injured, suspended and doubtful players, and says when the lineups are in.
 
 0.51.0: the Sports page's Your team button (Skyline 0.49.0) picks your Premier League club from a list with badges; the page's table, photo and highlights follow it, and your other teams' matches still show. Club YouTube highlights now work for any club, found from its official channel.
 
-0.50.0: Skyline's Sports page (Skyline 0.48.0), from the TV page's Sports button: your next match, live sport on TV, fixtures, results, table and your team's highlights (BBC iPlayer and the club's YouTube), over your team's latest photo. OK on a result or fixture opens its match centre: lineups, stats, timeline, form, head to head and the table.
-
-0.49.1: the Sports Hub's Live now shows each programme's picture, as the TV page does (Skyline 0.47.1).</news>
+0.50.0: Skyline's Sports page (Skyline 0.48.0), from the TV page's Sports button: your next match, live sport on TV, fixtures, results, table and your team's highlights (BBC iPlayer and the club's YouTube), over your team's latest photo. OK on a result or fixture opens its match centre: lineups, stats, timeline, form, head to head and the table.</news>
   </extension>
 </addon>

@@ -202,6 +202,12 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.53.1 (2026-12-15)
+- **Python kept between calls:** `reuselanguageinvoker` (in the `xbmc.addon.metadata` extension, where Kodi reads it).
+  A plugin call no longer starts Python and loads the add-on's code each time (0.22 s on the Ugoos): an info page
+  opens in about 0.3 s (was 0.5 s) and the plugin's lists answer about 0.2 s sooner. Kodi keeps one such interpreter in
+  all, so the first call after another add-on's (YouTube's, say) still starts fresh.
+
 ### v0.53.0 (2026-12-15)
 - **Movies' and Series' rows published (Skyline 0.51.0):** their first four rows are published as cards with Home's
   (`silo.movies.*`, `silo.series.*`; PUBLISHED_PAGES, PUBLISHED_ROWS), so Skyline shows them the moment the page
