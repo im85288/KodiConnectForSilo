@@ -202,6 +202,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.52.0 (2026-12-15)
+- **Live hero (Skyline 0.50.0):** from 90 minutes before kick-off the next match's ESPN summary is read (kept 30
+  seconds; the Sports page refreshes every 30 while open). While it's on, the hero is the score, the clock (or Half
+  time) and the scorers, each player once with every minute ("Ødegaard 52' pen, 75'"); after full time the result
+  until the fixture drops off. Before kick-off, "Lineups are in" joins the facts once both sides' are out. Values:
+  `silokodi.hub.next.heading`, `.state`, `.versus`, `.centre_label`.
+- **Team news:** the match centre's first section before kick-off (`silokodi.mc.news.*`): each Premier League side's
+  injured, suspended and doubtful players with the reason, out first. ESPN's injury lists are empty for football, so
+  it comes from the Fantasy Premier League's player list (`bootstrap-static`, kept 3 hours as a few KB; ESPN's
+  `MAN`/`MNC` are its `MUN`/`MCI`). `silokodi.mc.lineups_out` says whether both lineups are in.
+
 ### v0.51.0 (2026-12-14)
 - **Your team (Skyline 0.49.0):** the Sports page's Your team button (`mode=sports_team`) lists the Premier League's
   clubs from ESPN (`eng.1` teams, with badges, opening on your current team). The choice is kept in the profile
