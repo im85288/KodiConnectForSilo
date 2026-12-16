@@ -24,7 +24,7 @@ import json
 import re
 import time
 
-from . import fileio, kodi
+from . import fileio, kodi, mapping
 
 WINDOW = 1184
 API = 'https://site.api.espn.com/apis/'
@@ -436,11 +436,11 @@ def live_cards(found, playing, groups, scores, now, soon_too=True):
                 event = event_for(title, scores)
                 card.update(tag='LIVE', progress=str(int(programme.get('progresspercentage') or 0)),
                             score=event['score'] if event else '', clock=event['clock'] if event else '',
-                            sub='%s  ·  %d min left' % (name, max(0, (stop - now) // 60)))
+                            sub='  ·  '.join(p for p in (name, mapping.seconds_left(stop - now)) if p))
                 on.append(card)
             else:
                 card.update(tag='UPCOMING', progress='', score='', clock='',
-                            sub='Starts %s  ·  %s' % (time.strftime('%H:%M', time.localtime(start)), name))
+                            sub='Starts %s  ·  %s' % (kodi.clock(start), name))
                 soon.append(card)
             break  # what's on now; what's next only when nothing live is on
     on.sort(key=lambda c: c['start'])
@@ -534,7 +534,7 @@ def fixture_cards(found, shows, by_name, reminded, now):
         reminder = tvrows.reminded_near(fixture['start'], reminded)
         cards.append({
             'title': title, 'start': fixture['start'], 'date': day_text(fixture['when']),
-            'time': time.strftime('%H:%M', time.localtime(fixture['start'])),
+            'time': kodi.clock(fixture['start']),
             'competition': fixture['competition'], 'venue': fixture['venue'], 'channel': names[0] if names else '',
             'home': fixture['home']['name'], 'away': fixture['away']['name'],
             'home_badge': fixture['home']['badge'], 'away_badge': fixture['away']['badge'],
@@ -627,7 +627,7 @@ def next_match(card, now, match=None):
             'next.state': match['state'] if playing else '',
             'next.versus': match['score'] if playing else 'v',
             'next.when': match['clock'] if match.get('state') == 'in' else
-            '%s%d%s' % (time.strftime('%A ', local), local.tm_mday, time.strftime(' %B  ·  %H:%M', local)),
+            '%s%d%s%s' % (time.strftime('%A ', local), local.tm_mday, time.strftime(' %B  ·  ', local), kodi.clock(local)),
             'next.facts': (match.get('scorers') or 'No goals yet') if playing else '  ·  '.join(p for p in facts if p),
             'next.channel': ('On %s' % card['channel']) if card['channel'] else "Its channel shows once it's in the guide",
             'next.reminded': card['reminded'], 'next.live': card['live'], 'next.watch': card['watch'],
@@ -656,7 +656,7 @@ def playing_header(title, start, stop, scores):
     if event and event['clock']:
         return event['clock']
     if start and stop:
-        return '%s – %s' % (time.strftime('%H:%M', time.localtime(start)), time.strftime('%H:%M', time.localtime(stop)))
+        return '%s – %s' % (kodi.clock(start), kodi.clock(stop))
     return ''
 
 

@@ -80,7 +80,7 @@ class Prompts(object):
             self.next_noted = self.next['start']
             self.next_until = now + NEXT_SHOW
             kodi.set_property('next.title', self.next.get('title') or self.next.get('label') or '')
-            kodi.set_property('next.time', time.strftime('%H:%M', time.localtime(self.next['start'])))
+            kodi.set_property('next.time', kodi.clock(self.next['start']))
             kodi.set_property('next.picture', self.next.get('thumbnail') or '')
             # The note's panel in the next programme's colour (the TV page's tint).
             try:

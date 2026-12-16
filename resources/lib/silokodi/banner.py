@@ -67,7 +67,7 @@ def publish_next(prefix, shows, after):
         show = found[n - 1] if len(found) >= n else {}
         kodi.set_property('%snext%d.title' % (prefix, n), tvrows.without_marks(show.get('title') or ''))
         kodi.set_property('%snext%d.time' % (prefix, n),
-                          time.strftime('%H:%M', time.localtime(show['start'])) if show else '')
+                          kodi.clock(show['start']) if show else '')
         kodi.set_property('%snext%d.picture' % (prefix, n), show.get('thumbnail') or '')
 
 
@@ -112,7 +112,7 @@ def publish_neighbours(name, found=None, now=None):
 
 def at(epoch, today):
     moment = time.localtime(epoch)
-    clock = time.strftime('%H:%M', moment)
+    clock = kodi.clock(moment)
     return clock if moment[:3] == today else time.strftime('%a ', moment) + clock
 
 

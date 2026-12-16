@@ -483,11 +483,11 @@ def mini_cards(found=None, playing=None, uhd=None):
         # Nothing on (the Match day channel between matches): its name, not an empty row.
         cards.append({'name': channel.get('label') or '', 'logo': channel.get('icon') or '',
                       'now': tvrows.without_marks(on.get('title') or '') or channel.get('label') or '',
-                      'started': time.strftime('%H:%M', time.localtime(started)) if started else '',
+                      'started': kodi.clock(started) if started else '',
                       'progress': str(int(on.get('progresspercentage') or 0)),
                       'live': '1' if channels.is_live(on.get('genre')) else '',
                       'next': tvrows.without_marks(nxt.get('title') or ''),
-                      'next_time': time.strftime('%H:%M', time.localtime(after)) if after else '',
+                      'next_time': kodi.clock(after) if after else '',
                       'channelid': str(channel['channelid']),
                       'playing': '1' if channel.get('channelid') == playing else '',
                       'quality': 'UHD' if '|%s|' % (channel.get('label') or '') in uhd else 'HD'})
@@ -511,7 +511,7 @@ def next_on(base, handle):
             item = xbmcgui.ListItem(title, offscreen=True)
             item.setArt({'icon': channel.get('icon') or '', 'thumb': show.get('thumbnail') or channel.get('icon') or ''})
             item.setProperties({'silo.channelid': str(playing), 'silo.channel': channel.get('label') or '',
-                                'silo.now': '%s  %s' % (time.strftime('%H:%M', time.localtime(show['start'])), title),
+                                'silo.now': '%s  %s' % (kodi.clock(show['start']), title),
                                 # Not LIVE: it hasn't started (the card's time says when).
                                 'silo.picture': show.get('thumbnail') or '', 'silo.progress': '0', 'silo.live': ''})
             xbmcplugin.addDirectoryItem(handle, '%s?mode=tv_remind&start=%d&ids=%d&title=%s'
@@ -640,7 +640,7 @@ def restart_cards(now=None):
     for channel, on, start, end in restart_choices(tv_channels(CHANNEL_FIELDS + ['hasarchive']),
                                                    channels.last_watched(), now, ended_before):
         cards.append({'title': tvrows.without_marks(on.get('title') or ''),
-                      'started': 'Started at %s' % time.strftime('%H:%M', time.localtime(start)),
+                      'started': 'Started at %s' % kodi.clock(start),
                       'thumb': on.get('thumbnail') or '', 'logo': channel.get('icon') or '',
                       'plot': on.get('plot') or '', 'minutes': str(int((end - start) // 60)),
                       'length': tvrows.length(end - start),

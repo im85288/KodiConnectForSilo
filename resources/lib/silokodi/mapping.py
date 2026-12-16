@@ -207,9 +207,16 @@ def person_art(item):
             for p in item.get('cast') or [] if p.get('person_id') and p.get('photo_url')}
 
 
-def ratings(item):
+# Kodi's rating types, in the order a title's main rating is picked: the one
+# Kodi sorts by (Browse's Rating sort, More Like This) and its lists carry.
+# A skin's hidden sources go last (skinoptions.rating_order).
+RATING_ORDER = ('imdb', 'themoviedb', 'rottentomatoes')
+
+
+def ratings(item, order=RATING_ORDER):
     """Every rating Silo has for a title, as [(rating_type, value out of 10,
-    votes)], the default (IMDb if there is one) first."""
+    votes)], the default first: the first of order it has (IMDb's, then
+    TMDB's, unless the skin hides them)."""
     votes = {s.get('source'): s.get('votes') for s in item.get('rating_sources') or []}
     found = []
     if item.get('rating_imdb'):
@@ -223,6 +230,8 @@ def ratings(item):
     # rating table holds it out of 10, as any other.
     if found and item.get('rating_rt_critic') is not None:
         found.append(('rottentomatoes', float(item['rating_rt_critic']) / 10, 0))
+    rank = {kind: n for n, kind in enumerate(order)}
+    found.sort(key=lambda entry: rank.get(entry[0], len(rank)))  # stable: another source keeps its place
     return found
 
 
@@ -634,11 +643,22 @@ def time_left(resume, short=False):
     resume = resume or {}
     if not resume.get('position') or not resume.get('total'):
         return ''
-    minutes = max(1, int(round((resume['total'] - resume['position']) / 60.0)))
-    hours, rest = divmod(minutes, 60)
+    seconds = resume['total'] - resume['position']
     if short:
+        minutes = max(1, int(round(seconds / 60.0)))
+        hours, rest = divmod(minutes, 60)
         return '%dm' % minutes if not hours else '%dh %dm' % (hours, rest) if rest else '%dh' % hours
-    if minutes < 60:
+    return seconds_left(seconds)
+
+
+def seconds_left(seconds):
+    """Time left, worded the one way every screen says it: '32 min left',
+    '1 h 5 min left', '2 h left'; '' when none is."""
+    if seconds is None or seconds <= 0:
+        return ''
+    minutes = max(1, int(round(seconds / 60.0)))
+    hours, rest = divmod(minutes, 60)
+    if not hours:
         return '%d min left' % minutes
     return '%d h %d min left' % (hours, rest) if rest else '%d h left' % hours
 

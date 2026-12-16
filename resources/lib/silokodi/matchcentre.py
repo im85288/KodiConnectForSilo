@@ -204,7 +204,7 @@ def kick_off(stamp):
     if not seconds:
         return ''
     local = time.localtime(seconds)
-    return time.strftime('%a ', local) + str(local.tm_mday) + time.strftime(' %b  ·  %H:%M', local)
+    return time.strftime('%a ', local) + str(local.tm_mday) + time.strftime(' %b  ·  ', local) + kodi.clock(local)
 
 
 def day(stamp):

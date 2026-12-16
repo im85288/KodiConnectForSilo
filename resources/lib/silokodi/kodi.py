@@ -55,6 +55,30 @@ def string(string_id):
     return addon().getLocalizedString(string_id)
 
 
+def time_format():
+    """Kodi's time of day format for its region, as strftime's, without
+    seconds: '%H:%M' (21:05) or '%I:%M %p' (9:05 PM)."""
+    try:
+        found = xbmc.getRegion('time') or ''
+    except Exception:  # an old Kodi, or none (the tests)
+        found = ''
+    return found.replace(':%S', '') or '%H:%M'
+
+
+def clock(moment):
+    """A time of day as Kodi shows it for its region (Settings > Regional),
+    as the skin's own times do: '21:05' or '9:05 PM'. moment: seconds since
+    the epoch, a time.struct_time or a datetime (as it is, so give a local one)."""
+    if isinstance(moment, (int, float)):
+        moment = time.localtime(moment)
+    elif hasattr(moment, 'timetuple'):
+        moment = moment.timetuple()
+    pattern = time_format()
+    text = time.strftime(pattern, moment)
+    # Kodi's 12-hour clock has no leading zero (h:mm), strftime's %I has.
+    return text[1:] if pattern.startswith('%I') and text.startswith('0') else text
+
+
 def setting(key):
     return addon().getSetting(key)
 

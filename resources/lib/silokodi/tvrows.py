@@ -448,10 +448,10 @@ def when(moment, now):
     local = moment.astimezone()
     today = now.astimezone().date()
     if local.date() == today:
-        return 'Today %s' % local.strftime('%H:%M')
+        return 'Today %s' % kodi.clock(local)
     if local.date() == today + datetime.timedelta(days=1):
-        return 'Tomorrow %s' % local.strftime('%H:%M')
-    return local.strftime('%a %d %b %H:%M')
+        return 'Tomorrow %s' % kodi.clock(local)
+    return '%s %s' % (local.strftime('%a %d %b'), kodi.clock(local))
 
 
 def left(stop, now):
@@ -558,9 +558,9 @@ def guide_match_card(match, channels, now, reminded=()):
     # have both); Skyline doesn't pass type on for the TV page's cards.
     return {'type': 'tv', 'label': match['title'], 'card.title': match['title'], 'card.sub': sub, 'card.wide_sub': sub,
             'hero.title': match['title'], 'hero.meta': '%s – %s' % (when(match['start'], now),
-                                                                   match['stop'].astimezone().strftime('%H:%M')),
+                                                                   kodi.clock(match['stop'].astimezone())),
             'hero.facts': '  ·  '.join(part for part in (
-                '%s – %s' % (when(match['start'], now), match['stop'].astimezone().strftime('%H:%M')),
+                '%s – %s' % (when(match['start'], now), kodi.clock(match['stop'].astimezone())),
                 match['channels'][0] if match['channels'][0] in channels else '') if part),
             'hero.detail': '  ·  '.join(n for n in match['channels'] if n in channels),
             'plot': match.get('desc', ''), 'percent': percent(match['start'], match['stop'], now) if on else '',
@@ -577,7 +577,7 @@ def times(on):
                        for key in ('starttime', 'endtime'))
     except (KeyError, TypeError, ValueError):
         return ''
-    return '%s – %s' % (start.astimezone().strftime('%H:%M'), stop.astimezone().strftime('%H:%M'))
+    return '%s – %s' % (kodi.clock(start.astimezone()), kodi.clock(stop.astimezone()))
 
 
 def channel_card(channel, now, picture='', known=(), leagues=()):
@@ -639,7 +639,7 @@ def catchup_card(entry, channel, now):
     title = without_marks(entry['title']) or channel.get('label') or ''
     local = entry['start'].astimezone()
     day = 'Today' if local.date() == now.astimezone().date() else local.strftime('%a')
-    span = '%s %s – %s' % (day, local.strftime('%H:%M'), entry['stop'].astimezone().strftime('%H:%M'))
+    span = '%s %s – %s' % (day, kodi.clock(local), kodi.clock(entry['stop'].astimezone()))
     sub = '%s · %s' % (channel.get('label') or '', span)
     art = entry.get('icon') or ''
     return {'type': 'tv', 'label': title, 'card.title': title, 'card.sub': sub, 'card.wide_sub': sub,
