@@ -133,6 +133,8 @@ DETAILS_SAVE_INTERVAL = 30
 # Silo's brand rows on the Discover tab, and the kind each one browses.
 BRAND_ROWS = {'studios': 'studio', 'networks': 'network', 'genres': 'genre'}
 BRAND_PICTURE_FOR = 24 * 3600
+BRAND_PICTURES_KEY = 'brand_pictures'  # syncdb meta: the pictures, kept across restarts
+BRAND_WORKERS = 5  # Silo takes about a second for each (it asks TMDB), so a row's are asked together
 
 
 SYNC_FAILURES_BEFORE_NOTICE = 3
@@ -428,7 +430,8 @@ class Service(object):
         self.ranked = set()  # ids of Home rows drawn as a Top 10 (rows.ranked_rows)
         self.details = DetailsCache()  # library details for rows, until they change
         self.home_cards = {}  # every page's rows as published properties (rows.py)
-        self.brand_pictures = {}  # (kind, slug) -> (when, its hero picture): brand_picture
+        self.brand_pictures = None  # 'kind:slug' -> [when, its hero picture]: brand_pictures_for
+        self.brand_lock = threading.Lock()
         self.page_sources = {}  # page -> [(row id, library id)], from the layout
         self.row_titles = {}  # (library id, row id) -> the title Silo last gave it with its items
         self.home_cards_due = 0  # when to publish them again (0: not due)
@@ -1942,8 +1945,9 @@ class Service(object):
         for the row is kept ROW_KEEP (its key added to reused when it was)."""
         if page == 'requests' and row_id.startswith('brands:'):
             kind = row_id[len('brands:'):]
-            return [home_cards.brand_card(item, BRAND_ROWS[kind], self.brand_picture(BRAND_ROWS[kind], item))
-                    for item in self.client.discover_brands(kind)]
+            items = self.client.discover_brands(kind)
+            return [home_cards.brand_card(item, BRAND_ROWS[kind], picture)
+                    for item, picture in zip(items, self.brand_pictures_for(BRAND_ROWS[kind], items))]
         if page == 'requests':
             entries = [(card.get('kind'), card.get('kodi_id'), card) for card in self.request_cards(row_id)]
         else:
@@ -2023,23 +2027,42 @@ class Service(object):
             videos = mapping.title_videos(self.client.item(item['series_id']))
         return videos
 
-    def brand_picture(self, kind, item):
-        """A studio's, network's or genre's hero picture: its most popular
+    def brand_pictures_for(self, kind, items):
+        """Each studio's, network's or genre's hero picture: its most popular
         title's backdrop and tint, so the Requests page doesn't go black on
-        its tiles. Kept a day (the rows are published often)."""
-        key = (kind, item.get('slug'))
-        cached = self.brand_pictures.get(key)
-        if cached and time.time() - cached[0] < BRAND_PICTURE_FOR:
-            return cached[1]
+        its tiles. Silo takes about a second for each, so they're kept a day
+        in syncdb, which a restart keeps (else the first publish after Kodi
+        started waited ~10 s on them), and the ones missing are asked
+        BRAND_WORKERS at a time."""
+        with self.brand_lock:
+            if self.brand_pictures is None:
+                self.brand_pictures = self.db.meta(BRAND_PICTURES_KEY, {}) or {}
+            now = time.time()
+            keys = ['%s:%s' % (kind, item.get('slug')) for item in items]
+            missing = [(key, item) for key, item in zip(keys, items)
+                       if not (key in self.brand_pictures and now - self.brand_pictures[key][0] < BRAND_PICTURE_FOR)]
+        if missing:
+            with ThreadPoolExecutor(min(BRAND_WORKERS, len(missing))) as pool:
+                found = list(pool.map(lambda entry: self.fetch_brand_picture(kind, entry[1]), missing))
+            with self.brand_lock:
+                for (key, _item), picture in zip(missing, found):
+                    if picture is not None:  # not when Silo didn't answer: asked again next time
+                        self.brand_pictures[key] = [now, picture]
+                self.db.set_meta(BRAND_PICTURES_KEY, self.brand_pictures)
+        with self.brand_lock:
+            return [self.brand_pictures[key][1] if key in self.brand_pictures else {'backdrop': '', 'tint': ''}
+                    for key in keys]
+
+    def fetch_brand_picture(self, kind, item):
+        """One studio's, network's or genre's picture from Silo, or None when
+        Silo didn't answer."""
         try:
             titles = self.client.discover_browse(kind, item.get('slug'))
         except (ApiError, requests.RequestException):
-            titles = []
+            return None
         top = next((t for t in titles if t.get('backdrop_path')), {})
-        picture = {'backdrop': mapping.TMDB_IMAGES + 'w1280' + top['backdrop_path'] if top else '',
-                   'tint': mapping.ambient_tint(top.get('poster_thumbhash') or '') if top else ''}
-        self.brand_pictures[key] = (time.time(), picture)
-        return picture
+        return {'backdrop': mapping.TMDB_IMAGES + 'w1280' + top['backdrop_path'] if top else '',
+                'tint': mapping.ambient_tint(top.get('poster_thumbhash') or '') if top else ''}
 
     def series_art(self, source):
         """A Continue Watching or Next Up episode's wide art as Silo's apps
