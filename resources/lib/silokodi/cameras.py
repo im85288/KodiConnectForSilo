@@ -151,8 +151,7 @@ class Cameras(object):
             age = float(reply.headers.get('X-Still-Age') or 0)
         except ValueError:
             age = None
-        if not os.path.isdir(self.folder):
-            os.makedirs(self.folder)
+        os.makedirs(self.folder, exist_ok=True)  # the page's tiles fetch at once: never two makedirs racing
         self.counter += 1
         path = os.path.join(self.folder, '%s-%d.jpg' % (camera['id'], self.counter))
         with open(path, 'wb') as handle:

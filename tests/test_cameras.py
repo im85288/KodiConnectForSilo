@@ -180,3 +180,19 @@ def test_a_camera_that_is_gone_says_so(cams, monkeypatch):
     monkeypatch.setattr(cams, 'refresh_list', lambda force=False: cams.cameras)
     cams.play('shed')
     assert cams.played == [] and notes == ['Cameras']
+
+
+def test_stills_fetched_at_once_share_a_new_folder(cams, monkeypatch, tmp_path):
+    import threading
+
+    class Reply(object):
+        headers, content = {'X-Still-Age': '2'}, b'jpeg'
+    monkeypatch.setattr(cams, 'get', lambda *a, **k: Reply())
+    cams.folder = str(tmp_path / 'silocam')
+    results = []
+    threads = [threading.Thread(target=lambda c=c: results.append(cams.fetch_still(c))) for c in (FRONT, GARAGE) * 4]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(results) == 8 and all(path for path, age in results)
