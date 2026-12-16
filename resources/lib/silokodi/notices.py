@@ -16,7 +16,7 @@ PLACEHOLDER_TITLES = ('tba', 'tbd', 'to be announced')
 def episode_code(data):
     season, episode = data.get('season_number'), data.get('episode_number')
     if isinstance(season, int) and isinstance(episode, int):
-        return 'S%02dE%02d' % (season, episode)
+        return 'S%d E%d' % (season, episode)
     return ''
 
 

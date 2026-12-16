@@ -248,7 +248,7 @@ def test_skyline_properties_for_an_episode_and_a_show():
                'streamdetails': {'video': [{'width': 3840, 'height': 2160, 'hdrtype': 'dolbyvision'}],
                                  'audio': [{'codec': 'eac3', 'channels': 6}]}}
     props = mapping.skyline_properties('episode', episode, {'mpaa': 'TV-MA', 'genre': ['Crime', 'Drama']})
-    assert props['silo.code'] == 'S02E02'
+    assert props['silo.code'] == 'S2 E2'
     assert props['silo.aired'] == 'Aired 25 Sep 2026'
     assert props['silo.show_path'] == 'videodb://tvshows/titles/41/'
     assert props['silo.season_path'] == 'videodb://tvshows/titles/41/2/'

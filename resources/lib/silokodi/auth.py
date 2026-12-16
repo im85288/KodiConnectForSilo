@@ -28,7 +28,7 @@ def choose_server(found):
     """The servers Kodi found, then the phone and typing: the index chosen,
     'phone', 'type', or None."""
     names = [name for name, _ in found] + [kodi.string(30172), kodi.string(30173)]
-    pick = xbmcgui.Dialog().select(kodi.string(30136), names)
+    pick = xbmcgui.Dialog().select(kodi.string(30001), names)
     if pick < 0:
         return None
     if pick < len(found):

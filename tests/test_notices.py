@@ -4,16 +4,16 @@ from resources.lib.silokodi import notices
 def test_a_new_next_up_episode_reads_as_silos_own_notice():
     data = {'type': 'episode.available', 'series_id': 'show-1', 'episode_id': 'ep-9', 'series_title': 'Slow Horses',
             'season_number': 5, 'episode_number': 3, 'episode_title': 'Missing'}
-    assert notices.text(data) == ('Slow Horses', 'New episode · S05E03 · Missing')
+    assert notices.text(data) == ('Slow Horses', 'New episode · S5 E3 · Missing')
     assert notices.picture_id(data) == 'show-1'
 
 
 def test_a_placeholder_episode_title_is_left_out():
     data = {'type': 'episode.available', 'series_title': 'Vigil', 'season_number': 2, 'episode_number': 1,
             'episode_title': 'TBA'}
-    assert notices.text(data) == ('Vigil', 'New episode · S02E01')
+    assert notices.text(data) == ('Vigil', 'New episode · S2 E1')
     data['episode_title'] = 'Episode 1'
-    assert notices.text(data) == ('Vigil', 'New episode · S02E01')
+    assert notices.text(data) == ('Vigil', 'New episode · S2 E1')
 
 
 def test_arrivals_and_request_answers():

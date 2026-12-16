@@ -733,10 +733,10 @@ def test_home_cards_carry_silos_text_and_resolved_art():
         'art': {'thumb': 'still.jpg', 'tvshow.poster': 'poster.jpg', 'tvshow.fanart': 'fanart.jpg',
                 'tvshow.clearlogo': 'logo.png'}}, {'mpaa': 'TV-14', 'genre': ['Drama']}, 'FF223344')
     assert episode['type'] == 'episode' and episode['dbid'] == '7'
-    assert episode['card.title'] == 'Marshals' and episode['card.sub'] == 'S01E02'
-    assert episode['card.wide_sub'] == 'S01E02 · Zone of Death' and episode['hero.title'] == ''
-    assert episode['hero.meta'] == 'S01E02 · Zone of Death' and episode['percent'] == '25'
-    assert episode['hero.facts'] == 'S01E02 · Zone of Death' and episode['rating.imdb'] == ''
+    assert episode['card.title'] == 'Marshals' and episode['card.sub'] == 'S1 E2'
+    assert episode['card.wide_sub'] == 'S1 E2 · Zone of Death' and episode['hero.title'] == ''
+    assert episode['hero.meta'] == 'S1 E2 · Zone of Death' and episode['percent'] == '25'
+    assert episode['hero.facts'] == 'S1 E2 · Zone of Death' and episode['rating.imdb'] == ''
     assert (episode['art.poster'], episode['art.landscape'], episode['art.fanart'], episode['art.clearlogo']) == \
         ('poster.jpg', 'still.jpg', 'fanart.jpg', 'logo.png')
     assert episode['mpaa'] == 'TV-14' and episode['tint'] == 'FF223344'

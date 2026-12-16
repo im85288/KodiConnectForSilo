@@ -5,7 +5,7 @@ opens it with only the actions that apply, the likeliest first:
 
 - under way: Start over (fromstart.py), Watch live
 - finished: Watch on iPlayer (a BBC channel), Watch from catch-up
-- not started: Set a reminder, or Remove reminder (the TV page's reminders)
+- not started: Remind me, or Remove reminder (the TV page's reminders)
 - a Recent channels card: Remove from Recent channels too
 
 open() publishes the programme and its actions (silokodi.opt.*) and opens
@@ -28,8 +28,8 @@ ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplay
          'play_start': 'silo/start_over.png', 'more': 'silo/icon_info.png',
          'request': 'silo/menu_watchlist_add.png', 'request_details': 'silo/icon_info.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
-          'unremind': 30269, 'remove_recent': 30168, 'resume': 30272, 'play': 30273, 'watched': 30274,
-          'unwatched': 30275, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
+          'unremind': 30269, 'remove_recent': 30168, 'resume': 30195, 'play': 30194, 'watched': 30205,
+          'unwatched': 30206, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
           'watchlist_add': 30202, 'watchlist_remove': 30203, 'rate': 30204, 'silo_watched': 30205,
           'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208, 'play_resume': 30278,
           'play_start': 30279, 'more': 30280, 'request': 30219, 'request_details': 30220}
@@ -117,7 +117,7 @@ def library_header(kind, dbid):
     art = details.get('art') or {}
     if kind == 'episode':
         title = details.get('showtitle') or details.get('title') or ''
-        line = 'S%02dE%02d · %s' % (details.get('season') or 0, details.get('episode') or 0, details.get('title') or '')
+        line = 'S%d E%d · %s' % (details.get('season') or 0, details.get('episode') or 0, details.get('title') or '')
         picture = art.get('tvshow.landscape') or art.get('tvshow.fanart') or art.get('thumb') or ''
         logo = art.get('tvshow.clearlogo') or ''
     else:
@@ -258,8 +258,8 @@ def run_iplayer(key, target):
         xbmc.executebuiltin('RunPlugin(%s)' % target['play'])
     elif key in ('watched', 'unwatched'):
         # Kodi's play count for the episode's address: our cards' tick and iPlayer WWW's
-        # (iplayer.watched); Mark as watched tells the BBC account too, so its Continue
-        # watching moves on to the next episode (Mark as unwatched is Kodi's only).
+        # (iplayer.watched); Mark watched tells the BBC account too, so its Continue
+        # watching moves on to the next episode (Mark unwatched is Kodi's only).
         kodi.jsonrpc('Files.SetFileDetails', file=target['path'], media='video',
                      playcount=1 if key == 'watched' else 0)
         if key == 'watched' and not iplayer.tell_bbc_watched(target['path']):

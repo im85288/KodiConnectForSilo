@@ -744,7 +744,7 @@ def skyline_properties(kind, details, show=None):
     details of a movie, show or episode; `show` is the episode's show."""
     props = {}
     if kind == 'episode':
-        props['silo.code'] = 'S%02dE%02d' % (details.get('season') or 0, details.get('episode') or 0)
+        props['silo.code'] = 'S%d E%d' % (details.get('season') or 0, details.get('episode') or 0)
         props['silo.aired'] = aired_label(details.get('firstaired'))
         props['silo.air_date'] = props['silo.aired'][len('Aired '):]
         if details.get('tvshowid') is not None:

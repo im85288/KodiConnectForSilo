@@ -30,12 +30,12 @@ TEAMS_ROW, RECENT_ROW, CATCHUP_ROW, UPCOMING_ROW = 'teams', 'recent', 'catchup',
 GROUP_ROWS = tuple('group%d' % n for n in range(1, 7))  # Skyline's TV page has as many (PAGE_ROWS)
 # Recent channels first, as Sky Stream's home; My teams last: it's often a
 # fixture days off (the user's order).
-ROWS = ((RECENT_ROW, 'Recent channels'),) + tuple((key, '') for key in GROUP_ROWS) + \
-    ((UPCOMING_ROW, 'Coming up live'), (CATCHUP_ROW, 'Catch up'), (TEAMS_ROW, 'My teams'),
+ROWS = ((RECENT_ROW, 'Recent Channels'),) + tuple((key, '') for key in GROUP_ROWS) + \
+    ((UPCOMING_ROW, 'Coming Up Live'), (CATCHUP_ROW, 'Catch Up'), (TEAMS_ROW, 'My Teams'),
      # BBC iPlayer (iplayer.py, played by iPlayer WWW): every match's highlights
      # (the My teams' first), the full Match of the Day, and the account's Continue watching.
-     ('iplayer_league', 'Premier League highlights'), ('iplayer_motd', 'Match of the Day'),
-     ('iplayer_continue', 'Continue watching on iPlayer'), ('iplayer_popular', 'Most popular on iPlayer'),
+     ('iplayer_league', 'Premier League Highlights'), ('iplayer_motd', 'Match of the Day'),
+     ('iplayer_continue', 'Continue Watching on iPlayer'), ('iplayer_popular', 'Most Popular on iPlayer'),
      ('iplayer_uhd', 'Ultra HD on iPlayer'))
 # Coming up live, as Sky Stream's "Live & upcoming": live events starting
 # within UPCOMING_AHEAD on any channel, soonest first, one card an event (its

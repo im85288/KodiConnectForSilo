@@ -359,8 +359,8 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 ### v0.48.0 (2026-11-29)
 - **Side panel for Silo and iPlayer cards** (`options.py`, Skyline 0.43.0): Menu or long OK on a Silo card (Home,
   Movies, Series) or an episode or film on its info page (the focused episode card, else the page's own) opens
-  the options panel in Home's colour: Resume / Play from the beginning, Add to Watchlist, Rate, Mark as watched,
-  More options (Kodi's own menu, asked for once the panel has closed). iPlayer cards get the same panel; Mark as
+  the options panel in Home's colour: Resume / Start over, Add to Watchlist, Rate, Mark watched,
+  More options (Kodi's own menu, asked for once the panel has closed). iPlayer cards get the same panel; Mark
   watched there also tells the BBC account (iPlayer WWW's cookies, `user/plays`).
 - **iPlayer rows**: watched ticks from Kodi's library, Continue watching cards name their episode, and Match of
   the Day's list is asked again every 3 minutes so new highlights turn up.

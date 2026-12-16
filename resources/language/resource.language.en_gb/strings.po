@@ -178,30 +178,6 @@ msgctxt "#30130"
 msgid "Signed in as %s on %s"
 msgstr ""
 
-msgctxt "#30131"
-msgid "Sync now"
-msgstr ""
-
-msgctxt "#30132"
-msgid "Choose libraries"
-msgstr ""
-
-msgctxt "#30133"
-msgid "Rewrite every item (full resync)"
-msgstr ""
-
-msgctxt "#30134"
-msgid "Sign out"
-msgstr ""
-
-msgctxt "#30135"
-msgid "Remove and re-add every Silo item"
-msgstr ""
-
-msgctxt "#30136"
-msgid "Sign in to Silo"
-msgstr ""
-
 msgctxt "#30137"
 msgid "Continue Watching (as in Silo)"
 msgstr ""
@@ -283,7 +259,7 @@ msgid "While Live TV plays in the Skyline skin: OK opens the overlay (what's on,
 msgstr ""
 
 msgctxt "#30168"
-msgid "Remove from recent channels"
+msgid "Remove from Recent Channels"
 msgstr ""
 
 msgctxt "#30170"
@@ -423,15 +399,15 @@ msgid "Remove from Watchlist"
 msgstr ""
 
 msgctxt "#30204"
-msgid "Rate..."
+msgid "Rate"
 msgstr ""
 
 msgctxt "#30205"
-msgid "Mark as watched"
+msgid "Mark watched"
 msgstr ""
 
 msgctxt "#30206"
-msgid "Mark as unwatched"
+msgid "Mark unwatched"
 msgstr ""
 
 msgctxt "#30207"
@@ -627,7 +603,7 @@ msgid "A notice when an episode becomes your Next Up, or a request or watchlist 
 msgstr ""
 
 msgctxt "#30263"
-msgid "Remove from Continue watching"
+msgid "Remove from Continue Watching"
 msgstr ""
 
 msgctxt "#30264"
@@ -647,7 +623,7 @@ msgid "Watch from catch-up"
 msgstr ""
 
 msgctxt "#30268"
-msgid "Set a reminder"
+msgid "Remind me"
 msgstr ""
 
 msgctxt "#30269"
@@ -660,22 +636,6 @@ msgstr ""
 
 msgctxt "#30271"
 msgid "From catch-up"
-msgstr ""
-
-msgctxt "#30272"
-msgid "Resume"
-msgstr ""
-
-msgctxt "#30273"
-msgid "Play"
-msgstr ""
-
-msgctxt "#30274"
-msgid "Mark as watched"
-msgstr ""
-
-msgctxt "#30275"
-msgid "Mark as unwatched"
 msgstr ""
 
 msgctxt "#30276"
@@ -695,7 +655,7 @@ msgid "Start over"
 msgstr ""
 
 msgctxt "#30280"
-msgid "More options..."
+msgid "More options"
 msgstr ""
 
 msgctxt "#30281"
