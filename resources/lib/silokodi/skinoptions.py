@@ -11,7 +11,7 @@ the service at start, so a change made in Kodi's own settings shows too."""
 import xbmc
 import xbmcgui
 
-from . import kodi
+from . import kodi, mapping
 
 ADDON_ID = 'plugin.video.kodiconnectforsilo'
 SCREENSAVER = 'screensaver.mode'
@@ -84,6 +84,19 @@ def chosen(name):
 def nearest(values, current):
     """The listed value closest to current (a hand-set 4 minutes shows as 5)."""
     return min(values, key=lambda value: (abs(value - current), value))
+
+
+# Skyline's switch for each rating source (Skin settings > Titles), by Kodi's rating type.
+RATING_SWITCHES = (('imdb', 'SkylineHideImdb'), ('themoviedb', 'SkylineHideTmdb'),
+                   ('rottentomatoes', 'SkylineHideRt'))
+
+
+def rating_order():
+    """mapping.RATING_ORDER with the sources the skin hides moved last, so a
+    title's main rating is one the skin shows (another skin hides none)."""
+    hidden = {kind for kind, switch in RATING_SWITCHES if xbmc.getCondVisibility('Skin.HasSetting(%s)' % switch)}
+    return tuple([kind for kind in mapping.RATING_ORDER if kind not in hidden] +
+                 [kind for kind in mapping.RATING_ORDER if kind in hidden])
 
 
 def state():

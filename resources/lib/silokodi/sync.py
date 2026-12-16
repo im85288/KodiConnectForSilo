@@ -290,6 +290,9 @@ class Syncer(object):
         # Called between batches; blocks while the device needs its memory
         # (a video playing), so a sync that started first doesn't compete.
         self.wait_while_busy = wait_while_busy or (lambda: None)
+        # The order a title's main rating is picked in (mapping.ratings); the
+        # service sets it from the skin's rating switches.
+        self.rating_order = mapping.RATING_ORDER
         self.changed = False
         # Titles were added or removed (not just updated): Kodi and skins need
         # a library update then, which skin helpers answer with a full rescan.
@@ -557,7 +560,7 @@ class Syncer(object):
             or kodi.new_id('movie', 'idMovie')
         self.added_or_removed |= not row.get('kodi_id')
         people = mapping.people(item, self.port)
-        rating_id = kodi.set_rating(kodi_id, 'movie', mapping.ratings(item))
+        rating_id = kodi.set_rating(kodi_id, 'movie', mapping.ratings(item, self.rating_order))
         unique_id = kodi.set_unique_ids(kodi_id, 'movie', mapping.unique_ids(item))
         kodi.write_movie(kodi_id, file_id, fields, rating_id, unique_id, people, path_id)
         kodi.set_people(kodi_id, 'movie', people)
@@ -858,7 +861,7 @@ class Syncer(object):
         kodi_id = row.get('kodi_id') or self._show_for_path(kodi, path_id) or kodi.new_id('tvshow', 'idShow')
         self.added_or_removed |= not row.get('kodi_id')
         people = mapping.people(item, self.port)
-        rating_id = kodi.set_rating(kodi_id, 'tvshow', mapping.ratings(item))
+        rating_id = kodi.set_rating(kodi_id, 'tvshow', mapping.ratings(item, self.rating_order))
         unique_id = kodi.set_unique_ids(kodi_id, 'tvshow', mapping.unique_ids(item))
         kodi.write_show(kodi_id, fields, rating_id, unique_id, path_id)
         kodi.set_people(kodi_id, 'tvshow', people)
@@ -934,7 +937,7 @@ class Syncer(object):
                 or kodi.new_id('episode', 'idEpisode')
             self.added_or_removed |= not row.get('kodi_id')
             people = mapping.people(episode, self.port)
-            rating_id = kodi.set_rating(kodi_id, 'episode', mapping.ratings(episode))
+            rating_id = kodi.set_rating(kodi_id, 'episode', mapping.ratings(episode, self.rating_order))
             unique_id = kodi.set_unique_ids(kodi_id, 'episode', mapping.unique_ids(episode))
             kodi.write_episode(kodi_id, file_id, fields, rating_id, unique_id, people, show['kodi_id'],
                                season_id, filename, show['kodi_path_id'])

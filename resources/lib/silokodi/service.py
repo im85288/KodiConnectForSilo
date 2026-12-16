@@ -581,6 +581,7 @@ class Service(object):
         """The main loop's second: what's due now."""
         if ticks % 10 == 0:  # the skin may have changed
             self.sync_keymap()
+            self.sync_rating_order()
         if ticks % 60 == 0:
             self.remind_tv()
         self.publish_tv_title()  # the banner's picture as channels are browsed: each second
@@ -684,6 +685,41 @@ class Service(object):
             keymap.sync()
         except OSError as error:
             kodi.log_warning('Skyline keymaps: %s' % error)
+
+    def sync_rating_order(self):
+        """Kodi's main rating follows the skin's rating switches: hide IMDb's
+        and Browse's Rating sort and More Like This go by TMDB's. New titles
+        take the order as they sync; the ones there switch over at once, in
+        the background (a few seconds for a big library)."""
+        if not hasattr(self, 'syncer'):  # not started yet
+            return
+        try:
+            order = skinoptions.rating_order()
+            self.syncer.rating_order = order
+            wanted = ','.join(order)
+            if getattr(self, 'rating_order_busy', False) or wanted == getattr(self, 'rating_order_done', None):
+                return
+            if wanted == (self.db.meta('rating_order') or ','.join(mapping.RATING_ORDER)):
+                self.rating_order_done = wanted
+                return
+        except Exception as error:  # never let it stop the main loop
+            kodi.log_warning('Rating order: %s' % error)
+            return
+        self.rating_order_busy = True
+
+        def switch():
+            try:
+                started = time.time()
+                with self.open_kodi() as video:
+                    video.set_default_ratings(order)
+                self.db.set_meta('rating_order', wanted)
+                self.rating_order_done = wanted
+                kodi.log('Main ratings now %s (%.1f s)' % (wanted, time.time() - started))
+            except Exception as error:
+                kodi.log_warning('Could not switch the main ratings: %s' % error)
+            finally:
+                self.rating_order_busy = False
+        kodi.background('rating-order', switch)
 
     def start_quickly(self):
         """Give Home its rows as soon as Kodi starts: the last layout and the

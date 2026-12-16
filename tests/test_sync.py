@@ -1616,3 +1616,29 @@ def test_the_info_pages_extras_bring_its_videos_from_the_same_lookup():
     answer = commands.tint(service, {'id': 'show-1', 'videos': '1'})
     assert [video['key'] for video in answer['videos']] == ['abc'] and looked_up == ['show-1']
     assert 'videos' not in commands.tint(service, {'id': 'show-1'})
+
+
+def test_main_rating_follows_the_skins_switches(syncer, open_kodi, kodi_db_path, query):
+    """Hide IMDb's ratings in Skyline and Kodi's main rating (Browse's Rating
+    sort, More Like This) becomes TMDB's, for titles there and new ones."""
+    import sqlite3
+    assert syncer.sync() is True
+    heat, imdb = query("SELECT idMovie, c05 FROM movie WHERE c00 = 'Heat'")[0]
+    connection = sqlite3.connect(kodi_db_path)
+    tmdb = connection.execute("INSERT INTO rating(media_id, media_type, rating_type, rating, votes) "
+                              "VALUES (?, 'movie', 'themoviedb', 7.9, 0)", (heat,)).lastrowid
+    connection.commit()
+    connection.close()
+    main = lambda title: int(query('SELECT c05 FROM movie WHERE c00 = ?', (title,))[0][0])  # noqa: E731
+    thief = main('Thief')
+    with open_kodi() as video:
+        video.set_default_ratings(('themoviedb', 'rottentomatoes', 'imdb'))
+    assert main('Heat') == tmdb
+    assert main('Thief') == thief  # IMDb's only: it keeps it
+    with open_kodi() as video:
+        video.set_default_ratings(mapping.RATING_ORDER)
+    assert main('Heat') == int(imdb)
+    # As titles sync, in the order the service last set.
+    assert mapping.ratings({'rating_imdb': 8.7, 'rating_tmdb': 8, 'rating_rt_critic': 91},
+                           ('themoviedb', 'rottentomatoes', 'imdb')) \
+        == [('themoviedb', 8.0, 0), ('rottentomatoes', 9.1, 0), ('imdb', 8.7, 0)]

@@ -255,6 +255,18 @@ class KodiVideoDB(object):
             first = first or self.cursor.lastrowid
         return first
 
+    # Where each kind of title keeps its main rating's id.
+    RATING_COLUMNS = (('movie', 'idMovie', 'c05'), ('tvshow', 'idShow', 'c04'), ('episode', 'idEpisode', 'c03'))
+
+    def set_default_ratings(self, order):
+        """Every title's main rating made the first of order (rating types)
+        it has; a title with none of them keeps its own."""
+        for table, key, column in self.RATING_COLUMNS:
+            picks = ', '.join('(SELECT rating_id FROM rating WHERE media_id = %s.%s AND media_type = ? '
+                              'AND rating_type = ?)' % (table, key) for _ in order)
+            values = [value for kind in order for value in (table, kind)]
+            self.cursor.execute('UPDATE %s SET %s = COALESCE(%s, %s)' % (table, column, picks, column), values)
+
     def set_unique_ids(self, kodi_id, kodi_type, ids):
         """ids: [(type, value)], most preferred first. Returns the default uniqueid_id."""
         self.cursor.execute('DELETE FROM uniqueid WHERE media_id = ? AND media_type = ?', (kodi_id, kodi_type))
