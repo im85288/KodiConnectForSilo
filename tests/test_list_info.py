@@ -66,3 +66,12 @@ def test_over_an_info_page_it_does_what_ok_does(page):
     page['labels'].update({'DBType': 'movie', 'DBID': '14'})
     page['info_page'] = True
     assert run(page) is None and page['ran'] == ['Action(Select)']
+
+
+def test_tv_cards_and_the_more_requests_card_keep_kodis_info(page):
+    page['labels'].update({'Property(home.type)': 'movie', 'Property(home.dbid)': '14',
+                           'Property(home.tv.play)': 'plugin://plugin.video.kodiconnectforsilo/?mode=iplayer&x=1'})
+    assert run(page) is None and page['ran'] == ['Action(Info)']
+    page['ran'][:] = []
+    page['labels'] = {'Property(home.request.more)': '1'}
+    assert run(page) is None and page['ran'] == ['Action(Info)']

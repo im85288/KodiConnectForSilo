@@ -156,6 +156,8 @@ def focused_title():
 
     def label(name):
         return xbmc.getInfoLabel(item % name)
+    if label('Property(home.tv.play)') or label('Property(home.request.more)'):
+        return None  # the TV page's cards and Requests' "more" card: OK doesn't open a page either
     tmdb = label('Property(home.request.tmdb)') or label('Property(silo.request.tmdb)')
     if tmdb.isdigit() and label('DBID') in ('', '0', '-1'):
         return 'request', label('Property(home.request.type)') or label('Property(silo.request.type)') or 'movie', tmdb
