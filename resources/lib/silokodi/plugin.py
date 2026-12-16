@@ -120,7 +120,13 @@ def run(argv):
     if mode == 'mark':
         return mark(params.get('type'), params.get('dbid'), params.get('action'))
     if mode == 'info':
-        return info(params.get('type'), params.get('dbid'))
+        # trail=keep: the same page again (after a trailer), with focus=<control>|<item> the
+        # card that played it focused (infotrail.py).
+        return info(params.get('type'), params.get('dbid'), how=params.get('trail') or 'fresh',
+                    restore=focus_param(params.get('focus')))
+    if mode == 'infoback':
+        # Back on an info page reached from another (Skyline's window 1194): that page again.
+        return info_back(base)
     if mode == 'playitem':
         return play_item(params.get('type') or '', params.get('dbid') or '')
     if mode == 'shuffle':
@@ -820,7 +826,7 @@ def request_listitem(card):
     return listitem
 
 
-def request_info(base, media_type, tmdb_id):
+def request_info(base, media_type, tmdb_id, how='fresh', restore=None):
     """Open a requestable title's info page with Silo's full details: cast,
     genres, network or studio, and its recommendations as More Like This."""
     summary = ask_service('command/request_detail', timeout=30, type=media_type, tmdb=tmdb_id)
@@ -850,6 +856,8 @@ def request_info(base, media_type, tmdb_id):
     # Its cast from these details (the plugin's cast list asked Silo again).
     info_lists(listitem, home_cards.cast_entries([dict(person, order=index) for index, person
                                                   in enumerate(summary.get('cast') or [])]), [])
+    from . import infotrail
+    infotrail.shown(listitem, {'mode': 'request_info', 'type': media_type, 'tmdb': tmdb_id}, how, restore)
     xbmcgui.Dialog().info(listitem)
 
 
@@ -1004,14 +1012,37 @@ def mark(kind, dbid, action):
     xbmcgui.Window(12003).setProperty('silo.marked', action)
 
 
-def info(kind, dbid):
+def focus_param(value):
+    """focus=<control>|<item> (item from 1, as Kodi's CurrentItem; blank for a
+    button) as infotrail.restore wants it, or None."""
+    control, _, item = (value or '').partition('|')
+    if not control.isdigit():
+        return None
+    return {'control': control, 'item': int(item) - 1 if item.isdigit() and int(item) > 0 else None}
+
+
+def info_back(base):
+    """Back on an info page reached from another: the page it came from,
+    with the card picked there focused (infotrail.py)."""
+    from . import infotrail
+    found = infotrail.back()
+    if not found:
+        return
+    page, restore = found
+    if page.get('mode') == 'request_info':
+        return request_info(base, page.get('type') or 'movie', page.get('tmdb') or '', how='back', restore=restore)
+    return info(page.get('type'), page.get('dbid'), how='back', restore=restore)
+
+
+def info(kind, dbid, how='fresh', restore=None):
     """Open a library title's info page, with the details a Silo-style skin
     shows. A skin's info page can't open another one itself (its More Like
-    This rail closes the page and asks for the next one here)."""
+    This rail closes the page and asks for the next one here). how and
+    restore: the trail Back follows (infotrail.shown)."""
     if kind not in ('movie', 'tvshow', 'episode', 'set') or not str(dbid or '').isdigit():
         return
     if kind == 'set':
-        return box_set_info(int(dbid))
+        return box_set_info(int(dbid), how, restore)
     details, show = details_of(kind, int(dbid))
     if not details:
         return
@@ -1047,6 +1078,8 @@ def info(kind, dbid):
             listitem.setProperty('silo.set_title', details.get('set') or '')
         info_lists(listitem, home_cards.cast_entries(details.get('cast')), home_cards.video_entries(videos))
         xbmcgui.Window(12003).clearProperty('silo.marked')
+        from . import infotrail
+        infotrail.shown(listitem, {'mode': 'info', 'type': kind, 'dbid': str(dbid)}, how, restore)
         xbmcgui.Dialog().info(listitem)
 
 
@@ -1064,7 +1097,7 @@ def info_lists(listitem, cast, videos):
         kodi.log_error('Info page rows not written: %s' % error)
 
 
-def box_set_info(set_id):
+def box_set_info(set_id, how='fresh', restore=None):
     """A box set's page (Kodi's movie set, from Silo's box set): its name,
     overview and art, '8 films' and '2001 – 2011', and Silo's Play: the first
     film, in release order, that's part-watched (Resume) or unwatched, else
@@ -1101,6 +1134,8 @@ def box_set_info(set_id):
     info_lists(listitem, [], [])  # no cast or videos: no plugin runs for them
     for name in ('silo.marked', 'silo.watchlist.for', 'silo.myrating.for'):
         xbmcgui.Window(12003).clearProperty(name)
+    from . import infotrail
+    infotrail.shown(listitem, {'mode': 'info', 'type': 'set', 'dbid': str(set_id)}, how, restore)
     xbmcgui.Dialog().info(listitem)
 
 

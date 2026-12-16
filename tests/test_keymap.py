@@ -9,8 +9,10 @@ from resources.lib.silokodi import keymap
 
 @pytest.fixture
 def kodi_home(tmp_path, monkeypatch):
-    """Kodi's userdata in tmp_path, the Skyline skin, the setting on."""
-    state = {'skin': keymap.SKIN, 'on': True}
+    """Kodi's userdata in tmp_path, the Skyline skin, the setting on; a
+    Skyline without the info page's Back window (infoback)."""
+    state = {'skin': keymap.SKIN, 'on': True, 'infoback': False}
+    monkeypatch.setattr(keymap, 'skin_has', lambda window_file: state['infoback'])
     monkeypatch.setattr(keymap.xbmcvfs, 'translatePath',
                         lambda path: path.replace('special://profile/', str(tmp_path) + '/'))
     monkeypatch.setattr(keymap.xbmcvfs, 'mkdirs', lambda path: os.makedirs(path, exist_ok=True))
@@ -42,3 +44,15 @@ def test_someone_elses_keymap_of_that_name_is_left_alone(kodi_home):
     state['on'] = False
     keymap.sync()
     assert target.read_bytes() == b'<keymap/>'
+
+
+def test_the_info_pages_back_comes_with_a_skyline_that_has_its_window(kodi_home):
+    target, state = kodi_home
+    back = target.parent / keymap.INFO_BACK_NAME
+    keymap.sync()
+    assert not back.exists()                          # an older Skyline: Kodi's own Back
+    state['infoback'] = True
+    assert keymap.sync() == {keymap.INFO_BACK_NAME: 'installed'}
+    assert keymap.INFO_BACK_MARK in back.read_bytes() and b'ActivateWindow(1194)' in back.read_bytes()
+    state['infoback'] = False                         # the skin went back to one without it
+    assert keymap.sync() == {keymap.INFO_BACK_NAME: 'removed'} and not back.exists()

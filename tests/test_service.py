@@ -406,3 +406,14 @@ def test_a_background_jobs_error_reaches_the_log(monkeypatch):
     assert logged and logged[0].startswith('broken failed:') and 'ZeroDivisionError' in logged[0]
     done = []
     assert kodi.background('fine', done.append, 'x').join() is None and done == ['x']
+
+
+def test_a_trailers_page_reopens_on_the_same_trail_with_what_played_it_focused(monkeypatch):
+    props, ran = {'trailer_focus': '71|3'}, []
+    monkeypatch.setattr(kodi, 'get_property', lambda key: props.get(key, ''))
+    monkeypatch.setattr(kodi, 'clear_property', lambda key: props.pop(key, None))
+    monkeypatch.setattr(service_module.xbmc, 'executebuiltin', ran.append, raising=False)
+    service_module.reopen_after_trailer('movie|42')
+    assert ran == ['RunPlugin(plugin://plugin.video.kodiconnectforsilo/'
+                   '?mode=info&type=movie&dbid=42&trail=keep&focus=71%7C3)']
+    assert 'trailer_focus' not in props

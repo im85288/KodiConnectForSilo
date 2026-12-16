@@ -277,7 +277,20 @@ def section_row(service, query):
     return {'items': items, 'title': title}
 
 
+def info_restore(service, query):
+    """An info page reopened along the trail (infotrail.py): focus the card
+    picked there once the page shows; on a thread, as it waits for the page."""
+    from . import infotrail
+    try:
+        wanted = json.loads(query.get('restore') or '{}')
+    except ValueError:
+        wanted = {}
+    if query.get('page') and isinstance(wanted, dict):
+        kodi.background('info-restore', infotrail.restore, query['page'], wanted)
+
+
 COMMANDS = {
+    'info_restore': info_restore,
     'signed_in': signed_in, 'profile_switched': profile_switched, 'signout': signout,
     'sync': sync('sync'), 'fullsync': sync('fullsync'), 'reset': sync('reset'), 'top10': top10,
     'tint': tint, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,

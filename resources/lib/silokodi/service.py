@@ -155,6 +155,17 @@ def sync_failure_notice(state, error, now):
     return state, True
 
 
+
+def reopen_after_trailer(trailer_from):
+    """The info page a trailer was played from (silokodi.trailer_return,
+    "<type>|<dbid>"), with the trail Back follows kept and the button or video
+    that played it focused (silokodi.trailer_focus, "<control>|<item>")."""
+    kind, _, dbid = trailer_from.partition('|')
+    focus = kodi.get_property('trailer_focus')
+    kodi.clear_property('trailer_focus')
+    xbmc.executebuiltin('RunPlugin(plugin://plugin.video.kodiconnectforsilo/?%s)' % urlencode(
+        {'mode': 'info', 'type': kind, 'dbid': dbid, 'trail': 'keep', 'focus': focus}))
+
 class Player(xbmc.Player):
     def __init__(self, service):
         xbmc.Player.__init__(self)
@@ -260,9 +271,7 @@ class Player(xbmc.Player):
         trailer_from = kodi.get_property('trailer_return')
         if trailer_from:
             kodi.clear_property('trailer_return')
-            kind, _, dbid = trailer_from.partition('|')
-            xbmc.executebuiltin('RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=info&type=%s&dbid=%s)'
-                                % (kind, dbid))
+            reopen_after_trailer(trailer_from)
             self.service.later(TRAILER_COVER_MAX, kodi.clear_property, 'trailer_playing')
         session = self.service.playback.on_stopped(self.last_time)
         if session:
@@ -863,9 +872,7 @@ class Service(object):
         trailer_from = kodi.get_property('trailer_return')
         if trailer_from:
             kodi.clear_property('trailer_return')
-            kind, _, dbid = trailer_from.partition('|')
-            xbmc.executebuiltin('RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=info&type=%s&dbid=%s)'
-                                % (kind, dbid))
+            reopen_after_trailer(trailer_from)
         self.later(TRAILER_COVER_MAX, kodi.clear_property, 'trailer_playing')
 
     def wait_while_playing(self):

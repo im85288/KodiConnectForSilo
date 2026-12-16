@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Silo Skyline: info page Back. Copy to userdata/keymaps/ (named to load after
+     other keymaps, which it overrides only for this key):
+       Back       on an info page, Skyline's window 1194: on a page reached from
+                  another (More Like This, a box set's films, an episode's Show,
+                  a person's titles), that page again with the card picked
+                  focused (KodiConnectForSilo's infoback); otherwise Kodi's own
+                  Back. KodiConnectForSilo installs this only while the skin
+                  has that window. -->
+<keymap>
+  <movieinformation>
+    <keyboard>
+      <backspace>ActivateWindow(1194)</backspace>
+      <browser_back>ActivateWindow(1194)</browser_back>
+    </keyboard>
+    <remote>
+      <back>ActivateWindow(1194)</back>
+    </remote>
+  </movieinformation>
+</keymap>
