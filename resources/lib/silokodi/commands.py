@@ -48,6 +48,7 @@ def profile_switched(service, query):
     # Another profile: its own rows, requests and watch states.
     service.store.reload()
     service.stop_listener()
+    service.forget_rows()
     service.db.set_meta('history_since', None)  # its own watch history, from the start
     service.enqueue('layout')
     service.next_sync = 0

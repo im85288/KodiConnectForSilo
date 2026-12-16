@@ -1053,6 +1053,7 @@ def publishing_service(monkeypatch, props, folder):
     import threading
     service.db, service.home_cards, service.cards_lock = Db(), {}, threading.Lock()
     service.discover_rows, service.cards_published, service.priority_cards = {}, 0, False
+    service.kept_rows = {}
     service.page_sources = {'home': [('row%d' % n, None) for n in range(1, 21)], 'requests': [],
                             'movies': [('m%d' % n, '1') for n in range(1, 7)],
                             'series': [('s%d' % n, '2') for n in range(1, 7)]}
@@ -1062,7 +1063,7 @@ def publishing_service(monkeypatch, props, folder):
     service.row_titles = {}
     asked = []
 
-    def page_cards(page, row_id, library_id):
+    def page_cards(page, row_id, library_id, keep=False, reused=None):
         asked.append((page, row_id, library_id))
         return [{'type': 'movie', 'label': row_id}]
     service.page_cards = page_cards
@@ -1092,7 +1093,7 @@ def test_every_row_a_skin_has_slots_for_is_published(monkeypatch, tmp_path):
     service.publish_home_cards()
     assert sorted(tmp_path.iterdir()) == first
     stale = props['silo.home.5.file']
-    service.page_cards = lambda page, row_id, library_id: [{'type': 'movie', 'label': row_id + ' new'}]
+    service.page_cards = lambda page, row_id, library_id, **kwargs: [{'type': 'movie', 'label': row_id + ' new'}]
     service.publish_home_cards()
     assert props['silo.home.5.file'] != stale and os.path.exists(stale)  # a list may still read it
     service.publish_home_cards()
@@ -1109,6 +1110,39 @@ def test_a_stops_publish_asks_only_for_continue_watching_and_keeps_the_rest(monk
     service.publish_home_cards()
     assert sorted(asked) == [('home', 'row1', None), ('series', 's1', '2')]
     assert props == before  # the others kept what they showed, none cleared
+
+
+def test_rows_whose_titles_change_only_with_the_catalog_keep_silos_answer(monkeypatch, tmp_path):
+    from resources.lib.silokodi import service as service_module
+    props = {}
+    service, asked = publishing_service(monkeypatch, props, tmp_path)
+    service.layout.update({'silo.home.3.type': 'collection', 'silo.home.4.type': 'recently_added',
+                           'silo.home.5.type': 'custom_filter', 'silo.home.6.type': 'seasonal_themed'})
+    silo = []
+    service.widget_items = lambda row_id, library_id=None: silo.append(row_id) or [{'type': 'movie', 'kodi_id': 1}]
+
+    def page_cards(page, row_id, library_id, keep=False, reused=None):
+        items = service.silo_row(row_id, library_id, keep, reused)
+        return [{'type': 'movie', 'label': '%s %d' % (row_id, len(items))}]
+    service.page_cards = page_cards
+    now = [1000.0]
+    monkeypatch.setattr(service_module.time, 'time', lambda: now[0])
+    service.publish_home_cards()
+    assert {'row3', 'row4', 'row6'} <= set(silo)
+    del silo[:]
+    now[0] += 60
+    service.publish_home_cards()  # a library update: a resume point, a watched flag
+    assert not {'row3', 'row4', 'row6'} & set(silo)  # kept: only the catalog changes them
+    assert {'row1', 'row2', 'row5'} <= set(silo)  # Continue Watching, Because You Watched, a filter: asked
+    assert props['silo.home.3.1.label'] == 'row3 1'  # the cards built again from the kept answer
+    del silo[:]
+    now[0] += service_module.ROW_KEEP
+    service.publish_home_cards()
+    assert 'row3' in silo  # kept no longer than ROW_KEEP
+    del silo[:]
+    service.forget_rows()  # another profile
+    service.publish_home_cards()
+    assert 'row3' in silo
 
 
 def test_rows_wait_for_playback_to_stop_before_reloading(monkeypatch):

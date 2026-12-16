@@ -96,6 +96,16 @@ CARD_WORKERS = 8
 # change, and Discover's dozen rows were most of each publish's time.
 # Yours rows, searches and More Like This are always asked for.
 DISCOVER_KEEP = 1800
+# A published row whose titles change only with Silo's catalog (a list, a
+# collection, a season's theme, what's newest): Silo's answer is kept this long
+# and its cards are built again from Kodi's details each publish (watched,
+# progress). Home's rows publish after every library update (a resume point, a
+# watched flag), and asking for all 31 took about 4 s each time, one row (IMDb
+# Popular Shows) 2.2-2.6 s on its own. A catalog change, or another profile,
+# drops what's kept. Continue Watching, Because You Watched, Recommended for You,
+# custom filters (they may test watched) and Random are always asked for.
+KEPT_SECTIONS = ('collection', 'seasonal_themed', 'recently_added', 'recently_released')
+ROW_KEEP = 1800
 # preload_pictures: the longest wait for Kodi to have a card's new picture, a
 # moment more to load it, and how long it stays up for the rows to take it.
 PRELOAD_WAIT = 2.5
@@ -411,6 +421,7 @@ class Service(object):
         self.rows_refreshed = 0  # when they last did
         self.priority_cards = False  # a stop's publish (Continue Watching) runs: rows reload after it
         self.discover_rows = {}  # (page, row id, library id) -> (when, cards): DISCOVER_KEEP
+        self.kept_rows = {}  # (row id, library id) -> (when, Silo's items): KEPT_SECTIONS, ROW_KEEP
         self.cards_lock = threading.Lock()
         self.preloads = 0  # preload_pictures' rounds: a later one keeps its pictures up
         self.native_counts = {}  # (Kodi library row path, refresh token) -> has items
@@ -634,7 +645,10 @@ class Service(object):
         if now >= self.next_save and self.details.dirty:
             self.next_save = now + DETAILS_SAVE_INTERVAL
             self.save_details()
-        for task in self.library_events.due() + self.item_events.due():
+        catalog = self.library_events.due() + self.item_events.due()
+        if catalog:
+            self.kept_rows.clear()  # their titles may have changed
+        for task in catalog:
             self.enqueue(task)
         if self.personal_events.due():
             self.personal_due = True
@@ -1751,6 +1765,8 @@ class Service(object):
         retitled = False
 
         took = {}
+        keep = set()  # the jobs whose Silo answer may be kept (KEPT_SECTIONS)
+        reused = []  # the rows built from a kept answer
 
         urgent = self.priority_cards
 
@@ -1763,7 +1779,7 @@ class Service(object):
                 return kept[1]
             row_started = time.time()
             try:
-                cards = self.page_cards(page, row_id, library_id)
+                cards = self.page_cards(page, row_id, library_id, keep=job in keep, reused=reused)
             except (ApiError, requests.RequestException) as error:
                 kodi.log_warning('%s row %s: %s' % (page, row_id, error))
                 return None
@@ -1780,6 +1796,9 @@ class Service(object):
             jobs = [None if urgent and (self.layout or {}).get('silo.%s.%d.type' % (page, row))
                     not in NEXT_EPISODE_SECTIONS else (page, row_id, library_id)
                     for row, (row_id, library_id) in enumerate(sources[:PUBLISHED_ROWS[page]], 1)]
+            keep.update((page, row_id, library_id)
+                        for row, (row_id, library_id) in enumerate(sources[:PUBLISHED_ROWS[page]], 1)
+                        if (self.layout or {}).get('silo.%s.%d.type' % (page, row)) in KEPT_SECTIONS)
             with ThreadPoolExecutor(CARD_WORKERS) as pool:
                 fetched = list(pool.map(fetch, jobs))
             for row, cards in enumerate(fetched, 1):
@@ -1819,10 +1838,11 @@ class Service(object):
         self.home_cards = props
         self.db.set_meta('home_cards', props)
         self.cards_published = time.time()
-        slowest = max(took, key=took.get) if took else None
-        kodi.log('Rows published (%d values changed) in %.1f s; %d rows asked for%s'
-                 % (changed, time.time() - started, len(took),
-                    ', slowest %s %s %.1f s' % (slowest[0], slowest[1], took[slowest]) if slowest else ''))
+        asked = {job: seconds for job, seconds in took.items() if (job[1], job[2] or None) not in reused}
+        slowest = max(asked, key=asked.get) if asked else None
+        kodi.log('Rows published (%d values changed) in %.1f s; %d rows asked for, %d kept%s'
+                 % (changed, time.time() - started, len(asked), len(reused),
+                    ', slowest %s %s %.1f s' % (slowest[0], slowest[1], asked[slowest]) if slowest else ''))
 
     def row_folder(self, create=True):
         """Where rows past a skin's inline ones are written (rows.file_row_properties)."""
@@ -1862,9 +1882,10 @@ class Service(object):
         kodi.log_debug('Preloaded %d card pictures in %.1f s%s' % (
             len(pictures), time.time() - started, ' (%d not cached)' % len(waiting) if waiting else ''))
 
-    def page_cards(self, page, row_id, library_id):
+    def page_cards(self, page, row_id, library_id, keep=False, reused=None):
         """One row's cards: library titles with their cached details; on the
-        Requests page, titles Silo can request too."""
+        Requests page, titles Silo can request too. With keep, Silo's answer
+        for the row is kept ROW_KEEP (its key added to reused when it was)."""
         if page == 'requests' and row_id.startswith('brands:'):
             kind = row_id[len('brands:'):]
             return [home_cards.brand_card(item, BRAND_ROWS[kind], self.brand_picture(BRAND_ROWS[kind], item))
@@ -1872,7 +1893,7 @@ class Service(object):
         if page == 'requests':
             entries = [(card.get('kind'), card.get('kodi_id'), card) for card in self.request_cards(row_id)]
         else:
-            entries = [(item['type'], item['kodi_id'], item) for item in self.widget_items(row_id, library_id)]
+            entries = [(item['type'], item['kodi_id'], item) for item in self.silo_row(row_id, library_id, keep, reused)]
         cards = []
         for kind, kodi_id, source in entries[:home_cards.FILE_CARDS]:
             if not kodi_id:
@@ -1904,6 +1925,25 @@ class Service(object):
                 if placed and number <= home_cards.PLACES:
                     card['place'] = str(number)
         return cards
+
+    def silo_row(self, row_id, library_id, keep=False, reused=None):
+        """Silo's answer for a published row (widget_items), kept ROW_KEEP when
+        keep (KEPT_SECTIONS): the cards are built from it again each time."""
+        key = (str(row_id), library_id or None)
+        kept = self.kept_rows.get(key) if keep else None
+        if kept and time.time() - kept[0] < ROW_KEEP:
+            if reused is not None:
+                reused.append(key)
+            return kept[1]
+        items = self.widget_items(row_id, library_id)
+        if keep:
+            self.kept_rows[key] = (time.time(), items)
+        return items
+
+    def forget_rows(self):
+        """Every kept row (another profile's are its own)."""
+        self.kept_rows.clear()
+        self.discover_rows.clear()
 
     def publish_playing(self, content_id):
         """The playing title's details as a Silo-style skin's hero and info
