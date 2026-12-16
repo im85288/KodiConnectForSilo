@@ -143,6 +143,30 @@ def home_title():
     return None, None
 
 
+def focused_title():
+    """The title under the focus for Info (listinfo) on Skyline's Home, Movies,
+    Series and list pages: ('request', type, tmdb) for a title Silo hasn't got,
+    ('info', type, dbid) for a library title or box set, else None (a button,
+    a channel, a match...). A card Skyline publishes carries home.type and
+    home.dbid; one of Kodi's own lists, its DBType and DBID."""
+    focused = xbmc.getInfoLabel('System.CurrentControlId')
+    if not focused.isdigit() or not xbmc.getCondVisibility('Integer.IsGreater(Container(%s).NumItems,0)' % focused):
+        return None
+    item = 'Container(%s).ListItem.%%s' % focused
+
+    def label(name):
+        return xbmc.getInfoLabel(item % name)
+    tmdb = label('Property(home.request.tmdb)') or label('Property(silo.request.tmdb)')
+    if tmdb.isdigit() and label('DBID') in ('', '0', '-1'):
+        return 'request', label('Property(home.request.type)') or label('Property(silo.request.type)') or 'movie', tmdb
+    kind, dbid = label('Property(home.type)'), label('Property(home.dbid)')
+    if not kind:
+        kind, dbid = label('DBType'), label('DBID')
+    if kind in LIBRARY_TYPES + ('set',) and dbid.isdigit() and int(dbid) > 0:
+        return 'info', kind, dbid
+    return None
+
+
 def home_play():
     """Skyline's Play/Pause key on Home, Movies and Series (zz_skyline_home.xml):
     a library title's card plays as the hero's Play plays it (a film from where
