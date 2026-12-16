@@ -113,9 +113,10 @@ the same properties.
   UHD and English feeds first) and My teams (your teams' matches, and their next fixture from TheSportsDB
   before the guide lists it), as `silo.tv.<n>.<card>.<field>`; the last channel watched plays behind the page,
   following the card you rest on. A match yet to start can have a reminder.
-- **Keys:** with Skyline as the skin, the add-on installs keymaps in `userdata/keymaps`: Live TV's (as
-  TiviMate's), the player's (Back on the pause screen) and Home's (the context menu key on a Continue
-  Watching card), and takes them away for any other skin.
+- **Keys:** with Skyline as the skin, the add-on installs keymaps in `userdata/keymaps`: Live TV's (OK the
+  overlay, long OK the guide, Left recent channels, Right the mini guide), the player's (Back stops, or
+  dismisses the pause screen), Home's (Menu and long OK open Silo's menu on every Skyline page) and the info
+  page's Back (to the page it was reached from), and takes them away for any other skin.
 
 ## Settings
 

@@ -275,11 +275,11 @@ msgid "See all"
 msgstr ""
 
 msgctxt "#30166"
-msgid "Live TV keys as TiviMate (Skyline)"
+msgid "Skyline's Live TV keys"
 msgstr ""
 
 msgctxt "#30167"
-msgid "While Live TV plays in the Skyline skin: OK shows recent channels, Up and Down change channel, Left and Right go back to the channel watched before."
+msgid "While Live TV plays in the Skyline skin: OK opens the overlay (what's on, recent channels, on now and coming up) and a long OK the TV guide. Up and Down change channel, Left opens recent channels with the one watched before chosen, Right opens the mini guide, and Menu the programme's options."
 msgstr ""
 
 msgctxt "#30168"
