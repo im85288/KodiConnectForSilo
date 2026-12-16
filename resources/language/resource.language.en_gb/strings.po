@@ -59,11 +59,11 @@ msgid "Playback"
 msgstr ""
 
 msgctxt "#30021"
-msgid "Highest resolution this TV shows"
+msgid "Highest resolution of this TV"
 msgstr ""
 
 msgctxt "#30022"
-msgid "HDR this TV shows"
+msgid "HDR on this TV"
 msgstr ""
 
 msgctxt "#30023"
@@ -708,4 +708,28 @@ msgstr ""
 
 msgctxt "#30293"
 msgid "When the doorbell rings, show its picture in the corner over whatever is on. OK watches it live; what you were watching carries on afterwards."
+msgstr ""
+
+msgctxt "#30294"
+msgid "Silo will show you titles like this again"
+msgstr ""
+
+msgctxt "#30295"
+msgid "Signed out of Silo"
+msgstr ""
+
+msgctxt "#30296"
+msgid "Brings Kodi's library up to date with Silo now, instead of waiting for the next automatic sync."
+msgstr ""
+
+msgctxt "#30297"
+msgid "Picks which of your Silo libraries appear in Kodi."
+msgstr ""
+
+msgctxt "#30298"
+msgid "Rewrites every Silo title in Kodi's library from Silo. Try this if details or pictures look out of date."
+msgstr ""
+
+msgctxt "#30299"
+msgid "Removes every Silo title from Kodi's library and adds them back, which takes a few minutes. A last resort, when Sync now and Rewrite every item haven't helped."
 msgstr ""

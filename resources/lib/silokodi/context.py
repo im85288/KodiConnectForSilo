@@ -247,8 +247,8 @@ def _not_interested(content_id, marked):
     answer = ask_service('command/not_interested', timeout=20, id=content_id, on='1' if marked else '0')
     if answer.get('error'):
         kodi.notify(answer['error'])
-    elif marked:
-        kodi.notify(kodi.string(30209))
+    else:
+        kodi.notify(kodi.string(30209 if marked else 30294))
 
 
 def _dismiss(kind, dbid):

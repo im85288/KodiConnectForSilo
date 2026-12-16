@@ -239,8 +239,10 @@ def run_silo(key, target):
     elif key == 'dismiss':
         context._dismiss(target['type'], target['dbid'])
     elif key in ('watchlist_add', 'watchlist_remove'):
-        ask_service('command/watchlist', timeout=20, id=target['content_id'],
-                    add='1' if key == 'watchlist_add' else '0')
+        answer = ask_service('command/watchlist', timeout=20, id=target['content_id'],
+                             add='1' if key == 'watchlist_add' else '0')
+        if answer.get('error'):
+            kodi.notify(answer['error'])  # as the info page's button
     elif key == 'rate':
         xbmc.executebuiltin('RunPlugin(%s?mode=rate&id=%s&current=%s)' % (plugin, target['content_id'],
                                                                          target.get('rating') or 0))

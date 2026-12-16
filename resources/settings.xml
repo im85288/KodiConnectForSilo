@@ -38,25 +38,25 @@
         </setting>
       </group>
       <group id="2">
-        <setting id="sync_now" type="action" label="30014">
+        <setting id="sync_now" type="action" label="30014" help="30296">
           <level>0</level>
           <data>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=sync)</data>
           <constraints><allowempty>true</allowempty></constraints>
           <control type="button" format="action"><close>true</close></control>
         </setting>
-        <setting id="choose_libraries" type="action" label="30013">
+        <setting id="choose_libraries" type="action" label="30013" help="30297">
           <level>0</level>
           <data>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=libraries)</data>
           <constraints><allowempty>true</allowempty></constraints>
           <control type="button" format="action"><close>true</close></control>
         </setting>
-        <setting id="full_sync" type="action" label="30015">
+        <setting id="full_sync" type="action" label="30015" help="30298">
           <level>1</level>
           <data>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=fullsync)</data>
           <constraints><allowempty>true</allowempty></constraints>
           <control type="button" format="action"><close>true</close></control>
         </setting>
-        <setting id="reset" type="action" label="30016">
+        <setting id="reset" type="action" label="30016" help="30299">
           <level>2</level>
           <data>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=reset)</data>
           <constraints><allowempty>true</allowempty></constraints>

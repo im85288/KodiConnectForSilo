@@ -353,7 +353,8 @@ def switch_profile():
 def sign_out():
     if not xbmcgui.Dialog().yesno('KodiConnectForSilo', kodi.string(30108)):
         return
-    ask_service('command/signout', timeout=20)
+    answer = ask_service('command/signout', timeout=20)
+    kodi.notify(answer['error'] if answer.get('error') else kodi.string(30295))
 
 
 def command(name):
