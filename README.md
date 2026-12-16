@@ -203,6 +203,31 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.54.0 (2026-12-16)
+- **Info opens Silo's page everywhere:** Kodi's own Info on a list filled from a path (Browse, Search, Collection, a
+  person's titles, Home's lower rows) opened its bare dialog, with no badges, Watchlist or More Like This. The Info
+  key now runs `mode=listinfo`: a library title or box set opens Silo's page, a title Silo hasn't got its request
+  page, anything else Kodi's Info. The TV page's cards and the more-requests card keep Kodi's Info, as OK does.
+- **Back on an info page returns to where you were:** Kodi can't open an info page over another, so More Like This,
+  a box set's films, an episode's Show and a person's titles close the page and open the next, and Back went Home.
+  `infotrail.py` keeps a trail of the pages left that way and Skyline 0.52.0's window 1194 sends Back along it
+  (`mode=infoback`), with the picked card focused again. The Back keymap is installed only while the skin has 1194.
+- **Silo's menu on every Skyline page:** Menu and a held OK on a title in Browse, Search, Collection and a person's
+  titles open Silo's side panel (Watchlist, Rate, Mark watched, Not interested) with Kodi's menu under More options;
+  the remote's long OK is mapped wherever the keyboard's is.
+- **Main rating follows Skyline's rating switches:** Kodi sorts by a title's main rating (Browse's Rating sort, More
+  Like This), which was always IMDb's. It's now the first source the skin shows (`skinoptions.rating_order`); when
+  the switches change, every title switches over in one update per table (0.3 s on the Ugoos).
+- **Times follow Kodi's region clock:** every time of day the add-on writes (Live TV's banner and overlay, the TV
+  page, Sports, the match centre) uses `kodi.clock`, so a 12-hour region reads 9:05 PM, as the skin's own times do.
+  Time left is worded one way (`mapping.seconds_left`): "35 min left", "2 h 30 min left".
+- **Wording:** the side panel words actions as Skyline's buttons do (Mark watched, Rate, More options, Remind me,
+  Start over); episode codes are S1 E5 everywhere; the TV page's row titles are Title Case; duplicate strings merged.
+- **Plain error messages:** Silo's errors reach the viewer as sentences ("Silo can't be reached...", "Silo said no:
+  ..."), the raw error in Kodi's log; the service answering with an error no longer says to restart Kodi.
+- **Settings:** one theme music switch (Skyline's settings switch the add-on's own); the Live TV keys setting
+  describes today's keys; the dead "Live sport groups" setting is gone.
+
 ### v0.53.2 (2026-12-16)
 - **Home's catalog rows kept for 30 minutes:** a library update (a resume point, a watched flag) asked Silo for all
   31 of Home's rows again, about 4 s of requests, often to change two values. Rows whose titles change only with
