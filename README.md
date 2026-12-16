@@ -202,6 +202,16 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.53.2 (2026-12-16)
+- **Home's catalog rows kept for 30 minutes:** a library update (a resume point, a watched flag) asked Silo for all
+  31 of Home's rows again, about 4 s of requests, often to change two values. Rows whose titles change only with
+  Silo's catalog (collection, seasonal_themed, recently_added, recently_released: 14 of Home's 18) now keep Silo's
+  answer for `ROW_KEEP`, as Discover's rows do; their cards are still built from Kodi's details each time, so
+  watched and progress stay current. A catalog change from Silo, or another profile, drops what is kept.
+- **Custom rows listed once:** Skin Shortcuts adds `&reload=...` to an add-on widget's address, so one row was kept
+  under two addresses and listed twice on every refresh (2.0-3.4 s of the other add-on's Python on the Ugoos). Rows
+  are now kept by their address with the reload value emptied.
+
 ### v0.53.1 (2026-12-15)
 - **Python kept between calls:** `reuselanguageinvoker` (in the `xbmc.addon.metadata` extension, where Kodi reads it).
   A plugin call no longer starts Python and loads the add-on's code each time (0.22 s on the Ugoos): an info page
