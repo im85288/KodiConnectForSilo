@@ -117,6 +117,29 @@ the same properties.
   overlay, long OK the guide, Left recent channels, Right the mini guide), the player's (Back stops, or
   dismisses the pause screen), Home's (Menu and long OK open Silo's menu on every Skyline page) and the info
   page's Back (to the page it was reached from), and takes them away for any other skin.
+- **Cameras** (with a camera server set): `silokodi.cam.count` and `silokodi.cam.<n>.id` / `.name` / `.kind` /
+  `.image`, for Skyline's Cameras page (window 1185) and doorbell panel (window 1196, `silokodi.cam.door.*`).
+  See Cameras below.
+
+## Cameras
+
+Home cameras, as the Home app shows them on an Apple TV. The add-on talks to a camera server on your network
+(Settings -> Cameras -> Camera server), which needs:
+
+- `/cameras.json`: `{"cameras": [{"id", "name", "kind" ("camera" or "doorbell"), "live"}]}`, `live` being an
+  address Kodi can play (RTSP, HTTP);
+- `/grid.ts`: every camera in one live video, MPEG-TS over HTTP, 1920x1080, the cameras three a row in 576x324
+  tiles from (72, 216), 24 px apart (Skyline draws their names and focus there);
+- `/still/<id>.jpg`: a camera's newest still, with its age in seconds in `X-Still-Age`; `?cached=1` for the
+  last one kept, without starting the camera;
+- `/events?after=<n>&wait=<s>`: `{"events": [{"kind": "ring", "camera", "name", "at"}], "last"}`, held up to
+  `wait` seconds until there is one.
+
+The author's runs FFmpeg over Scrypted's rebroadcast streams, with a Scrypted script posting the doorbell's
+rings. Kodi plays one video at a time, hence the server's grid: Skyline's Cameras page plays it behind the
+page, with each camera's last still until its picture comes. OK plays a camera full screen; Back returns to its
+tile. A ring opens the doorbell panel over whatever is on (waking the screensaver) for 30 s, with the
+doorbell's still twice a second; Watch live plays it, then starts again what was playing, where it was.
 
 ## Settings
 
@@ -136,6 +159,8 @@ the same properties.
 - **Playback -> Top 10 rows** chooses which Home rows Skyline numbers, as Netflix's Top 10 (Skyline's own
   settings open the same choice). Until you choose: rows titled Trending This Week or IMDb Popular.
 - **Playback -> Theme music on show pages** (on by default; Skyline's skin settings turn it off too).
+- **Cameras -> Camera server** (with Skyline): the address of your camera server (see Cameras); empty, no
+  camera button. **Show the doorbell panel** turns the panel off.
 - **Sync -> Choose libraries** limits which Silo libraries are synced.
 - **Sync -> Rewrite every item** re-fetches every title (use after changing the relay port).
 - **Sync -> Remove all Silo items** removes everything this add-on wrote to the Kodi library.
@@ -202,6 +227,18 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 `datetime.strptime` after its first use, so dates are parsed by hand.
 
 ## Changes
+
+### v0.55.0 (2026-12-16)
+- **Cameras (Skyline 0.53.0):** with a camera server set (Settings -> Cameras), Skyline's bar has a camera
+  button. Its page plays every camera live at once: Kodi plays one video at a time, so the server makes one grid
+  video, played in the page's video window, and the page draws each camera's name and the focus over its tile,
+  with its last still until the grid's picture comes. OK plays a camera full screen; Back (Skyline's or Kodi's
+  own) comes back to its tile and the grid starts again. A page left 10 minutes untouched goes Home, as a
+  playing video holds off the screensaver; a grid left playing without its page is stopped.
+- **Doorbell panel:** the service waits on the server's `/events`; a ring opens a panel top right over
+  whatever is on, waking the screensaver, with the doorbell's still twice a second for 30 s. Watch live plays the
+  doorbell, and once it stops, what was playing starts again where it was (a film or episode at its time, a
+  channel retuned).
 
 ### v0.54.0 (2026-12-16)
 - **Info opens Silo's page everywhere:** Kodi's own Info on a list filled from a path (Browse, Search, Collection, a
