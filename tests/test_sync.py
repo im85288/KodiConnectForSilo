@@ -1642,3 +1642,15 @@ def test_main_rating_follows_the_skins_switches(syncer, open_kodi, kodi_db_path,
     assert mapping.ratings({'rating_imdb': 8.7, 'rating_tmdb': 8, 'rating_rt_critic': 91},
                            ('themoviedb', 'rottentomatoes', 'imdb')) \
         == [('themoviedb', 8.0, 0), ('rottentomatoes', 9.1, 0), ('imdb', 8.7, 0)]
+
+
+def test_an_info_pages_also_in_row_is_poster_cards_that_open_their_collection(tmp_path):
+    folder = str(tmp_path)
+    entries = rows_module.also_in_entries([{'id': 'c1', 'title': 'Marvel', 'count': 30, 'poster': 'http://s/p.jpg',
+                                            'library': '2'}])
+    with open(rows_module.info_list_path(folder, 'also', entries), encoding='utf-8') as handle:
+        lines = handle.read().splitlines()
+    opens = ('plugin://plugin.video.kodiconnectforsilo/?mode=widget&section=collection&library=2&collection=c1'
+             '&title=Marvel')
+    assert lines[1:7] == ['#EXTINF:-1,Marvel', '#KODIPROP:home.type=collection', '#KODIPROP:home.art.poster=http://s/p.jpg',
+                          '#KODIPROP:home.card.sub=30 titles', '#KODIPROP:silo.open=' + opens, opens]

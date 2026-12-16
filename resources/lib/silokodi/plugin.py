@@ -1075,7 +1075,7 @@ def info(kind, dbid, how='fresh', restore=None):
     if item:
         url, listitem, _ = item
         listitem.setPath(url)
-        videos = []
+        videos, also = [], None
         content_id = mapping.content_id_from_path(url)
         if not content_id and kind == 'tvshow':
             # A show opens from its library path (videodb://), which has no
@@ -1084,8 +1084,9 @@ def info(kind, dbid, how='fresh', restore=None):
                     or {}).get('tvshowdetails') or {}
             content_id = mapping.content_id_from_path(show.get('file') or '')
         if content_id:
-            extra = ask_service('command/tint', timeout=5, id=content_id, videos=1)
+            extra = ask_service('command/tint', timeout=5, id=content_id, videos=1, also_in=1)
             videos = extra.get('videos') or []
+            also = extra.get('also_in')
             listitem.setProperty('silo.tint', extra.get('tint') or '')
             # A Silo-style skin's Trailer button plays this through the YouTube
             # add-on (or offers to install it); its Watchlist button toggles.
@@ -1101,22 +1102,26 @@ def info(kind, dbid, how='fresh', restore=None):
             # Its box set (Silo's, as Kodi's movie set), for the page's row of the set's films.
             listitem.setProperty('silo.set_id', str(details['setid']))
             listitem.setProperty('silo.set_title', details.get('set') or '')
-        info_lists(listitem, home_cards.cast_entries(details.get('cast')), home_cards.video_entries(videos))
+        info_lists(listitem, home_cards.cast_entries(details.get('cast')), home_cards.video_entries(videos),
+                   None if also is None else home_cards.also_in_entries(also))
         xbmcgui.Window(12003).clearProperty('silo.marked')
         from . import infotrail
         infotrail.shown(listitem, {'mode': 'info', 'type': kind, 'dbid': str(dbid)}, how, restore)
         xbmcgui.Dialog().info(listitem)
 
 
-def info_lists(listitem, cast, videos):
-    """The info page's Cast & Crew and Trailers & More rows as files (a
-    Silo-style skin lists silo.cast_file and silo.videos_file), so they show
-    with the page: listed by the plugin, each waited for its own Python."""
+def info_lists(listitem, cast, videos, also=None):
+    """The info page's Cast & Crew, Trailers & More and Also In rows as
+    files (a Silo-style skin lists silo.cast_file, silo.videos_file and
+    silo.also_file), so they show with the page: listed by the plugin, each
+    waited for its own Python. also None: not known, the skin asks the plugin."""
     folder = os.path.join(kodi.profile_dir(), 'info')
     try:
         os.makedirs(os.path.join(folder, home_cards.EMPTY), exist_ok=True)
         listitem.setProperty('silo.cast_file', home_cards.info_list_path(folder, 'cast', cast))
         listitem.setProperty('silo.videos_file', home_cards.info_list_path(folder, 'videos', videos))
+        if also is not None:
+            listitem.setProperty('silo.also_file', home_cards.info_list_path(folder, 'also', also))
         home_cards.prune_info_files(folder)
     except OSError as error:  # the skin lists them through the plugin instead
         kodi.log_error('Info page rows not written: %s' % error)

@@ -93,6 +93,12 @@ def tint(service, query):
             answer['videos'] = service.title_videos(item.get('content_id') or query.get('id'), item)
         except SILO_ERRORS:
             pass
+    if query.get('also_in') == '1':
+        # Its Also In row, with the rest (one call from the info page).
+        try:
+            answer['also_in'] = service.also_in(item.get('content_id') or query.get('id'))
+        except SILO_ERRORS:
+            pass
     if item.get('type') in ('movie', 'series'):
         try:
             answer['watchlist'] = 'true' if service.client.in_watchlist(item['content_id']) else 'false'

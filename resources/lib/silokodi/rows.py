@@ -19,7 +19,7 @@ open its info page; a title Silo can request has `request.type` and
 import hashlib
 import os
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from . import mapping
 
@@ -325,6 +325,21 @@ def cast_entries(cast):
     return [(person.get('name') or '', '%s?mode=person&name=%s' % (PLUGIN_PATH, quote(person.get('name') or '')),
              {'silo.role': person.get('role') or '', 'silo.thumb': person.get('thumbnail') or ''})
             for person in people]
+
+
+def also_in_entries(cards):
+    """The collections a title is in (sync.also_in_cards) as the info page's
+    Also In row: poster cards (home.* as Home's file rows) that open the
+    collection's titles (silo.open; a playlist's item has no folder path)."""
+    entries = []
+    for card in cards or []:
+        query = urlencode({'mode': 'widget', 'section': 'collection', 'library': card['library'],
+                           'collection': card['id'], 'title': card['title']})
+        entries.append((card['title'], PLUGIN_PATH + '?' + query,
+                        {'home.type': 'collection', 'home.art.poster': card.get('poster') or '',
+                         'home.card.sub': '%d titles' % (card.get('count') or 0),
+                         'silo.open': PLUGIN_PATH + '?' + query}))
+    return entries
 
 
 def video_entries(videos):
