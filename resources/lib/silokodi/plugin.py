@@ -66,10 +66,11 @@ def run(argv):
     mode = params.get('mode')
     if mode == 'play':
         return play(handle, params, len(argv) > 3 and argv[3] == 'resume:true')
-    if mode == 'personmenu':
-        # Skyline's person page's context menu key (zz_skyline_home.xml).
-        from .context import person_menu
-        return person_menu()
+    if mode in ('listmenu', 'personmenu'):
+        # Menu or long OK on Skyline's list pages: Browse, Search, Collection and
+        # the person page (zz_skyline_home.xml; personmenu, its older name).
+        from .context import list_menu
+        return list_menu()
     if mode == 'homeplay':
         # Skyline's Play/Pause key on Home, Movies and Series (zz_skyline_home.xml).
         from .context import home_play

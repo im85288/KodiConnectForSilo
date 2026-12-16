@@ -160,11 +160,12 @@ def home_tint():
     return ''
 
 
-def open_silo(kind, dbid, watched, dismissable, playable=False):
+def open_silo(kind, dbid, watched, dismissable, playable=False, more=False):
     """Open the panel for a Silo title's card (Home's rows, or Kodi's own lists'
     Silo menu): Silo's card menu as the side panel; playable (the info page's
-    episodes and films) puts Resume / Start over first and More
-    options (Kodi's own menu) last. Whether it opened."""
+    episodes and films) puts Resume / Start over first. More options (Kodi's
+    own menu) comes last on the info page and with more (a card that is one of
+    Kodi's own list items, which has that menu). Whether it opened."""
     from .serviceclient import ask_service
     title = ask_service('command/card', timeout=20, type=kind, dbid=dbid)
     if title.get('error'):
@@ -178,6 +179,8 @@ def open_silo(kind, dbid, watched, dismissable, playable=False):
                  + [k for k in found if k != 'not_interested' and k != 'interested'] + ['more'])
         if resume:
             labels['play_resume'] = kodi.string(30278) % clock(resume)
+    elif (playable or more) and 'more' not in found:
+        found = found + ['more']
     header = library_header(kind, dbid)
     publish(dict(header, channel='', live='', note='', style='home', target=json.dumps({
         'kind': 'silo', 'type': kind, 'dbid': dbid, 'content_id': title['content_id'],

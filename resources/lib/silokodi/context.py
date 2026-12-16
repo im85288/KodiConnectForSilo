@@ -82,7 +82,7 @@ def request_menu(item='ListItem.%s'):
 
 def info_menu():
     """Menu or long OK on Skyline's info page (Kodi's video information window):
-    on an episode or film card, the side panel (play, Silo's lists, More
+    on a film, episode or series card, the side panel (play, Silo's lists, More
     options: Kodi's own menu); anywhere else, Kodi's own menu. The focused
     card of a row (the season's episodes) comes first: ListItem is the item
     the page was opened for, not the card in focus."""
@@ -92,7 +92,8 @@ def info_menu():
         item = 'Container(%s).ListItem.%%s' % focused
     kind = xbmc.getInfoLabel(item % 'DBType')
     dbid = xbmc.getInfoLabel(item % 'DBID')
-    if kind not in ('movie', 'episode') or not dbid.isdigit() or int(dbid) <= 0:
+    # A series too (More Like This, the person's titles): Silo's lists, no Play.
+    if kind not in LIBRARY_TYPES or not dbid.isdigit() or int(dbid) <= 0:
         if not request_menu(item):
             xbmc.executebuiltin('Action(ContextMenu)')
         return
@@ -175,24 +176,28 @@ def home_back():
     xbmc.executebuiltin('Action(Back)')
 
 
-PERSON_GRID = 5301  # Skyline's person page's titles
-
-
-def person_menu():
-    """Skyline's person page's context menu key: a title Not on server offers
-    Request (which still asks first) or its Details, as OK opens; anything else
-    gets Kodi's own menu."""
-    item = 'Container(%d).ListItem.Property(silo.request.%%s)' % PERSON_GRID
-    tmdb = xbmc.getInfoLabel(item % 'tmdb')
-    if not tmdb or not xbmc.getCondVisibility('Control.HasFocus(%d)' % PERSON_GRID):
+def list_menu():
+    """Menu or long OK on Skyline's own list pages (zz_skyline_home.xml):
+    Browse, Search, Collection and a person's titles. A library title gets
+    Silo's side panel, as on Home, with Kodi's own menu under More options
+    (they are Kodi's list items, so they have one); a title Silo hasn't got,
+    Request and Details in the panel (request_menu); anything else (a box
+    set, a button, a letter), Kodi's own menu."""
+    focused = xbmc.getInfoLabel('System.CurrentControlId')
+    if not focused.isdigit() or not xbmc.getCondVisibility('Integer.IsGreater(Container(%s).NumItems,0)' % focused):
         xbmc.executebuiltin('Action(ContextMenu)')
         return
-    choice = xbmcgui.Dialog().contextmenu([kodi.string(30219), kodi.string(30220)])
-    if choice == 0:
-        xbmc.executebuiltin('RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=request&type=%s&tmdb=%s)'
-                            % (xbmc.getInfoLabel(item % 'type'), tmdb))
-    elif choice == 1:
-        xbmc.executebuiltin('Action(Select)')
+    item = 'Container(%s).ListItem.%%s' % focused
+    if request_menu(item):
+        return
+    kind, dbid = xbmc.getInfoLabel(item % 'DBType'), xbmc.getInfoLabel(item % 'DBID')
+    if kind not in LIBRARY_TYPES or not dbid.isdigit() or int(dbid) <= 0:
+        xbmc.executebuiltin('Action(ContextMenu)')
+        return
+    from . import options
+    watched = xbmc.getCondVisibility('Integer.IsGreater(%s,0)' % (item % 'PlayCount'))
+    if not options.open_silo(kind, dbid, watched, bool(xbmc.getInfoLabel(item % 'Property(silo.dismiss)')), more=True):
+        xbmc.executebuiltin('Action(ContextMenu)')
 
 
 def library_menu(listitem):

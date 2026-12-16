@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Silo Skyline: Home keys. Copy to userdata/keymaps/ (named to load after
      other keymaps, which it overrides only for these keys):
-       the context menu (C, Menu, a long OK) on Home: on a Continue Watching
-       or Next Up card, Silo's menu (Remove from Continue Watching); on
-       anything else, Kodi's own. A skin's card isn't a library item, so
+       the context menu (C, Menu, a long OK) on Home: on a library title's
+       card, Silo's menu (Watchlist, Rate, Remove from Continue Watching...);
+       on anything else, Kodi's own. A skin's card isn't a library item, so
        Kodi has no context menu for it.
        Play/Pause on Home, Movies and Series: a library title's card plays (a
        show at its next episode), as the hero's Play; elsewhere, as usual.
        Back on the TV page, its preview playing: to the TV tab, not full
        screen (Kodi's Home takes Back to full screen while anything plays).
-     And on Skyline's person page (custom window 1195, which Kodi numbers
-     11195): a title Not on server offers Request. -->
+     And the same menu on the info page and on Skyline's list pages (Search,
+     Browse, Collection, a person's titles), with Kodi's own under More
+     options there. -->
 <keymap>
   <home>
     <keyboard>
@@ -26,12 +27,13 @@
     <remote>
       <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</menu>
       <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</select>
       <play>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homeplay)</play>
       <back>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homeback)</back>
     </remote>
   </home>
   <!-- Skyline's info page (Kodi's video information window): Menu and long OK open
-       the side panel on an episode or film card (KodiConnectForSilo's infomenu), Kodi's
+       the side panel on a film, episode or series card (KodiConnectForSilo's infomenu), Kodi's
        own menu elsewhere. The SHIELD remote's menu button is key 0xf200 (61952). -->
   <movieinformation>
     <keyboard>
@@ -47,30 +49,122 @@
       <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=infomenu)</select>
     </remote>
   </movieinformation>
-  <window11195>
+  <!-- Skyline's list pages, which Kodi numbers 11190 and so on (both forms, as
+       Kodi's keymap names custom windows either way): Search (1190), Browse
+       (1191), Collection (1193) and a person's titles (1195). Menu and long OK:
+       a library title, Silo's side panel with Kodi's own menu under More
+       options; a title Silo hasn't got, Request and Details; anything else,
+       Kodi's own menu (KodiConnectForSilo's listmenu). -->
+  <window11190>
     <keyboard>
-      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</c>
-      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</menu>
-      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</key>
-      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</return>
-      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</enter>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</enter>
     </keyboard>
     <remote>
-      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</menu>
-      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</title>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</select>
+    </remote>
+  </window11190>
+  <window1190>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</select>
+    </remote>
+  </window1190>
+  <window11191>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</select>
+    </remote>
+  </window11191>
+  <window1191>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</select>
+    </remote>
+  </window1191>
+  <window11193>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</select>
+    </remote>
+  </window11193>
+  <window1193>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</select>
+    </remote>
+  </window1193>
+  <window11195>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</select>
     </remote>
   </window11195>
   <window1195>
     <keyboard>
-      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</c>
-      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</menu>
-      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</key>
-      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</return>
-      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</enter>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</enter>
     </keyboard>
     <remote>
-      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</menu>
-      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=personmenu)</title>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listmenu)</select>
     </remote>
   </window1195>
   <!-- The Requests browse page (Skyline's 1197): a title's Request / Details panel. -->
@@ -85,6 +179,7 @@
     <remote>
       <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</menu>
       <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</select>
     </remote>
   </window11197>
   <window1197>
@@ -98,6 +193,7 @@
     <remote>
       <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</menu>
       <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu&amp;key=menu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=homemenu)</select>
     </remote>
   </window1197>
 </keymap>
