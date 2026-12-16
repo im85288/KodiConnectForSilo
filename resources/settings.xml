@@ -196,6 +196,23 @@
         </setting>
       </group>
     </category>
+    <!-- Home cameras (cameras.py): a camera server on the LAN, for Skyline's
+         Cameras page and the doorbell panel. Empty: no Cameras button. -->
+    <category id="cameras" label="30289">
+      <group id="1">
+        <setting id="cameras_server" type="string" label="30290" help="30291">
+          <level>0</level>
+          <default/>
+          <constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"/>
+        </setting>
+        <setting id="doorbell_panel" type="boolean" label="30292" help="30293">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
+      </group>
+    </category>
     <category id="advanced" label="30030">
       <group id="1">
         <setting id="relay_port" type="integer" label="30031" help="30032">

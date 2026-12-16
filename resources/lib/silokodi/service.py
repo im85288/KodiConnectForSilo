@@ -18,7 +18,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, channels, commands, customrows, display, errors, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
+from . import bigart, cameras, channels, commands, customrows, display, errors, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -209,6 +209,10 @@ class Player(xbmc.Player):
             pass
 
     def onAVStarted(self):
+        try:
+            self.service.cameras.av_started(self.getPlayingFile())
+        except RuntimeError:
+            pass
         session = self.service.playback.on_started()
         if session:
             self.last_time = None
@@ -223,12 +227,15 @@ class Player(xbmc.Player):
                 playersubs.apply_pref(self.service, session)
 
     def onPlayBackStopped(self):
+        self.service.cameras.stopped()
         self._ended()
 
     def onPlayBackEnded(self):
+        self.service.cameras.stopped()
         self._ended()
 
     def onPlayBackError(self):
+        self.service.cameras.stopped(failed=True)
         self._ended()
 
     def rewind(self, session):
@@ -361,6 +368,7 @@ class Service(object):
     def __init__(self):
         self.monitor = Monitor(self)
         self.version = kodi.version()
+        self.cameras = cameras.Cameras(self.monitor)  # Skyline's Cameras page and doorbell panel
         self.store = Store(kodi.profile_dir())
         self.client = SiloClient(self.store, self.version, xbmc.getInfoLabel('System.FriendlyName'))
         self.db = SyncDB(kodi.profile_dir())
@@ -512,6 +520,10 @@ class Service(object):
         custom = threading.Thread(target=self.custom_rows.watch, args=(self.monitor,), name='silokodi-custom-rows')
         custom.daemon = True
         custom.start()
+        for target, name in ((self.cameras.watch, 'silokodi-cameras'), (self.cameras.watch_rings, 'silokodi-doorbell')):
+            thread = threading.Thread(target=target, name=name)
+            thread.daemon = True
+            thread.start()
         ticks = 0
         while not self.monitor.waitForAbort(1):
             ticks += 1

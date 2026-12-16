@@ -277,6 +277,11 @@ def section_row(service, query):
     return {'items': items, 'title': title}
 
 
+def camera(service, query):
+    """OK on a camera's tile (Skyline's Cameras page) or on the doorbell panel: play it live."""
+    service.cameras.play(query.get('id', ''), from_panel=query.get('panel') == '1')
+
+
 def info_restore(service, query):
     """An info page reopened along the trail (infotrail.py): focus the card
     picked there once the page shows; on a thread, as it waits for the page."""
@@ -290,7 +295,7 @@ def info_restore(service, query):
 
 
 COMMANDS = {
-    'info_restore': info_restore,
+    'info_restore': info_restore, 'camera': camera,
     'signed_in': signed_in, 'profile_switched': profile_switched, 'signout': signout,
     'sync': sync('sync'), 'fullsync': sync('fullsync'), 'reset': sync('reset'), 'top10': top10,
     'tint': tint, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,

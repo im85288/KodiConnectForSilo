@@ -685,3 +685,27 @@ msgstr ""
 msgctxt "#30287"
 msgid "Something went wrong in KodiConnectForSilo. Kodi's log has the details."
 msgstr ""
+
+msgctxt "#30288"
+msgid "That camera isn't available"
+msgstr ""
+
+msgctxt "#30289"
+msgid "Cameras"
+msgstr ""
+
+msgctxt "#30290"
+msgid "Camera server"
+msgstr ""
+
+msgctxt "#30291"
+msgid "The address of your camera server, such as http://192.168.1.49:8098. Skyline then shows a Cameras button: a live grid of your cameras, and a panel when the doorbell rings."
+msgstr ""
+
+msgctxt "#30292"
+msgid "Show the doorbell panel"
+msgstr ""
+
+msgctxt "#30293"
+msgid "When the doorbell rings, show its picture in the corner over whatever is on. OK watches it live; what you were watching carries on afterwards."
+msgstr ""
