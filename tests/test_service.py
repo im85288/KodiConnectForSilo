@@ -283,9 +283,12 @@ def test_the_watchlist_command_adds_and_removes_and_refreshes_the_list():
     assert service.refreshed == [['/watchlist'], ['/watchlist']]
 
 
-def test_a_command_silo_refuses_answers_its_error():
+def test_a_command_silo_refuses_answers_its_error(monkeypatch):
+    # In plain words (errors.plain), not "HTTP 503 unavailable: Silo is down".
+    monkeypatch.setattr(commands.errors.kodi, 'string',
+                        lambda string_id: {30283: 'Silo had a problem (error %s).'}[string_id])
     service = commanding(Client(fail=ApiError(503, 'unavailable', 'Silo is down')))
-    down = {'error': 'HTTP 503 unavailable: Silo is down'}
+    down = {'error': 'Silo had a problem (error 503).'}
     assert commands.handle(service, 'watchlist', {'id': 'm1', 'add': '1'}) == down
     assert not service.__dict__.get('refreshed')
     assert commands.handle(service, 'not_interested', {'id': 'm1', 'on': '1'}) == down

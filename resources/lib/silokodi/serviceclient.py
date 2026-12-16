@@ -6,6 +6,7 @@ import json
 
 try:
     from urllib.parse import urlencode
+    from urllib.error import HTTPError
     from urllib.request import urlopen
 except ImportError:  # pragma: no cover
     raise
@@ -29,6 +30,11 @@ def ask_service(path, timeout=75, **query):
     try:
         with urlopen(url, timeout=timeout) as response:
             return json.loads(response.read().decode('utf-8'))
+    except HTTPError as error:
+        # It answered but failed (an error inside it) or refused (a stale key):
+        # it is running, so restarting Kodi isn't the cure.
+        kodi.log_error('KodiConnectForSilo service answered %s: %s' % (error.code, error))
+        return {'error': kodi.string(30287)}
     except Exception as error:
         kodi.log_error('KodiConnectForSilo service did not answer: %s' % error)
         return {'error': kodi.string(30120)}

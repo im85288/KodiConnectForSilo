@@ -7,7 +7,7 @@ import json
 import requests
 import xbmc
 
-from . import kodi, mapping, playersubs
+from . import errors, kodi, mapping, playersubs
 from . import rows as home_cards
 from .api import ApiError
 from .sync import WIDE_SECTIONS
@@ -31,7 +31,8 @@ def handle(service, name, query):
     try:
         answer = command(service, query)
     except SILO_ERRORS as error:
-        return {'error': str(error)}
+        kodi.log_warning('Command %s: %s' % (name, error))
+        return {'error': errors.plain(error)}
     return {'ok': True} if answer is None else answer
 
 
@@ -130,7 +131,7 @@ def card(service, query):
     # and whether it's on the watchlist, rated and Not interested.
     row = service.db.by_kodi(query.get('type') or '', query.get('dbid') or '')
     if not row:
-        return {'error': kodi.string(30196)}
+        return {'error': kodi.string(30285)}
     title = row.get('parent_id') if row.get('kind') == 'episode' else row['content_id']
     return {'content_id': title, 'watchlist': service.client.in_watchlist(title),
             'rating': service.client.rating(title), 'not_interested': service.client.not_interested(title)}

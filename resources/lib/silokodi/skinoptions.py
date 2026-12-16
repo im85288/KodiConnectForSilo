@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Kodi settings a skin's settings screen switches through this add-on, as a
 skin can neither change Kodi's own settings nor read a non-boolean one:
-this add-on's screensaver, and hiding unwatched episodes' plots and pictures.
+this add-on's screensaver, hiding unwatched episodes' plots and pictures, and
+this add-on's own theme music switch (one switch, whichever screen sets it).
 
 state() tells the skin how they stand, as skin booleans (Skyline reads
 SkylineSiloScreensaver and SkylineHideSpoilers); toggle(name) switches one
@@ -21,7 +22,10 @@ UNWATCHED = 'videolibrary.showunwatchedplots'
 EPISODE_SPOILERS = (1, 2)
 # Where the screensaver chosen before ours is kept, to put it back.
 PREVIOUS = 'previous_screensaver'
-SKIN_BOOLS = {'screensaver': 'SkylineSiloScreensaver', 'spoilers': 'SkylineHideSpoilers'}
+SKIN_BOOLS = {'screensaver': 'SkylineSiloScreensaver', 'spoilers': 'SkylineHideSpoilers',
+              'theme_music': 'SkylineThemeMusic'}
+# Skyline's old switch of its own (set: no theme music), before it switched this add-on's.
+OLD_NO_THEME_MUSIC = 'SkylineNoThemeMusic'
 # The list's heading for each choice.
 STRINGS = {'screensaver_time': 30250, 'unpause_back': 30251, 'theme_volume': 30252}
 
@@ -64,7 +68,7 @@ CHOICES = {
     'screensaver_time': (('kodi', 'screensaver.time'), (1, 2, 3, 5, 10, 15, 20, 30, 60),
                          lambda minutes: '%d min' % minutes, 'SkylineScreensaverTime'),
     'unpause_back': (('addon', 'unpause_back'), (0, 3, 5, 10),
-                     lambda seconds: '%d s' % seconds if seconds else 'Off', 'SkylineUnpauseBack'),
+                     lambda seconds: '%d seconds' % seconds if seconds else 'Off', 'SkylineUnpauseBack'),
     'theme_volume': (('addon', 'theme_volume'), (25, 50, 75, 100),
                      lambda percent: '%d%%' % percent, 'SkylineThemeVolume'),
 }
@@ -83,7 +87,9 @@ def nearest(values, current):
 
 
 def state():
-    values = {'screensaver': screensaver_is_ours(get(SCREENSAVER)), 'spoilers': spoilers_hidden(get(UNWATCHED))}
+    carry_theme_music_over()
+    values = {'screensaver': screensaver_is_ours(get(SCREENSAVER)), 'spoilers': spoilers_hidden(get(UNWATCHED)),
+              'theme_music': kodi.setting_bool('theme_music')}
     for name, on in values.items():
         xbmc.executebuiltin('Skin.%s(%s)' % ('SetBool' if on else 'Reset', SKIN_BOOLS[name]))
     for name, (_, _, label, skin_string) in CHOICES.items():
@@ -123,6 +129,14 @@ def reset():
         state()
 
 
+def carry_theme_music_over():
+    """Skyline's old theme music switch, turned off, turns this add-on's off
+    (theme music played only with both on), and is cleared: there's one now."""
+    if xbmc.getCondVisibility('Skin.HasSetting(%s)' % OLD_NO_THEME_MUSIC):
+        kodi.set_setting('theme_music', 'false')
+        xbmc.executebuiltin('Skin.Reset(%s)' % OLD_NO_THEME_MUSIC)
+
+
 def toggle(name):
     if name == 'screensaver':
         mode, remember = next_screensaver(get(SCREENSAVER), kodi.setting(PREVIOUS))
@@ -131,4 +145,6 @@ def toggle(name):
     elif name == 'spoilers':
         shown = get(UNWATCHED)
         put(UNWATCHED, without_spoilers(shown, not spoilers_hidden(shown)))
+    elif name == 'theme_music':
+        kodi.set_setting('theme_music', 'false' if kodi.setting_bool('theme_music') else 'true')
     return state()

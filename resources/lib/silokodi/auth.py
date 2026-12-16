@@ -13,7 +13,7 @@ import requests
 import xbmc
 import xbmcgui
 
-from . import discovery, kodi, pairing
+from . import discovery, errors, kodi, pairing
 from .api import ApiError, SiloClient, normalize_server_url
 from .mapping import parse_time
 
@@ -58,7 +58,8 @@ def sign_in(store):
     try:
         request = client.device_start()
     except (ApiError, requests.RequestException) as error:
-        xbmcgui.Dialog().ok('KodiConnectForSilo', kodi.string(30101) % (server, error))
+        kodi.log_warning('Sign-in, %s: %s' % (server, error))
+        xbmcgui.Dialog().ok('KodiConnectForSilo', kodi.string(30101) % (server, errors.plain(error)))
         return False
     if not wait_for_approval(client, request):
         return False

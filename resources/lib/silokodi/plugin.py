@@ -309,7 +309,9 @@ def switch_profile():
     try:
         switched = auth.choose_profile(store, client, switching=True)
     except ApiError as error:
-        kodi.notify(str(error))
+        from . import errors
+        kodi.log_warning('Switching profile: %s' % error)
+        kodi.notify(errors.plain(error))
         return
     if switched:
         ask_service('command/profile_switched', timeout=10)

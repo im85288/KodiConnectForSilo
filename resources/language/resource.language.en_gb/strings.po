@@ -510,18 +510,6 @@ msgctxt "#30228"
 msgid "channel not known yet"
 msgstr ""
 
-msgctxt "#30229"
-msgid "Live sport groups"
-msgstr ""
-
-msgctxt "#30230"
-msgid "Skyline's Live sport now row shows only matches on channels in the playlist groups ticked here. None ticked: every group. My teams always looks in every group."
-msgstr ""
-
-msgctxt "#30233"
-msgid "No Live TV playlist to read groups from"
-msgstr ""
-
 msgctxt "#30234"
 msgid "Saved. To change them later: the add-on's settings, Playback."
 msgstr ""
@@ -708,4 +696,32 @@ msgstr ""
 
 msgctxt "#30280"
 msgid "More options..."
+msgstr ""
+
+msgctxt "#30281"
+msgid "Not signed in to Silo. Sign in from the add-on's settings."
+msgstr ""
+
+msgctxt "#30282"
+msgid "Silo can't be reached. Check that it's running and that this device is online."
+msgstr ""
+
+msgctxt "#30283"
+msgid "Silo had a problem (error %s). Try again in a moment."
+msgstr ""
+
+msgctxt "#30284"
+msgid "Silo said no: %s"
+msgstr ""
+
+msgctxt "#30285"
+msgid "Not a title from Silo"
+msgstr ""
+
+msgctxt "#30286"
+msgid "Silo said no (error %s)"
+msgstr ""
+
+msgctxt "#30287"
+msgid "Something went wrong in KodiConnectForSilo. Kodi's log has the details."
 msgstr ""

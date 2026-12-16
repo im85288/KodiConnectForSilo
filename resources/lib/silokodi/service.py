@@ -18,7 +18,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, channels, commands, customrows, display, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
+from . import bigart, channels, commands, customrows, display, errors, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -371,9 +371,8 @@ class Service(object):
                                         ledger=os.path.join(kodi.profile_dir(), 'open_sessions.json'),
                                         restart=self.restart_playback)
         self.player = Player(self)
-        # On in the add-on's settings and, under Skyline, its own skin setting (off: SkylineNoThemeMusic).
-        self.theme = ThemePlayer(lambda: kodi.setting_bool('theme_music')
-                                 and not xbmc.getCondVisibility('Skin.HasSetting(SkylineNoThemeMusic)'),
+        # The add-on's switch, which Skyline's settings screen also switches (skinoptions).
+        self.theme = ThemePlayer(lambda: kodi.setting_bool('theme_music'),
                                  os.path.join(kodi.profile_dir(), 'themes'), log=kodi.log,
                                  volume=lambda: kodi.setting_int('theme_volume') or 100)
         self.catchup = catchup.Rewriter()
@@ -484,12 +483,12 @@ class Service(object):
         subtitlebrightness.restore()  # Kodi stopped mid-film with a dimmed subtitle colour
         self.start_quickly()
         self.sync_keymap()
-        # A skin's settings toggles (Skyline's Silo screensaver, Hide spoilers)
-        # as Kodi's settings stand now; the skin asks again as its screen opens.
+        # A skin's settings toggles (Skyline's Silo screensaver, Hide spoilers,
+        # theme music) as the settings stand now; the skin asks again as its screen opens.
         try:
             skinoptions.state()
         except Exception as error:  # never let it stop the service starting
-            kodi.log_warning('Could not read the screensaver and spoiler settings: %s' % error)
+            kodi.log_warning('Could not read the skin options\' settings: %s' % error)
         # Kodi's picture sizes for the menus' size (bigart): asked once Home has settled.
         self.later(BIG_ART_DELAY, self.check_big_art)
         worker = threading.Thread(target=self.work, name='silokodi-worker')
@@ -924,7 +923,7 @@ class Service(object):
         state, notify = sync_failure_notice(self.db.meta('sync_failures'), error, time.time())
         self.db.set_meta('sync_failures', state)
         if notify:
-            kodi.notify(kodi.string(30218) % str(error)[:80], time=15000)
+            kodi.notify(kodi.string(30218) % errors.plain(error)[:80], time=15000)
 
     def publish_library_facts(self):
         """A Silo-style skin's facts line: what the library holds."""

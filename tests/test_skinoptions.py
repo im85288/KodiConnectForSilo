@@ -72,9 +72,14 @@ def test_a_choice_shows_the_nearest_listed_value_and_keeps_the_one_picked(monkey
     class Dialog(object):
         def select(self, heading, labels, preselect=0):
             offered.append((labels, preselect))
-            return labels.index('10 min') if 'min' in labels[0] else labels.index('5 s')
+            return labels.index('10 min') if 'min' in labels[0] else labels.index('5 seconds')
     monkeypatch.setattr(skinoptions.xbmcgui, 'Dialog', Dialog)
     skinoptions.choose('screensaver_time')
     assert offered[0][1] == 2 and settings['screensaver.time'] == 10  # 4 min showed as 3
     skinoptions.choose('unpause_back')
-    assert saved['unpause_back'] == '5' and 'Skin.SetString(SkylineUnpauseBack,5 s)' in builtins
+    assert saved['unpause_back'] == '5' and 'Skin.SetString(SkylineUnpauseBack,5 seconds)' in builtins
+
+
+def test_the_unpause_choice_reads_as_the_add_ons_settings_do():
+    label = skinoptions.CHOICES['unpause_back'][2]
+    assert label(3) == '3 seconds' and label(0) == 'Off'
