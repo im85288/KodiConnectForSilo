@@ -143,7 +143,7 @@ msgid "Sign out of Silo? Your Silo items stay in the Kodi library."
 msgstr ""
 
 msgctxt "#30109"
-msgid "Remove every Silo movie and TV show from Kodi's library and add them back from Silo? This takes a few minutes."
+msgid "Remove every Silo movie and series from Kodi's library and add them back from Silo? This takes a few minutes."
 msgstr ""
 
 msgctxt "#30110"
@@ -351,11 +351,11 @@ msgid "Coming Soon"
 msgstr ""
 
 msgctxt "#30192"
-msgid "Theme music on show pages"
+msgid "Theme music on series pages"
 msgstr ""
 
 msgctxt "#30193"
-msgid "Plays a show's theme tune from Silo (a theme.mp3 beside its media) while its page is open, as Plex does. Never over something you're playing."
+msgid "Plays a series' theme tune from Silo (a theme.mp3 beside its media) while its page is open, as Plex does. Never over something you're playing."
 msgstr ""
 
 msgctxt "#30194"
@@ -571,7 +571,7 @@ msgid "After a pause of more than a few seconds, playback picks up this much ear
 msgstr ""
 
 msgctxt "#30255"
-msgid "How loud a show's theme tune plays, compared with Kodi's volume. Kodi's volume goes back as the tune stops or anything else plays."
+msgid "How loud a series' theme tune plays, compared with Kodi's volume. Kodi's volume goes back as the tune stops or anything else plays."
 msgstr ""
 
 msgctxt "#30256"
