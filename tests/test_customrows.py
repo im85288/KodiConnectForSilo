@@ -127,3 +127,31 @@ def test_a_row_being_listed_is_waited_for_not_listed_twice(tmp_path):
     background.join(5)
     asking.join(5)
     assert asked == ['plugin://a/'] and [i['label'] for i in answer[0]] == ['A']
+
+
+def test_a_row_is_one_row_whatever_its_reload_says(monkeypatch, tmp_path):
+    # Skin Shortcuts' file keeps &reload=$INFO[...]; the skin asks with it filled in.
+    placeholder = 'plugin://plugin.video.example/?mode=favourites&reload=$INFO[Window(Home).Property(widgetreload)]'
+    asked_by_skin = 'plugin://plugin.video.example/?mode=favourites&reload='
+    text = json.dumps([['mainmenu', 'stuff', 'widgetPath', placeholder]])
+    assert customrows.widget_paths(text) == [asked_by_skin]
+    assert customrows.row_path('plugin://a/?reload=5&x=1') == 'plugin://a/?reload=&x=1'
+    assert customrows.row_path('nfs://nas/share/') == 'nfs://nas/share/'
+    asked = []
+    rows = customrows.CustomRows(list_directory=lambda path: asked.append(path) or {'files': [
+        {'label': 'A', 'file': 'f', 'filetype': 'file'}]}, saved=str(tmp_path / 'rows.json'))
+    monkeypatch.setattr(rows, 'paths', lambda: customrows.widget_paths(text))
+    rows.refresh(now=1000)
+    assert [i['label'] for i in rows.items(asked_by_skin)] == ['A']
+    assert [i['label'] for i in rows.items(asked_by_skin.replace('reload=', 'reload=1765'))] == ['A']
+    assert asked == [asked_by_skin]  # listed once
+
+
+def test_a_row_saved_under_two_addresses_is_read_back_as_one(tmp_path):
+    saved = tmp_path / 'rows.json'
+    saved.write_text(json.dumps({
+        'plugin://a/?m=1&reload=$INFO[Window(Home).Property(widgetreload)]': [100, [{'label': 'old'}]],
+        'plugin://a/?m=1&reload=': [200, [{'label': 'new'}]]}))
+    rows = customrows.CustomRows(list_directory=lambda path: 1 / 0, saved=str(saved))
+    assert list(rows.kept) == ['plugin://a/?m=1&reload=']
+    assert rows.items('plugin://a/?m=1&reload=$INFO[x]')[0]['label'] == 'new'

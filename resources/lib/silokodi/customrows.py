@@ -26,11 +26,23 @@ SAVED = 'custom_rows.json'  # the kept rows, so they're ready at once after Kodi
 LIMIT = 40
 CACHED = ('plugin://', 'nfs://', 'smb://', '/')
 WIDGET = re.compile(r'^widgetPath(\.\d+)?$')
+RELOAD = re.compile(r'([?&]reload=)[^&]*')
 FIELDS = ['title', 'art', 'plot', 'runtime', 'playcount', 'resume']
 
 
 def cacheable(path):
     return bool(path) and path.startswith(CACHED)
+
+
+def row_path(path):
+    """A row's address as it's kept and listed. Skin Shortcuts adds
+    &reload=$INFO[Window(Home).Property(...)] to an add-on widget's path: its
+    properties file keeps the placeholder, and the skin asks with it filled in
+    (empty, or whatever the property says then). That made one row two (or more)
+    rows here, each listed every REFRESH, its add-on's Python run each time (a
+    Favourites row twice, 2-3.4 s each, on the Ugoos). With the value emptied
+    they're one; the add-on is listed as the skin lists it today."""
+    return RELOAD.sub(r'\1', path or '')
 
 
 def widget_paths(text):
@@ -43,8 +55,8 @@ def widget_paths(text):
     paths = []
     for entry in entries:
         if isinstance(entry, list) and len(entry) == 4 and WIDGET.match(str(entry[2])) and cacheable(entry[3]) \
-                and entry[3] not in paths:
-            paths.append(entry[3])
+                and row_path(entry[3]) not in paths:
+            paths.append(row_path(entry[3]))
     return paths
 
 
@@ -106,7 +118,12 @@ class CustomRows(object):
         try:
             with open(self.saved_path(), encoding='utf-8') as handle:
                 saved = json.load(handle)
-            self.kept = {path: (float(when), items) for path, (when, items) in saved.items()}
+            kept = {}
+            for path, (when, items) in saved.items():  # one row saved under two addresses: its newest listing
+                path = row_path(path)
+                if path not in kept or float(when) > kept[path][0]:
+                    kept[path] = (float(when), items)
+            self.kept = kept
         except (OSError, ValueError, TypeError):
             self.kept = {}
 
@@ -125,6 +142,7 @@ class CustomRows(object):
     def load(self, path):
         """List a row (and keep it); while it's being listed already, wait
         for that listing instead of starting another."""
+        path = row_path(path)
         with self.lock:
             busy = self.listing.get(path)
             if not busy:
@@ -153,6 +171,7 @@ class CustomRows(object):
 
     def items(self, path):
         """A row's items: kept ones at once, else listed now (and kept)."""
+        path = row_path(path)
         with self.lock:
             kept = self.kept.get(path)
         if kept:
