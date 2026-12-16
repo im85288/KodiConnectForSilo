@@ -228,6 +228,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.55.1 (2026-12-16)
+- **Cameras page's stills:** opening the page fetches every tile's still at once, and each fetch made the stills
+  folder if it wasn't there; on the first opening after Kodi started they raced and all but one failed
+  (`FileExistsError`), so those tiles stayed blank until the grid's picture came. The folder is made once, safely.
+
 ### v0.55.0 (2026-12-16)
 - **Cameras (Skyline 0.53.0):** with a camera server set (Settings -> Cameras), Skyline's bar has a camera
   button. Its page plays every camera live at once: Kodi plays one video at a time, so the server makes one grid

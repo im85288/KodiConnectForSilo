@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.55.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.55.1" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.55.0: Cameras. Set your camera server in Settings > Cameras and Skyline 0.53.0 shows a camera button: every camera live at once, OK to watch one full screen. When the doorbell rings, a panel shows who's at the door over whatever is on; Watch live plays it, and what you were watching carries on afterwards.
+    <news>0.55.1: the Cameras page's first opening after Kodi starts shows every camera's last still, not only some.
+
+0.55.0: Cameras. Set your camera server in Settings > Cameras and Skyline 0.53.0 shows a camera button: every camera live at once, OK to watch one full screen. When the doorbell rings, a panel shows who's at the door over whatever is on; Watch live plays it, and what you were watching carries on afterwards.
 
 0.54.0: Info opens Silo's own info page from Home's lower rows, Browse, Search and a person's titles, and Back on an info page returns to the page you came from (Skyline 0.52.0). Silo's menu opens on every page and on a held OK. Hide IMDb ratings in Skyline and sorting by rating and More Like This use TMDB's. Times follow your region's clock, time left reads one way everywhere, and errors are plain sentences.
 
 0.53.2: Home updates far less after watching: rows that only change with Silo's catalog are kept for 30 minutes instead of being asked for again (watched and progress still show at once), and a custom widget row from another add-on is listed once instead of twice.
 
-0.53.1: opening an info page, and every list the add-on gives Skyline, is about 0.2 s quicker: Kodi now keeps the add-on's Python running between calls instead of starting it each time.
-
-0.53.0: Skyline's pages fill faster. Movies' and Series' first rows show the moment you switch page, every lower row loads without waiting (Home's are full once Kodi has started), and an info page's cast and trailers appear with the page (Skyline 0.51.0). Fixed: a row of a single title showed empty.</news>
+0.53.1: opening an info page, and every list the add-on gives Skyline, is about 0.2 s quicker: Kodi now keeps the add-on's Python running between calls instead of starting it each time.</news>
   </extension>
 </addon>
