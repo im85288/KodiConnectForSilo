@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Silo Skyline: player keys. Copy to userdata/keymaps/ (named to load after
      other keymaps, which it overrides only for this key):
-       Back       in the video window, Skyline's window 1188: Kodi's own Back
-                  (leave the video for the menus), unless Skyline's pause
-                  screen is up, which Back only dismisses, as Netflix's
+       Back       in the video window, Skyline's window 1188: stops what is
+                  playing (back to where it was started), unless Skyline's
+                  pause screen is up, which Back only dismisses, as Netflix's
        Back       in the TV guide, Skyline's window 1189: to what's playing;
                   with nothing playing, from the timeline up to the channel
                   groups, and from there Kodi's own Back (leave the guide).
