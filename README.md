@@ -228,6 +228,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.56.0 (2026-12-16)
+- **Info page's Also In:** the collections a title is in come with the page's one call to the service and are
+  written as a file, as Cast & Crew and Trailers are, so the row shows with the page instead of 0.7-1.0 s later
+  (Skyline 0.54.0; older Skylines still ask the plugin).
+- **Requests tiles:** the pictures of the Networks, Studios and Genres tiles are kept for a day across restarts and
+  fetched five at a time. Silo takes about 1 s per tile, so the first fill after a restart went from 11.5 s to 2.3 s.
+- **Feedback:** Sign out says it's done (or why not); "Interested again" confirms as "Not interested" does; Watchlist
+  from the options panel reports a failure, as the info page's button does.
+- **Settings:** help for Sync now, Choose libraries, Rewrite every item and Remove and re-add; "Highest resolution of
+  this TV" and "HDR on this TV"; "series" instead of "TV shows" throughout.
+
 ### v0.55.1 (2026-12-16)
 - **Cameras page's stills:** opening the page fetches every tile's still at once, and each fetch made the stills
   folder if it wasn't there; on the first opening after Kodi started they raced and all but one failed
