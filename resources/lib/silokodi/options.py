@@ -3,7 +3,7 @@
 a programme (the banner's, the guide's, a TV page card's, or the one on now)
 opens it with only the actions that apply, the likeliest first:
 
-- under way: Start from the beginning (fromstart.py), Watch live
+- under way: Start over (fromstart.py), Watch live
 - finished: Watch on iPlayer (a BBC channel), Watch from catch-up
 - not started: Set a reminder, or Remove reminder (the TV page's reminders)
 - a Recent channels card: Remove from Recent channels too
@@ -163,7 +163,7 @@ def home_tint():
 def open_silo(kind, dbid, watched, dismissable, playable=False):
     """Open the panel for a Silo title's card (Home's rows, or Kodi's own lists'
     Silo menu): Silo's card menu as the side panel; playable (the info page's
-    episodes and films) puts Resume / Play from beginning first and More
+    episodes and films) puts Resume / Start over first and More
     options (Kodi's own menu) last. Whether it opened."""
     from .serviceclient import ask_service
     title = ask_service('command/card', timeout=20, type=kind, dbid=dbid)
@@ -272,7 +272,7 @@ def run_iplayer(key, target):
 
 
 def note(when, startable, bbc):
-    """Where Start from the beginning plays from, under the list."""
+    """Where Start over plays from, under the list."""
     if when != 'now' or not startable:
         return ''
     return kodi.string(30270) if bbc else kodi.string(30271)

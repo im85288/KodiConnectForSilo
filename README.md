@@ -372,7 +372,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 ### v0.46.0 (2026-11-29)
 - **Options panel** (`options.py`, Skyline 0.42.0's window 1181, as Sky's sidebar): Menu on a programme (the banner's,
   the guide's, a TV page card's, or the one on now) opens it with the programme's picture and channel logo and only
-  the actions that apply: under way Start from the beginning and Watch live; finished Watch on iPlayer (BBC) and
+  the actions that apply: under way Start over and Watch live; finished Watch on iPlayer (BBC) and
   Watch from catch-up; not started Set or Remove a reminder; a Recent channels card Remove too.
 - **From the beginning** (`fromstart.py`): without tuning to the live channel first; BBC channels from BBC
   iPlayer (the programme's episode, its simulcast while on), then the provider's catch-up; others from catch-up.

@@ -132,7 +132,7 @@ def programme(broadcasts, now, offset):
 def hint(when, archive, reminded, iplayer=False):
     if when == 'past':
         # A BBC programme without catch-up: from BBC iPlayer (iplayer.py) instead.
-        return 'OK  Watch from the start' if archive else 'OK  Watch on iPlayer' if iplayer else 'Not on catch-up'
+        return 'OK  Start over' if archive else 'OK  Watch on iPlayer' if iplayer else 'Not on catch-up'
     if when == 'future':
         return 'Reminder set  ·  OK to remove' if reminded else 'OK  Remind me'
     return 'OK  Watch'

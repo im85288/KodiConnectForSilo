@@ -457,7 +457,7 @@ def test_the_banner_steps_through_a_channels_programmes():
     assert banner.programme(shows, 2500, -5) == (shows[0], -1)  # no further than the guide has
     assert banner.programme(shows, 2500, 0) == (shows[1], 0)  # on now: the banner's own
     assert banner.programme([], 2500, 1) == (None, 0)
-    assert banner.hint('past', True, False) == 'OK  Watch from the start'
+    assert banner.hint('past', True, False) == 'OK  Start over'
     assert banner.hint('past', False, False) == 'Not on catch-up'
     assert banner.hint('future', False, True).startswith('Reminder set')
     assert banner.hint('now', False, False) == 'OK  Watch'

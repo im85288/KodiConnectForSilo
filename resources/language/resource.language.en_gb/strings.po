@@ -631,7 +631,7 @@ msgid "Remove from Continue watching"
 msgstr ""
 
 msgctxt "#30264"
-msgid "Start from the beginning"
+msgid "Start over"
 msgstr ""
 
 msgctxt "#30265"
@@ -691,7 +691,7 @@ msgid "Resume from %s"
 msgstr ""
 
 msgctxt "#30279"
-msgid "Play from beginning"
+msgid "Start over"
 msgstr ""
 
 msgctxt "#30280"

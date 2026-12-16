@@ -104,7 +104,7 @@ def info_menu():
 
 def tv_card_menu(channel_id, recent=''):
     """Menu (or long OK) on a TV page card of a channel or a live match: the
-    options panel (options.py), as Menu in Live TV: Start from the beginning,
+    options panel (options.py), as Menu in Live TV: Start over,
     Watch live and, on a Recent channels card, Remove. False when the
     channel isn't known (the card's other menu, if any, instead)."""
     details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id)) or {}).get('channeldetails') or {}

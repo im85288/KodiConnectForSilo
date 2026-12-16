@@ -447,7 +447,7 @@ class Service(object):
         # Custom menus' rows (Skyline's custom pages), listed in the background (customrows.py).
         self.custom_rows = customrows.CustomRows(playing=lambda: xbmc.Player().isPlayingVideo())
         self.tv_follower = tvrows.Follower()  # the TV page's preview follows focus
-        self.live_prompts = liveprompts.Prompts(playing=tvrows.playing_channel)  # Start from the beginning, Coming up next
+        self.live_prompts = liveprompts.Prompts(playing=tvrows.playing_channel)  # Start over, Coming up next
         self.live_prompts_for = ''  # the channel they were for
         self.tv_watching = ('', False)  # Live TV's channel and whether full screen (tv_watch_changed)
         self.tv_rows_due = 0  # when On now is rebuilt for a channel watched (0: not due)
@@ -1612,7 +1612,7 @@ class Service(object):
                 kodi.log_warning('TV page: playing channel: %s' % error)
                 playing_id = None
             kodi.set_property('tv.playing_id', str(playing_id) if playing_id is not None else '')
-            # Whether its channel has catch-up: the hero's Start again (Apple
+            # Whether its channel has catch-up: the hero's Start over (Apple
             # TV's), which seeks the catch-up stream to the programme's start.
             # Asked only as the programme or channel changes.
             try:

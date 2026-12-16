@@ -98,7 +98,7 @@ def test_the_guides_date_label():
 
 def test_the_banner_offers_iplayer_for_a_bbc_programme_without_catch_up():
     assert banner.hint('past', False, False, iplayer=True) == 'OK  Watch on iPlayer'
-    assert banner.hint('past', True, False, iplayer=True) == 'OK  Watch from the start'
+    assert banner.hint('past', True, False, iplayer=True) == 'OK  Start over'
     assert banner.hint('past', False, False) == 'Not on catch-up'
 
 
