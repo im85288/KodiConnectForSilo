@@ -144,6 +144,16 @@
           <default>true</default>
           <control type="toggle"/>
         </setting>
+        <setting id="continue_iplayer" type="boolean" label="30300" help="30302">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
+        <setting id="continue_youtube" type="boolean" label="30301" help="30302">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="choose_top10" type="action" label="30182" help="30184">
           <level>0</level>
           <data>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=top10)</data>

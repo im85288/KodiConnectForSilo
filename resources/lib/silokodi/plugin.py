@@ -256,7 +256,13 @@ def run(argv):
         # A Sports page highlight on YouTube, played by the YouTube add-on.
         video = re.sub(r'[^A-Za-z0-9_-]', '', params.get('id') or '')
         if video:
-            xbmc.executebuiltin('PlayMedia(plugin://plugin.video.youtube/play/?video_id=%s)' % video)
+            # Home's Continue Watching's YouTube cards (continuerow.py) give where it was
+            # left (at, seconds): opened by address, the YouTube add-on starts at the beginning.
+            at = int(params.get('at') or 0) if (params.get('at') or '').isdigit() else 0
+            options = {'resume': {'hours': at // 3600, 'minutes': at % 3600 // 60, 'seconds': at % 60,
+                                  'milliseconds': 0}} if at >= 5 else None
+            kodi.jsonrpc('Player.Open', item={'file': 'plugin://plugin.video.youtube/play/?v=%s' % video},
+                         **({'options': options} if options else {}))
         return None
     if mode == 'iplayer':
         # A TV page card's iPlayer episode, played by iPlayer WWW (iplayer.py).

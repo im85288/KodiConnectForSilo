@@ -26,13 +26,15 @@ ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplay
          'silo_watched': 'silo/watched.png', 'silo_unwatched': 'silo/watched_on.png', 'not_interested': 'silo/close.png',
          'interested': 'silo/check.png', 'play_resume': 'silo/play_circle.png',
          'play_start': 'silo/start_over.png', 'more': 'silo/icon_info.png',
-         'request': 'silo/menu_watchlist_add.png', 'request_details': 'silo/icon_info.png'}
+         'request': 'silo/menu_watchlist_add.png', 'request_details': 'silo/icon_info.png',
+         'hide_youtube': 'silo/close.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
           'unremind': 30269, 'remove_recent': 30168, 'resume': 30195, 'play': 30194, 'watched': 30205,
           'unwatched': 30206, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
           'watchlist_add': 30202, 'watchlist_remove': 30203, 'rate': 30204, 'silo_watched': 30205,
           'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208, 'play_resume': 30278,
-          'play_start': 30279, 'more': 30280, 'request': 30219, 'request_details': 30220}
+          'play_start': 30279, 'more': 30280, 'request': 30219, 'request_details': 30220,
+          'hide_youtube': 30180}
 IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
 
 
@@ -78,7 +80,8 @@ def open_iplayer_card(card):
     path = ''.join(parse_qs(urlsplit(card.get('tv.play') or '').query).get('path') or [])
     if not path:
         return False
-    continuing = card.get('tv.iplayer') or ''
+    # Home's Continue Watching's iPlayer cards have it in their address (continuerow.py).
+    continuing = card.get('tv.iplayer') or ''.join(parse_qs(urlsplit(card.get('tv.play') or '').query).get('programme') or [])
     programme = continuing or iplayer.programme_of(path)
     left = card.get('left') or ''
     found = iplayer_actions('left' in left.lower() and iplayer.resume_at(path) >= 5,
@@ -93,6 +96,36 @@ def open_iplayer_card(card):
     import xbmc
     xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
     return True
+
+
+def open_youtube_card(card):
+    """Open the panel for Home's Continue Watching's YouTube card (continuerow.py):
+    Resume, and Remove from Continue Watching (on this box)."""
+    from urllib.parse import parse_qs, urlsplit
+    video = ''.join(parse_qs(urlsplit(card.get('tv.play') or '').query).get('id') or [])
+    if not video:
+        return False
+    from .continuerow import YOUTUBE_LOGO
+    title = card.get('card.title') or ''
+    found = ['resume', 'hide_youtube']
+    publish({'channel': 'YouTube', 'title': title, 'plot': card.get('plot') or '',
+             'times': ' · '.join(part for part in (card.get('card.sub') or '', card.get('left') or '') if part),
+             'live': '', 'note': '', 'picture': card.get('art.landscape') or '', 'logo': YOUTUBE_LOGO,
+             'target': json.dumps({'kind': 'youtube', 'id': video, 'play': card.get('tv.play'), 'title': title})}, found)
+    kodi.log('Options: %s (YouTube): %s' % (title, ', '.join(found)))
+    import xbmc
+    xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
+    return True
+
+
+def run_youtube(key, target):
+    import xbmc
+    if key == 'resume':
+        xbmc.executebuiltin('RunPlugin(%s)' % target['play'])
+    elif key == 'hide_youtube':
+        from . import continuerow
+        continuerow.hide_youtube(target.get('id') or '')
+        kodi.set_property('continue.refresh', '1')  # the service reads the row's cards again
 
 
 def silo_actions(dismissable, on_watchlist, watched, not_interested):
@@ -272,6 +305,7 @@ def run_iplayer(key, target):
         iplayer.remove_watching(target['continuing'])
         xbmc.sleep(3000)  # iPlayer WWW tells the BBC, then the service rebuilds the TV page's rows
         kodi.set_property('tv.refresh', '1')
+        kodi.set_property('continue.refresh', '1')  # and Home's Continue Watching (continuerow.py)
     elif key == 'episodes' and target.get('programme'):
         iplayer.play(iplayer.programme_episodes_path(target['programme'], target.get('title') or ''))
 
@@ -328,6 +362,8 @@ def run(n):
     kodi.log('Options: %s on %s' % (key, target.get('title')))
     if target.get('kind') == 'iplayer':
         return run_iplayer(key, target)
+    if target.get('kind') == 'youtube':
+        return run_youtube(key, target)
     if target.get('kind') == 'silo':
         return run_silo(key, target)
     if target.get('kind') == 'request':

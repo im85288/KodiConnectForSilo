@@ -108,6 +108,10 @@ def home_row_items(page, section, db):
             if next_episode:
                 # Removable from the row (the context menu's "Remove from Continue Watching").
                 item['dismiss'] = True
+                # When it was last watched (none for an unstarted next episode): the
+                # row's order with BBC iPlayer's and YouTube's cards (continuerow.py).
+                if card.get('progress_updated_at'):
+                    item['updated'] = card['progress_updated_at']
             if next_episode and row['kind'] == 'episode':
                 # Silo's third caption line: its time left, else "Next Episode".
                 item['next'] = True
