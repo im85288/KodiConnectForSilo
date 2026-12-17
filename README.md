@@ -228,6 +228,15 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.61.0 (2026-12-17)
+- **Home page:** the house values feed Skyline 0.59.0's full-screen Home page: the battery and hours left,
+  Predbat's action now and next (window, target, rate), the coming steps, the bill today and tomorrow, the lowest
+  battery ahead, power now, energy used today, heating and hot water, the car (locked or not), alerts, and the
+  weather now and at each of the chart's times (day or night icons by sunrise and sunset). The plan's chart comes
+  from the camera server as a picture, kept in the add-on's profile (`house/`), one file per version.
+- **Continue Watching is Silo only:** BBC iPlayer's cards are gone from Home's Continue Watching (with them first,
+  coming back from YouTube could leave the row blank), and so is its setting.
+
 ### v0.60.1 (2026-12-17)
 - **Continue Watching without YouTube:** YouTube's cards are gone from Home's Continue Watching. One started its
   video part-way in, and on the Ugoos the picture broke up (the stream changed resolution under Kodi). BBC iPlayer
