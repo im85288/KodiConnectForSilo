@@ -211,6 +211,15 @@ def person_art(item):
 # Kodi sorts by (Browse's Rating sort, More Like This) and its lists carry.
 # A skin's hidden sources go last (skinoptions.rating_order).
 RATING_ORDER = ('imdb', 'themoviedb', 'rottentomatoes')
+# A score from fewer votes than this isn't shown or stored: a new title's
+# first handful of votes (TMDB 1.0 from 10) says little. A count Silo
+# doesn't give (0) is no reason to drop it.
+MIN_VOTES = 20
+
+
+def enough_votes(votes):
+    """Whether a score from votes (0: not known) is worth showing."""
+    return not votes or votes >= MIN_VOTES
 
 
 def ratings(item, order=RATING_ORDER):
@@ -219,9 +228,9 @@ def ratings(item, order=RATING_ORDER):
     TMDB's, unless the skin hides them)."""
     votes = {s.get('source'): s.get('votes') for s in item.get('rating_sources') or []}
     found = []
-    if item.get('rating_imdb'):
+    if item.get('rating_imdb') and enough_votes(votes.get('imdb')):
         found.append(('imdb', float(item['rating_imdb']), votes.get('imdb') or 0))
-    if item.get('rating_tmdb'):
+    if item.get('rating_tmdb') and enough_votes(votes.get('tmdb')):
         found.append(('themoviedb', float(item['rating_tmdb']), votes.get('tmdb') or 0))
     if not found:
         best = rating(item)
@@ -238,11 +247,15 @@ def ratings(item, order=RATING_ORDER):
 def rating(item):
     """(rating_type, value out of 10, votes) or None."""
     votes = {s.get('source'): s.get('votes') for s in item.get('rating_sources') or []}
-    if item.get('rating_imdb'):
+    if item.get('rating_imdb') and enough_votes(votes.get('imdb')):
         return 'imdb', float(item['rating_imdb']), votes.get('imdb') or 0
-    if item.get('rating_tmdb'):
+    if item.get('rating_tmdb') and enough_votes(votes.get('tmdb')):
         return 'themoviedb', float(item['rating_tmdb']), votes.get('tmdb') or 0
+    # Not, by another road, a score just passed over for its few votes.
+    few = {source for source in ('imdb', 'tmdb') if not enough_votes(votes.get(source))}
     for entry in item.get('ratings') or []:
+        if {'themoviedb': 'tmdb'}.get(entry.get('source'), entry.get('source')) in few:
+            continue
         if entry.get('score'):
             score = float(entry['score'])
             return entry.get('source') or 'default', score / 10 if score > 10 else score, 0
@@ -776,7 +789,9 @@ def skyline_properties(kind, details, show=None):
     genres = details.get('genre') or (show or {}).get('genre') or []
     props['silo.genre'] = genres[0] if genres else ''
     props['silo.genres'] = ', '.join(genres[:2])
-    ratings = details.get('ratings') or {}
+    # A score from a few votes is left out (MIN_VOTES; a library synced before may hold one).
+    ratings = {name: value for name, value in (details.get('ratings') or {}).items()
+               if enough_votes(value.get('votes'))}
     best = next((name for name, value in ratings.items() if value.get('default')), None) or \
         next(iter(ratings), None)
     if best and ratings[best].get('rating'):
@@ -795,8 +810,9 @@ def skyline_properties(kind, details, show=None):
     # The info page's ratings (an episode shows its series', as Silo does)
     # and its Version / Audio / Subtitles line.
     for source, key in (('imdb', 'imdb'), ('themoviedb', 'tmdb'), ('rottentomatoes', 'rtcritic')):
-        value = ((details.get('ratings') or {}).get(source) or ((show or {}).get('ratings') or {}).get(source)
-                 or {}).get('rating')
+        entry = (details.get('ratings') or {}).get(source) or ((show or {}).get('ratings') or {}).get(source) or {}
+        # A library from before MIN_VOTES may still hold a few votes' score.
+        value = entry.get('rating') if enough_votes(entry.get('votes')) else None
         if key.startswith('rt'):  # Rotten Tomatoes': a percentage
             props['silo.rating.%s' % key] = '%d' % round(value * 10) if value is not None else ''
         else:
@@ -932,7 +948,8 @@ def request_card(item):
             'title': item.get('title') or '', 'year': item.get('year') or 0, 'overview': item.get('overview') or '',
             'poster': TMDB_IMAGES + 'w500' + poster if poster else '',
             'backdrop': TMDB_IMAGES + 'w1280' + backdrop if backdrop else '',
-            'rating': round(float(item.get('vote_average') or 0), 1),
+            'rating': round(float(item.get('vote_average') or 0), 1)
+            if enough_votes(item.get('vote_count', MIN_VOTES)) else 0,
             'state': state, 'label': shown.get('label', ''), 'long': shown.get('long', ''),
             'tint': shown.get('tint', ''), 'done': shown.get('done', 0), 'step': shown.get('step', 0),
             'requestable': bool(request.get('requestable')), 'content_id': item.get('library_content_id') or ''}

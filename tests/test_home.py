@@ -334,6 +334,33 @@ def test_rotten_tomatoes_score_goes_after_the_default_rating():
     assert mapping.ratings({'rating_rt_critic': 42}) == []      # never the default on their own
 
 
+def test_a_score_from_a_few_votes_is_neither_stored_nor_shown():
+    from resources.lib.silokodi import mapping
+    # Pride and Prejudice (2026): TMDB 1.0 from 10 votes, its only score.
+    new = {'rating_tmdb': 1.0, 'rating_sources': [{'source': 'tmdb', 'score': 10, 'votes': 10}],
+           'ratings': [{'source': 'tmdb', 'score': 1.0}]}
+    assert mapping.ratings(new) == [] and mapping.rating(new) is None
+    # Enough votes, or a count Silo doesn't give: kept.
+    new['rating_sources'][0]['votes'] = 20
+    assert mapping.ratings(new) == [('themoviedb', 1.0, 20)]
+    assert mapping.ratings({'rating_tmdb': 6.5}) == [('themoviedb', 6.5, 0)]
+    # Only the thin one goes: IMDb's stays the default.
+    both = {'rating_imdb': 7.0, 'rating_tmdb': 2.0,
+            'rating_sources': [{'source': 'imdb', 'votes': 900}, {'source': 'tmdb', 'votes': 3}]}
+    assert mapping.ratings(both) == [('imdb', 7.0, 900)]
+    # A library synced before keeps its score; the hero doesn't show it.
+    details = {'ratings': {'themoviedb': {'rating': 1.0, 'votes': 10, 'default': True}}}
+    assert mapping.skyline_properties('tvshow', details)['silo.rating.tmdb'] == ''
+    assert 'silo.rating' not in mapping.skyline_properties('tvshow', details)   # the info line's
+    details['ratings']['themoviedb']['votes'] = 590
+    assert mapping.skyline_properties('tvshow', details)['silo.rating.tmdb'] == '1.0'
+    assert mapping.skyline_properties('tvshow', details)['silo.rating'] == 'TMDB 1.0'
+    # A request card: TMDB's vote_count (left out by Silo when 0).
+    assert mapping.request_card({'vote_average': 1.0, 'vote_count': 10})['rating'] == 0
+    assert mapping.request_card({'vote_average': 6.84, 'vote_count': 800})['rating'] == 6.8
+    assert mapping.request_card({'vote_average': 6.84})['rating'] == 6.8
+
+
 def test_rotten_tomatoes_score_is_a_percentage_for_a_skin():
     from resources.lib.silokodi import mapping
     details = {'ratings': {'imdb': {'rating': 7.9, 'default': True}, 'rottentomatoes': {'rating': 0.0}}}
