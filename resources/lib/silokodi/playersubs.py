@@ -76,14 +76,15 @@ def target_for(pref, rule, tracks, audio_language):
 def apply_pref(service, session):
     """A title starts: the subtitle Silo would pick (target_for), once Kodi
     has added the session's sidecar tracks."""
-    if not session.series_id and not session.subtitle_rules:
+    key = getattr(session, 'pref_key', None) or session.series_id
+    if not key and not session.subtitle_rules:
         return
 
     def apply():
         pref = None
-        if session.series_id:
+        if key:
             try:
-                pref = service.client.get('/subtitle-prefs/%s' % session.series_id)
+                pref = service.client.get('/subtitle-prefs/%s' % key)
             except (ApiError, requests.RequestException):
                 pref = None  # none stored (404), or Silo unreachable: the profile's rules
         tracks, count = [], -1
@@ -106,10 +107,12 @@ def apply_pref(service, session):
 
 
 def save_choice(service, session):
-    """Each second while an episode plays: a subtitle change the viewer
-    made is saved as the show's choice, once it has settled (3 s), so the
-    next episode, here or in Silo's apps, starts the same way."""
-    if not session or not session.series_id or session.subtitle_state is None:
+    """Each second while an episode or film plays: a subtitle change the
+    viewer made is saved as the show's (or film's) choice, once it has
+    settled (3 s), so the next episode, here or in Silo's apps, starts the
+    same way."""
+    key = getattr(session, 'pref_key', None) or (session.series_id if session else None)
+    if not session or not key or session.subtitle_state is None:
         return
     enabled, current, _ = player_subtitles()
     state = (enabled, current.get('index'))
@@ -124,8 +127,8 @@ def save_choice(service, session):
         return
     session.subtitle_state, session.subtitle_changed = state, None
     try:
-        service.client.request('PUT', '/subtitle-prefs/%s' % session.series_id,
+        service.client.request('PUT', '/subtitle-prefs/%s' % key,
                             body=subtitleprefs.choice(enabled, current))
-        kodi.log('Saved the subtitle choice for series %s' % session.series_id)
+        kodi.log('Saved the subtitle choice for %s' % key)
     except (ApiError, requests.RequestException) as error:
         kodi.log_warning('Could not save the subtitle choice: %s' % error)

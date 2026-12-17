@@ -155,6 +155,9 @@ def run(argv):
         return rate(params.get('id') or '', params.get('current') or '')
     if mode == 'watchlist':
         return toggle_watchlist(params.get('id') or '', params.get('add') == '1')
+    if mode == 'track_choice':
+        return choose_track(params.get('kind') or 'audio', params.get('id') or '', params.get('type') or '',
+                            params.get('dbid') or '')
     if mode == 'sections':
         return sections(base, handle, params.get('type'))
     if mode == 'widget' and params.get('type') == 'missing':
@@ -1084,7 +1087,7 @@ def info(kind, dbid, how='fresh', restore=None):
                     or {}).get('tvshowdetails') or {}
             content_id = mapping.content_id_from_path(show.get('file') or '')
         if content_id:
-            extra = ask_service('command/tint', timeout=5, id=content_id, videos=1, also_in=1)
+            extra = ask_service('command/tint', timeout=5, id=content_id, videos=1, also_in=1, tracks=1)
             videos = extra.get('videos') or []
             also = extra.get('also_in')
             listitem.setProperty('silo.tint', extra.get('tint') or '')
@@ -1092,12 +1095,17 @@ def info(kind, dbid, how='fresh', restore=None):
             # add-on (or offers to install it); its Watchlist button toggles.
             listitem.setProperty('silo.trailer', extra.get('trailer') or '')
             listitem.setProperty('silo.content_id', content_id)
+            # Its Audio and Subtitles choices kept on Silo, for the info line ('' Auto).
+            for kind, text in (extra.get('tracks') or {}).items():
+                listitem.setProperty('silo.%s.choice' % kind, text or '')
             listitem.setProperty('silo.watchlist', extra.get('watchlist') or '')
             # Its Rate button: the profile's rating (1 to 10), '0' not rated ('' no button).
             listitem.setProperty('silo.myrating', extra.get('rating') or '')
             # A toggle on an earlier page doesn't carry over to this one.
             xbmcgui.Window(12003).clearProperty('silo.watchlist.for')
             xbmcgui.Window(12003).clearProperty('silo.myrating.for')
+            xbmcgui.Window(12003).clearProperty('silo.audio.for')
+            xbmcgui.Window(12003).clearProperty('silo.subtitles.for')
         if kind == 'movie' and details.get('setid'):
             # Its box set (Silo's, as Kodi's movie set), for the page's row of the set's films.
             listitem.setProperty('silo.set_id', str(details['setid']))
@@ -1270,6 +1278,63 @@ def rate(content_id, current):
     page = xbmcgui.Window(12003)
     page.setProperty('silo.myrating.now', answer.get('rating') or '0')
     page.setProperty('silo.myrating.for', content_id)
+
+
+TRACK_HEADINGS = {'audio': 'Audio', 'subtitles': 'Subtitles'}
+
+
+def next_episode_file(tvshowid):
+    """The file of the episode a show's Play would start: the one part
+    watched, else the first unwatched (specials last), else the first."""
+    episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=int(tvshowid),
+                             properties=['file', 'playcount', 'resume', 'season'],
+                             sort={'method': 'episode', 'order': 'ascending'}) or {}).get('episodes') or []
+    episodes.sort(key=lambda e: (e.get('season') == 0, e.get('season') or 0))
+    for wanted in (lambda e: (e.get('resume') or {}).get('position'),
+                   lambda e: not e.get('playcount') and e.get('season'), lambda e: True):
+        found = next((e for e in episodes if wanted(e)), None)
+        if found:
+            return found.get('file') or ''
+    return ''
+
+
+def choose_track(kind, content_id, kind_of_page, dbid):
+    """An info page's Audio or Subtitles button: Silo's tracks of the file
+    Play would start (a show's: its next episode's), the choice kept on Silo
+    for the title or the whole series (trackchoice.py), and the open page's
+    line told (Window(movieinformation) silo.<kind>.now for silo.<kind>.for)."""
+    kind = kind if kind in TRACK_HEADINGS else 'audio'
+    page_id = content_id
+    if kind_of_page == 'tvshow' and str(dbid).isdigit():
+        content_id = mapping.content_id_from_path(next_episode_file(dbid)) or ''
+    if not content_id:
+        kodi.notify('Silo has no file to play for this title.')
+        return
+    answer = ask_service('command/tracks', timeout=10, kind=kind, id=content_id)
+    if answer.get('error'):
+        kodi.notify(answer['error'])
+        return
+    options = answer.get('options') or []
+    if len(options) <= 2:  # Auto and one track, or Auto and Off: as Silo's apps, nothing to choose
+        kodi.notify('This title has no %s tracks to choose from.' % ('audio' if kind == 'audio' else 'subtitle'))
+        return
+    rows = []
+    for option in options:
+        row = xbmcgui.ListItem(option['label'] + ('  ✓' if option['id'] == answer.get('current') else ''),
+                               option.get('detail') or '', offscreen=True)
+        rows.append(row)
+    heading = TRACK_HEADINGS[kind] + (' for every episode' if answer.get('series') else '')
+    current = next((n for n, option in enumerate(options) if option['id'] == answer.get('current')), 0)
+    picked = xbmcgui.Dialog().select(heading, rows, preselect=current, useDetails=True)
+    if picked < 0 or options[picked]['id'] == answer.get('current'):
+        return
+    answer = ask_service('command/track_set', timeout=10, kind=kind, id=content_id, choice=options[picked]['id'])
+    if answer.get('error'):
+        kodi.notify(answer['error'])
+        return
+    page = xbmcgui.Window(12003)
+    page.setProperty('silo.%s.now' % kind, answer.get('line') or '')
+    page.setProperty('silo.%s.for' % kind, page_id)
 
 
 def toggle_watchlist(content_id, add):

@@ -518,7 +518,26 @@ LANGUAGE_NAMES = {'eng': 'English', 'en': 'English', 'fre': 'French', 'fra': 'Fr
                   'ita': 'Italian', 'it': 'Italian', 'jpn': 'Japanese', 'ja': 'Japanese', 'kor': 'Korean',
                   'dut': 'Dutch', 'nld': 'Dutch', 'por': 'Portuguese', 'swe': 'Swedish', 'nor': 'Norwegian',
                   'dan': 'Danish', 'fin': 'Finnish', 'pol': 'Polish', 'rus': 'Russian', 'chi': 'Chinese',
-                  'zho': 'Chinese', 'hin': 'Hindi', 'ara': 'Arabic', 'tur': 'Turkish'}
+                  'zho': 'Chinese', 'hin': 'Hindi', 'ara': 'Arabic', 'tur': 'Turkish',
+                  # Silo often has two-letter codes (ISO 639-1), and more languages than these.
+                  'ko': 'Korean', 'nl': 'Dutch', 'pt': 'Portuguese', 'sv': 'Swedish', 'no': 'Norwegian',
+                  'nb': 'Norwegian', 'nob': 'Norwegian', 'da': 'Danish', 'fi': 'Finnish', 'pl': 'Polish',
+                  'ru': 'Russian', 'zh': 'Chinese', 'hi': 'Hindi', 'ar': 'Arabic', 'tr': 'Turkish',
+                  'cs': 'Czech', 'cze': 'Czech', 'ces': 'Czech', 'hu': 'Hungarian', 'hun': 'Hungarian',
+                  'el': 'Greek', 'gre': 'Greek', 'ell': 'Greek', 'he': 'Hebrew', 'heb': 'Hebrew',
+                  'th': 'Thai', 'tha': 'Thai', 'id': 'Indonesian', 'ind': 'Indonesian', 'ms': 'Malay',
+                  'may': 'Malay', 'msa': 'Malay', 'ro': 'Romanian', 'rum': 'Romanian', 'ron': 'Romanian',
+                  'uk': 'Ukrainian', 'ukr': 'Ukrainian', 'vi': 'Vietnamese', 'vie': 'Vietnamese',
+                  'hr': 'Croatian', 'hrv': 'Croatian', 'bg': 'Bulgarian', 'bul': 'Bulgarian',
+                  'is': 'Icelandic', 'ice': 'Icelandic', 'isl': 'Icelandic', 'et': 'Estonian', 'est': 'Estonian',
+                  'lv': 'Latvian', 'lav': 'Latvian', 'lt': 'Lithuanian', 'lit': 'Lithuanian',
+                  'sk': 'Slovak', 'slo': 'Slovak', 'slk': 'Slovak', 'sl': 'Slovenian', 'slv': 'Slovenian',
+                  'sr': 'Serbian', 'srp': 'Serbian', 'ca': 'Catalan', 'cat': 'Catalan', 'fil': 'Filipino',
+                  'tl': 'Filipino', 'tgl': 'Filipino', 'ta': 'Tamil', 'tam': 'Tamil', 'te': 'Telugu',
+                  'tel': 'Telugu', 'cy': 'Welsh', 'wel': 'Welsh', 'cym': 'Welsh', 'ga': 'Irish', 'gle': 'Irish',
+                  'eu': 'Basque', 'baq': 'Basque', 'eus': 'Basque', 'gl': 'Galician', 'glg': 'Galician',
+                  'fa': 'Persian', 'per': 'Persian', 'fas': 'Persian', 'ur': 'Urdu', 'urd': 'Urdu',
+                  'bn': 'Bengali', 'ben': 'Bengali', 'yue': 'Cantonese', 'cmn': 'Mandarin'}
 
 
 def language_name(code):

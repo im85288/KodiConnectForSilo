@@ -7,7 +7,7 @@ import json
 import requests
 import xbmc
 
-from . import errors, kodi, mapping, playersubs
+from . import errors, kodi, mapping, playersubs, trackchoice
 from . import rows as home_cards
 from .api import ApiError
 from .sync import WIDE_SECTIONS
@@ -99,6 +99,9 @@ def tint(service, query):
             answer['also_in'] = service.also_in(item.get('content_id') or query.get('id'))
         except SILO_ERRORS:
             pass
+    if query.get('tracks') == '1' and item.get('type') in ('movie', 'episode'):
+        # The Audio and Subtitles choices kept on Silo, for the info line.
+        answer['tracks'] = track_lines(service, item)
     if item.get('type') in ('movie', 'series'):
         try:
             answer['watchlist'] = 'true' if service.client.in_watchlist(item['content_id']) else 'false'
@@ -109,6 +112,72 @@ def tint(service, query):
         except SILO_ERRORS:
             pass
     return answer
+
+
+PREF_PATHS = {'audio': '/audio-prefs/%s', 'subtitles': '/subtitle-prefs/%s'}
+
+
+def _track_choice(service, query):
+    """(kind, the title's details, the file Play would start, Silo's pref key,
+    its stored choice or None) for an info page's Audio or Subtitles button."""
+    kind = query.get('kind') if query.get('kind') in PREF_PATHS else 'audio'
+    item = service.client.item(query.get('id') or '')
+    version = mapping.default_version(item, kodi.setting('max_resolution') or '1080p') or {}
+    key = trackchoice.pref_key(item)
+    try:
+        pref = service.client.get(PREF_PATHS[kind] % key) if key else None
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        pref = None  # none stored
+    return kind, item, version, key, pref
+
+
+def _options(kind, version, pref):
+    if kind == 'audio':
+        return trackchoice.audio_options(version, pref)
+    return trackchoice.subtitle_options(version, pref)
+
+
+def tracks(service, query):
+    # An info page's Audio or Subtitles button: the list to choose from.
+    kind, item, version, key, pref = _track_choice(service, query)
+    options, current = _options(kind, version, pref)
+    return {'options': options, 'current': current, 'key': key,
+            'series': item.get('type') == 'episode' or item.get('type') == 'series'}
+
+
+def track_set(service, query):
+    # A choice from that list, kept on Silo (Auto forgets it); the info line's new text.
+    kind, item, version, key, pref = _track_choice(service, query)
+    choice = query.get('choice') or trackchoice.AUTO
+    if not key:
+        return {'error': 'Silo has no id for this title.'}
+    body = trackchoice.audio_body(version, choice) if kind == 'audio' else trackchoice.subtitle_body(version, choice)
+    if body is None:
+        if pref is not None:
+            service.client.request('DELETE', PREF_PATHS[kind] % key)
+        choice = trackchoice.AUTO
+    else:
+        service.client.request('PUT', PREF_PATHS[kind] % key, body=body)
+    options, _ = _options(kind, version, None)
+    return {'line': trackchoice.line(options, choice)}
+
+
+def track_lines(service, item):
+    """The info line's texts for a title's stored choices, {'audio', 'subtitles'}
+    ('' where Auto): for the page as it opens."""
+    version = mapping.default_version(item, kodi.setting('max_resolution') or '1080p') or {}
+    key = trackchoice.pref_key(item)
+    lines = {}
+    for kind in PREF_PATHS:
+        try:
+            pref = service.client.get(PREF_PATHS[kind] % key) if key and version else None
+        except SILO_ERRORS:
+            pref = None
+        options, current = _options(kind, version, pref)
+        lines[kind] = trackchoice.line(options, current)
+    return lines
 
 
 def watchlist(service, query):
@@ -304,7 +373,7 @@ COMMANDS = {
     'info_restore': info_restore, 'camera': camera,
     'signed_in': signed_in, 'profile_switched': profile_switched, 'signout': signout,
     'sync': sync('sync'), 'fullsync': sync('fullsync'), 'reset': sync('reset'), 'top10': top10,
-    'tint': tint, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,
+    'tint': tint, 'tracks': tracks, 'track_set': track_set, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,
     'dismiss': dismiss, 'also_in': also_in, 'videos': videos, 'person': person,
     'subtitle_search': subtitle_search, 'subtitle_get': subtitle_get,
     'sections': sections, 'requests': request_cards, 'request_detail': request_detail, 'request': request,

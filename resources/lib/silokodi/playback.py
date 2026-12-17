@@ -130,6 +130,7 @@ class Session(object):
         self.markers = []
         self.subtitles = []
         self.series_id = None
+        self.pref_key = None
         self.subtitle_state = None  # (enabled, track index) as last applied or saved
         self.subtitle_rules = None  # Silo's subtitle mode, language and forced switch (subtitleprefs.rules)
         # The audio track Silo picks for the profile (playeraudio): an ordinal
@@ -254,6 +255,11 @@ class PlaybackManager(object):
             'progress_persistence': 'server',
             'client_capabilities': client_caps, 'client_playback_context': context,
         }
+        # The audio track Silo resolves for the title (a film's choice from
+        # its info page included, which the start's own lookup misses), so a
+        # converted stream carries it too; Kodi switches to it in direct play.
+        if isinstance(version.get('effective_audio_track_index'), int):
+            body['audio_track_index'] = version['effective_audio_track_index']
         position = mapping.play_state(item)[1]
         restart_at, self.restart_at = self.restart_at, None
         restarted = bool(restart_at and restart_at[0] == content_id)
@@ -297,6 +303,8 @@ class PlaybackManager(object):
         session.resume_to = resume_to
         # An episode's series: its remembered subtitle choice (subtitleprefs).
         session.series_id = item.get('series_id') if item.get('type') == 'episode' else None
+        # Where its remembered subtitle choice is kept: the series, or a film's own id (trackchoice).
+        session.pref_key = session.series_id or (content_id if item.get('type') == 'movie' else None)
         # The profile's subtitle rules as Silo resolves them for this title (library overrides included).
         session.subtitle_rules = subtitleprefs.rules(item)
         # Intro, recap and credits ranges, for Up Next's Skip button and popup.
