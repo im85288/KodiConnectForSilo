@@ -228,6 +228,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.59.1 (2026-12-17)
+- **Upcoming episodes in your time zone:** Silo gives the network's air date, so a US show's Sunday 20:00 read
+  "Airs Sunday" where your poster said Monday. The day now comes from the show's air time in its network's zone
+  (Silo's when it knows it, else its country's) moved to Kodi's own zone, as Sonarr gives it.
+
 ### v0.59.0 (2026-12-17)
 - **Missing and upcoming episodes:** a show's season row on the info page (Skyline 0.57.0) also shows the episodes
   Silo knows about that aren't in your library: upcoming ones marked UPCOMING with the day they air ("Airs Sunday",
