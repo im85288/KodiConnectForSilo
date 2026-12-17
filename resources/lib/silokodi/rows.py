@@ -336,7 +336,8 @@ def also_in_entries(cards):
         query = urlencode({'mode': 'widget', 'section': 'collection', 'library': card['library'],
                            'collection': card['id'], 'title': card['title']})
         entries.append((card['title'], PLUGIN_PATH + '?' + query,
-                        {'home.type': 'collection', 'home.art.poster': card.get('poster') or '',
+                        {'home.type': 'collection', 'home.card.title': card['title'],
+                         'home.art.poster': card.get('poster') or '',
                          'home.card.sub': '%d titles' % (card.get('count') or 0),
                          'silo.open': PLUGIN_PATH + '?' + query}))
     return entries

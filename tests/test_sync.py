@@ -1652,5 +1652,6 @@ def test_an_info_pages_also_in_row_is_poster_cards_that_open_their_collection(tm
         lines = handle.read().splitlines()
     opens = ('plugin://plugin.video.kodiconnectforsilo/?mode=widget&section=collection&library=2&collection=c1'
              '&title=Marvel')
-    assert lines[1:7] == ['#EXTINF:-1,Marvel', '#KODIPROP:home.type=collection', '#KODIPROP:home.art.poster=http://s/p.jpg',
-                          '#KODIPROP:home.card.sub=30 titles', '#KODIPROP:silo.open=' + opens, opens]
+    assert lines[1:8] == ['#EXTINF:-1,Marvel', '#KODIPROP:home.type=collection', '#KODIPROP:home.card.title=Marvel',
+                          '#KODIPROP:home.art.poster=http://s/p.jpg', '#KODIPROP:home.card.sub=30 titles',
+                          '#KODIPROP:silo.open=' + opens, opens]
