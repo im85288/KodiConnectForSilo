@@ -310,9 +310,9 @@ class Player(xbmc.Player):
 
 
 def library_facts(counts):
-    """'1,087 films · 529 series · 28,374 episodes', leaving out what's missing."""
+    """'1,087 films · 529 shows · 28,374 episodes', leaving out what's missing."""
     parts = [('{:,} %s' % (single if n == 1 else plural)).format(n)
-             for kind, single, plural in (('movie', 'film', 'films'), ('tvshow', 'series', 'series'),
+             for kind, single, plural in (('movie', 'film', 'films'), ('tvshow', 'show', 'shows'),
                                           ('episode', 'episode', 'episodes'))
              for n in [counts.get(kind) or 0] if n]
     return '  ·  '.join(parts)

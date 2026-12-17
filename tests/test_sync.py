@@ -870,8 +870,8 @@ def test_a_second_sync_keeps_the_first_ones_change_pending(syncer):
 def test_library_facts_line():
     from resources.lib.silokodi.service import library_facts
     assert library_facts({'movie': 1087, 'tvshow': 529, 'episode': 28374, 'season': 2125}) == \
-        '1,087 films  ·  529 series  ·  28,374 episodes'
-    assert library_facts({'movie': 1}) == '1 film'
+        '1,087 films  ·  529 shows  ·  28,374 episodes'
+    assert library_facts({'movie': 1, 'tvshow': 1}) == '1 film  ·  1 show'
     assert library_facts({}) == ''
 
 
