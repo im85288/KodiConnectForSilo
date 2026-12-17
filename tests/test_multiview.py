@@ -163,31 +163,87 @@ def test_nothing_chosen_opens_the_channel_list(mv, monkeypatch):
     mv.state['status'] = status(chosen=())
     asked = []
 
-    class Dialog(object):
-        def multiselect(self, heading, items, preselect=None, useDetails=False):
-            asked.append((heading, [i.label for i in items], preselect))
-            return [2, 0]
-    monkeypatch.setattr(multiview.xbmcgui, 'Dialog', Dialog)
+    def ask(items, keys, picked, most):
+        asked.append(([i.label for i in items], keys, picked, most))
+        return ['sky-news', 'sky-sports-main-event']
+    monkeypatch.setattr(multiview, 'ask_channels', ask)
     mv.opened()
-    heading, names, preselect = asked[0]
-    assert heading == 'Choose 2 to 4 channels' and preselect == []
+    names, keys, picked, most = asked[0]
     assert names == ['Sky Sports Main Event', 'Sky Sports Premier League', 'Sky News', 'Newcastle United']
+    assert picked == [] and most == 4
     # In the guide's order, whatever order they were ticked in.
     assert ('post', '/multiview/set', {'keys': 'sky-sports-main-event,sky-news'}) in mv.calls
     assert mv.props['mv.shape'] == 'side2'
 
 
-def test_too_many_asks_again(mv, monkeypatch):
-    answers = [[0, 1, 2, 3, 0], [0]]  # five can't be; then cancelled (none sent)
-    mv.state['status'] = dict(status(), tiles=2)
+def test_a_tick_past_the_most_is_refused():
+    assert multiview.toggled(['a', 'b'], 'c', 3) == (['a', 'b', 'c'], '')
+    assert multiview.toggled(['a', 'b', 'c'], 'd', 3) == (['a', 'b', 'c'], 'Up to 3 channels: untick one first')
+    assert multiview.toggled(['a', 'b', 'c'], 'b', 3) == (['a', 'c'], '')
+    assert multiview.counted(['a', 'b'], 4) == '2 of 4 chosen'
+
+
+class FakeItem(object):
+    def __init__(self):
+        self.ticked = False
+
+    def select(self, ticked):
+        self.ticked = ticked
+
+
+def picker_on(position, items, picked, most=2):
+    picker = multiview.Picker()
+    picker.setup(items, ['a', 'b', 'c'], picked, most)
+    props, closed = {}, []
+
+    class Listing(object):
+        def getSelectedPosition(self):
+            return position[0]
+
+        def getSelectedItem(self):
+            return items[position[0]]
+    picker.setProperty = lambda key, value: props.__setitem__(key, value)
+    picker.getControl = lambda control_id: Listing()
+    picker.close = lambda: closed.append(True)
+    return picker, props, closed
+
+
+def test_the_channel_list_ticks_up_to_the_most_and_says_why_not_more():
+    items = [FakeItem(), FakeItem(), FakeItem()]
+    position = [2]
+    picker, props, closed = picker_on(position, items, ['a', 'b'])
+    picker.onClick(multiview.PICK_LIST)
+    assert picker.picked == ['a', 'b'] and not items[2].ticked
+    assert props == {'count': '2 of 2 chosen', 'note': 'Up to 2 channels: untick one first'}
+    position[0] = 0
+    picker.onClick(multiview.PICK_LIST)  # untick a, then c fits
+    position[0] = 2
+    picker.onClick(multiview.PICK_LIST)
+    assert picker.picked == ['b', 'c'] and items[2].ticked and not items[0].ticked and props['note'] == ''
+    picker.onClick(multiview.PICK_DONE)
+    assert picker.answer == ['b', 'c'] and closed
+
+
+def test_done_needs_two():
+    picker, props, closed = picker_on([0], [FakeItem(), FakeItem(), FakeItem()], ['a'])
+    picker.onClick(multiview.PICK_DONE)
+    assert picker.answer is None and not closed and props['note'] == 'Choose at least 2 channels'
+
+
+def test_without_skylines_list_kodis_own_asks_again_until_it_fits(mv, monkeypatch):
+    answers = [[0, 1, 2], [2, 0]]
 
     class Dialog(object):
         def multiselect(self, heading, items, preselect=None, useDetails=False):
-            return answers.pop(0) if len(answers) > 1 else None
+            return answers.pop(0)
+
+    def no_file(*args):
+        raise RuntimeError('XML File for Window is missing')
+    monkeypatch.setattr(multiview, 'Picker', no_file)
     monkeypatch.setattr(multiview.xbmcgui, 'Dialog', Dialog)
-    mv.pick()
+    monkeypatch.setattr(multiview.kodi, 'addon', lambda: type('A', (), {'getAddonInfo': lambda self, k: '/addon'})())
+    assert multiview.ask_channels(['x', 'y', 'z'], ['a', 'b', 'c'], [], 2) == ['c', 'a']
     assert ('notify', 'Choose 2 to 2 channels') in mv.calls
-    assert not [c for c in mv.calls if c[:2] == ('post', '/multiview/set')]
 
 
 def test_sound_follows_the_focus_onto_a_tile(mv):

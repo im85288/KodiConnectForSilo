@@ -46,6 +46,9 @@ RETRY = 5                # seconds before the picture is tried again after it st
 TRIES = 3                # tries a visit to the page gets
 RELEASE_WAIT = 30        # seconds the server may take to let its connections go
 STOP_WAIT = 5            # seconds Kodi's player may take to stop the picture
+# Skyline's channel list (build_multiview.py): Kodi's own multiple choice can't stop at a number.
+PICKER = 'SiloMultiviewPick.xml'
+PICK_LIST, PICK_DONE = 50, 60
 PLAYED = '/play/multiview.ts'
 # Skyline's page (build_multiview.py): a layout's tile n is TILE_BASE + 4 * its place in SHAPES + n - 1.
 SHAPES = ('side2', 'side3', 'side4', 'spot2', 'spot3', 'spot4')
@@ -67,6 +70,85 @@ def shape(layout, count):
     if count < 2:
         return ''
     return '%s%d' % ('spot' if layout == 'spotlight' else 'side', min(count, MOST))
+
+
+def toggled(picked, key, most):
+    """The channels picked (keys) once key is ticked or unticked, and a note: a tick
+    past most is refused."""
+    if key in picked:
+        return [k for k in picked if k != key], ''
+    if len(picked) >= most:
+        return list(picked), 'Up to %d channels: untick one first' % most
+    return list(picked) + [key], ''
+
+
+def counted(picked, most):
+    return '%d of %d chosen' % (len(picked), most)
+
+
+class Picker(xbmcgui.WindowXMLDialog):
+    """Skyline's channel list for Multiview (SiloMultiviewPick.xml): a tick for each
+    chosen channel, 2 to most of them; Done answers (self.answer), Back leaves it None."""
+
+    def setup(self, items, keys, picked, most):
+        self.items, self.keys, self.picked, self.most, self.answer = items, keys, list(picked), most, None
+
+    def onInit(self):
+        self.setProperty('heading', 'Choose up to %d channels' % self.most)
+        listing = self.getControl(PICK_LIST)
+        listing.reset()
+        for item, key in zip(self.items, self.keys):
+            item.select(key in self.picked)
+        listing.addItems(self.items)
+        self.say()
+        self.setFocusId(PICK_LIST)
+
+    def say(self, note=''):
+        self.setProperty('count', counted(self.picked, self.most))
+        self.setProperty('note', note)
+
+    def onClick(self, control_id):
+        if control_id == PICK_LIST:
+            listing = self.getControl(PICK_LIST)
+            position = listing.getSelectedPosition()
+            if not 0 <= position < len(self.keys):
+                return
+            key = self.keys[position]
+            self.picked, note = toggled(self.picked, key, self.most)
+            listing.getSelectedItem().select(key in self.picked)
+            self.say(note)
+        elif control_id == PICK_DONE:
+            if len(self.picked) < 2:
+                self.say('Choose at least 2 channels')
+                return
+            self.answer = list(self.picked)
+            self.close()
+
+
+def ask_channels(items, keys, picked, most):
+    """The keys ticked in Skyline's channel list (Done), or None (Back). Without the
+    list (another skin): Kodi's multiple choice, asked again until it's 2 to most."""
+    try:
+        picker = Picker(PICKER, kodi.addon().getAddonInfo('path'), 'Default', '1080i')
+    except Exception as error:  # the skin hasn't the file
+        kodi.log_warning('Multiview: no channel list (%s); Kodi\'s own instead' % error)
+        picker = None
+    if picker is not None:
+        picker.setup(items, keys, picked, most)
+        picker.doModal()
+        answer = picker.answer
+        del picker
+        return answer
+    preselect = [keys.index(k) for k in picked if k in keys]
+    while True:
+        chosen = xbmcgui.Dialog().multiselect('Choose 2 to %d channels' % most, items,
+                                              preselect=preselect, useDetails=True)
+        if chosen is None:
+            return None
+        if 2 <= len(chosen) <= most:
+            return [keys[n] for n in chosen]
+        kodi.notify('Choose 2 to %d channels' % most, heading='Multiview')
+        preselect = chosen
 
 
 def tile_control(name, n):
@@ -319,17 +401,10 @@ class Multiview(object):
                     item.setArt({'icon': logo, 'thumb': logo})
                 items.append(item)
             keys = [c.get('key') for c in choices]
-            preselect = [keys.index(k) for k in chosen if k in keys]
-            while True:
-                picked = xbmcgui.Dialog().multiselect('Choose 2 to %d channels' % most, items,
-                                                      preselect=preselect, useDetails=True)
-                if picked is None:
-                    return
-                if 2 <= len(picked) <= most:
-                    break
-                kodi.notify('Choose 2 to %d channels' % most, heading='Multiview')
-                preselect = picked
-            wanted = ordered(chosen, [keys[n] for n in sorted(picked)])  # new ones in the guide's order
+            picked = ask_channels(items, keys, [k for k in chosen if k in keys], most)
+            if picked is None:
+                return
+            wanted = ordered(chosen, [k for k in keys if k in picked])  # new ones in the guide's order
             if wanted == chosen:
                 return
             self.choose(keys=','.join(wanted))
