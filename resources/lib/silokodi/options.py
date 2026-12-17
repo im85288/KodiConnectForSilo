@@ -78,8 +78,8 @@ def open_iplayer_card(card):
     path = ''.join(parse_qs(urlsplit(card.get('tv.play') or '').query).get('path') or [])
     if not path:
         return False
-    # Home's Continue Watching's iPlayer cards have it in their address (continuerow.py).
-    continuing = card.get('tv.iplayer') or ''.join(parse_qs(urlsplit(card.get('tv.play') or '').query).get('programme') or [])
+    # The TV page's Continue watching on iPlayer cards: the programme, for Remove.
+    continuing = card.get('tv.iplayer') or ''
     programme = continuing or iplayer.programme_of(path)
     left = card.get('left') or ''
     found = iplayer_actions('left' in left.lower() and iplayer.resume_at(path) >= 5,
@@ -273,7 +273,6 @@ def run_iplayer(key, target):
         iplayer.remove_watching(target['continuing'])
         xbmc.sleep(3000)  # iPlayer WWW tells the BBC, then the service rebuilds the TV page's rows
         kodi.set_property('tv.refresh', '1')
-        kodi.set_property('continue.refresh', '1')  # and Home's Continue Watching (continuerow.py)
     elif key == 'episodes' and target.get('programme'):
         iplayer.play(iplayer.programme_episodes_path(target['programme'], target.get('title') or ''))
 

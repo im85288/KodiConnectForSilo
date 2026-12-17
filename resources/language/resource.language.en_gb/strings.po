@@ -734,14 +734,6 @@ msgctxt "#30299"
 msgid "Removes every Silo title from Kodi's library and adds them back, which takes a few minutes. A last resort, when Sync now and Rewrite every item haven't helped."
 msgstr ""
 
-msgctxt "#30300"
-msgid "BBC iPlayer in Continue Watching"
-msgstr ""
-
-msgctxt "#30302"
-msgid "Adds what you're part-way through on BBC iPlayer, and its next episodes, to Home's Continue Watching, placed by when you last watched them here."
-msgstr ""
-
 msgctxt "#30303"
 msgid "Home panel server"
 msgstr ""

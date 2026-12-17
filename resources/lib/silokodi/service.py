@@ -18,7 +18,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, cameras, channels, commands, continuerow, customrows, house, display, errors, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
+from . import bigart, cameras, channels, commands, customrows, house, display, errors, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -215,13 +215,6 @@ class Player(xbmc.Player):
             self.service.cameras.av_started(self.getPlayingFile())
         except RuntimeError:
             pass
-        try:
-            # An iPlayer episode: when, for Home's Continue Watching's order.
-            # (Kodi's item address: getPlayingFile gives the stream's.)
-            if continuerow.note_started(xbmc.getInfoLabel('Player.FilenameAndPath')):
-                self.service.extras_playing = True
-        except (IOError, OSError) as error:
-            kodi.log_warning('Continue Watching: %s' % error)
         session = self.service.playback.on_started()
         if session:
             self.last_time = None
@@ -273,10 +266,6 @@ class Player(xbmc.Player):
         # refuses the next for some seconds (Skyline's TV preview waits).
         kodi.set_property('stopped_at', str(int(time.time())))
         subtitlebrightness.restore()  # the viewer's own subtitle colour, if Silo's brightness dimmed it
-        if getattr(self.service, 'extras_playing', False):
-            # Its new place in Home's Continue Watching, once the BBC has it.
-            self.service.extras_playing = False
-            self.service.later(continuerow.AFTER_STOP, self.service.extras.read_soon)
         # The TV page's rows soon after (Continue watching on iPlayer takes
         # what was just watched; the BBC has it a few seconds later).
         self.service.tv_rows_due = time.time() + TV_AFTER_STOP  # the service's loop asks for them then
@@ -476,9 +465,6 @@ class Service(object):
         self.personal_events = Debouncer(quiet=PERSONAL_QUIET, limit=PERSONAL_WAIT)
         self.personal_due = True
         self.tv_publishing = False
-        # Home's Continue Watching: BBC iPlayer's too (continuerow.py).
-        self.extras = continuerow.Extras(self.home_cards_soon, lambda: xbmc.Player().isPlaying())
-        self.extras_playing = False  # one of them is playing: read them again after it stops
         # Custom menus' rows (Skyline's custom pages), listed in the background (customrows.py).
         self.custom_rows = customrows.CustomRows(playing=lambda: xbmc.Player().isPlayingVideo())
         self.tv_follower = tvrows.Follower()  # the TV page's preview follows focus
@@ -634,9 +620,6 @@ class Service(object):
         if self.tv_rows_due and time.time() >= self.tv_rows_due:
             self.tv_rows_due = 0
             kodi.set_property('tv.refresh', '1')
-        if kodi.get_property('continue.refresh'):  # a card removed (options.py): read them again
-            kodi.set_property('continue.refresh', '')
-            self.extras.read_soon()
         if ticks % TV_REFRESH == 5 or kodi.get_property('tv.refresh'):
             kodi.set_property('tv.refresh', '')
             self.publish_tv_cards_soon()
@@ -1972,7 +1955,7 @@ class Service(object):
             entries = [(card.get('kind'), card.get('kodi_id'), card) for card in self.request_cards(row_id)]
         else:
             entries = [(item['type'], item['kodi_id'], item) for item in self.silo_row(row_id, library_id, keep, reused)]
-        cards, times = [], []
+        cards = []
         for kind, kodi_id, source in entries[:home_cards.FILE_CARDS]:
             if not kodi_id:
                 cards.append(home_cards.request_card(source))
@@ -1994,12 +1977,6 @@ class Service(object):
                     card.update(home_cards.request_status(source))
                     card.update({'request.library': '1', 'request.state': 'Available'})
                 cards.append(card)
-                times.append(continuerow.epoch(source.get('updated')))
-        if page == 'home' and self.section_type(row_id) == 'continue_watching' and len(times) == len(cards):
-            extras = self.extras.current()
-            if extras:
-                cards = continuerow.merge(list(zip(cards, times)), extras, continuerow.load()['played'],
-                                          home_cards.FILE_CARDS)
         if page == 'home':
             numbered = str(row_id) in self.ranked
             placed = home_cards.ranking(self.row_titles.get((None, str(row_id))))
