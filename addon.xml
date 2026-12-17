@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.61.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.62.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.61.0: a full-screen Home page (Skyline 0.59.0) shows Predbat's plan as a chart with what it does now and next, the bill today and tomorrow, energy used today, heating and hot water, the car and the weather, from a camera server that reads Home Assistant. Continue Watching is Silo only again: BBC iPlayer's cards are gone (returning from YouTube could leave the row blank).
+    <news>0.62.0: Multiview (Skyline 0.60.0): a Multiview button after Sports on the TV page shows 2 to 4 of your TV channels at once, side by side (a grid of 4) or one big with the rest down the side. Channels picks them, up to the IPTV account's connections; the sound follows the tile you're on and OK plays that channel full screen. Needs the IPTV playlist server's Multiview.
+
+0.61.0: a full-screen Home page (Skyline 0.59.0) shows Predbat's plan as a chart with what it does now and next, the bill today and tomorrow, energy used today, heating and hot water, the car and the weather, from a camera server that reads Home Assistant. Continue Watching is Silo only again: BBC iPlayer's cards are gone (returning from YouTube could leave the row blank).
 
 0.60.1: YouTube is out of Home's Continue Watching again (a card started a video part-way in and the picture broke up), and the screensaver no longer shows the house line (a fixed line risks burn-in on OLED TVs).
 
 0.60.0: Home's Continue Watching also lists BBC iPlayer (part-watched and next episodes) and the YouTube videos you played in the last 3 days, ordered by when you watched them; their menu removes them. A Home panel (Skyline 0.58.0) and a screensaver line show the house's battery, car and weather from a camera server that reads Home Assistant.
 
-0.59.2: the screensaver no longer crashes Kodi when the skin reloads while it runs (a skin update arriving during the screensaver).
-
-0.59.1: upcoming episodes say the day they air in your time zone (a US show's Sunday evening is Monday in the UK), as Sonarr does.</news>
+0.59.2: the screensaver no longer crashes Kodi when the skin reloads while it runs (a skin update arriving during the screensaver).</news>
   </extension>
 </addon>

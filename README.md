@@ -250,11 +250,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
-### Unreleased
-- **Multiview (Skyline):** a Multiview button after Sports on the TV page opens a page with 2 to 4 of your TV
-  channels at once, side by side or with one big (Spotlight). Channels picks them from every channel (with what's
-  on now), the sound follows the tile you're on, and OK on a tile plays that channel full screen; Back returns to
-  the page. Needs the IPTV playlist server's Multiview (see Multiview above); it isn't a channel any more.
+### v0.62.0 (2026-12-17)
+- **Multiview (Skyline 0.60.0):** a Multiview button after Sports on the TV page opens a page with 2 to 4 of your
+  TV channels at once, side by side (a grid of 4) or with one big (Spotlight). Channels picks them from every
+  channel (with what's on now) in Skyline's own list, which stops at the account's connections (Kodi's
+  multiselect can't); the sound follows the tile you're on, and OK on a tile plays that channel full screen once
+  the server has let its connections go; Back returns to the page. Needs the IPTV playlist server's Multiview
+  (see Multiview above); it isn't a channel any more.
 
 ### v0.61.0 (2026-12-17)
 - **Home page:** the house values feed Skyline 0.59.0's full-screen Home page: the battery and hours left,
