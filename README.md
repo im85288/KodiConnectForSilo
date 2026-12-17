@@ -228,6 +228,16 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.58.0 (2026-12-17)
+- **Info page's Audio and Subtitles:** the audio track and subtitles a title plays with can be picked on its page
+  (Skyline 0.56.0) and are kept on Silo, as Silo's own apps keep them, so the next play and Silo's other apps use
+  them; a show's choice covers its episodes. Track names read as Silo's apps write them ("English · TrueHD Atmos ·
+  7.1"), languages in full, subtitle formats by name.
+- **Info page's Details:** director, writers, studio or network, country and release or air date, as Silo's Apple TV
+  app ends a title's page (names cut to three).
+- **Info page's colours:** taken from the backdrop's ThumbHash as Silo's apps do: its average, its most vivid hue and
+  its shadows.
+
 ### v0.57.0 (2026-12-17)
 - **Scores from a few votes:** a TMDB or IMDb score from fewer than 20 votes is no longer stored in Kodi's library or
   shown in the hero, the info line or Requests (Pride and Prejudice (2026) showed TMDB 1.0 from 10 votes). A score
