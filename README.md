@@ -228,6 +228,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.60.0 (2026-12-17)
+- **One Continue Watching:** Home's Continue Watching row also lists BBC iPlayer and YouTube (settings: Continue
+  Watching from BBC iPlayer / YouTube, both on). iPlayer brings its part-watched programmes and next episodes,
+  placed by when you last played that programme in Kodi (ones you only started elsewhere go after Silo's). YouTube
+  brings at most 3 videos played in the last 3 days, 2-90% watched, resuming where you stopped. A card's menu
+  removes it from the row.
+- **Home panel:** with a camera server that answers `/home.json` (the house's values, read from Home Assistant),
+  Skyline 0.58.0's bar gets a house button opening a panel: battery, power in use and its price, today's cost, hot
+  water, outside, Octopus's next free electricity session and the car. The screensaver shows "Battery · Car ·
+  outside" bottom right (setting: on). Without such a server nothing shows.
+
 ### v0.59.2 (2026-12-17)
 - **Screensaver and skin reloads:** a skin reload while the screensaver ran (Skyline updating itself, or a reload
   by hand) deleted the screensaver's pictures under it, and its next change crashed Kodi. It now checks its window
