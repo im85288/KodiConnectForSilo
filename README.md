@@ -228,6 +228,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.59.2 (2026-12-17)
+- **Screensaver and skin reloads:** a skin reload while the screensaver ran (Skyline updating itself, or a reload
+  by hand) deleted the screensaver's pictures under it, and its next change crashed Kodi. It now checks its window
+  is still showing before each change and stops when it isn't.
+
 ### v0.59.1 (2026-12-17)
 - **Upcoming episodes in your time zone:** Silo gives the network's air date, so a US show's Sunday 20:00 read
   "Airs Sunday" where your poster said Monday. The day now comes from the show's air time in its network's zone
