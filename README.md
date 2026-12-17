@@ -228,6 +228,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.57.0 (2026-12-17)
+- **Scores from a few votes:** a TMDB or IMDb score from fewer than 20 votes is no longer stored in Kodi's library or
+  shown in the hero, the info line or Requests (Pride and Prejudice (2026) showed TMDB 1.0 from 10 votes). A score
+  Silo gives no count for is kept.
+- **Shows:** "shows" instead of "series" throughout (the library line, theme music settings, the full-sync question).
+- **Info page's Also In:** its cards carry their collection's name, so it shows under the poster (Skyline 0.55.0).
+
 ### v0.56.0 (2026-12-16)
 - **Info page's Also In:** the collections a title is in come with the page's one call to the service and are
   written as a file, as Cast & Crew and Trailers are, so the row shows with the page instead of 0.7-1.0 s later

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.56.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.57.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.56.0: an info page's Also In row shows with the page (Skyline 0.54.0), Requests' Networks, Studios and Genres tiles fill about five times faster after a restart, Sign out and Interested again confirm, and the sync actions have help.
+    <news>0.57.0: a score from fewer than 20 votes is no longer shown or stored (TMDB 1.0 from 10 votes on a new show), "shows" instead of "series" throughout, and Also In cards show their collection's name.
+
+0.56.0: an info page's Also In row shows with the page (Skyline 0.54.0), Requests' Networks, Studios and Genres tiles fill about five times faster after a restart, Sign out and Interested again confirm, and the sync actions have help.
 
 0.55.1: the Cameras page's first opening after Kodi starts shows every camera's last still, not only some.
 
 0.55.0: Cameras. Set your camera server in Settings > Cameras and Skyline 0.53.0 shows a camera button: every camera live at once, OK to watch one full screen. When the doorbell rings, a panel shows who's at the door over whatever is on; Watch live plays it, and what you were watching carries on afterwards.
 
-0.54.0: Info opens Silo's own info page from Home's lower rows, Browse, Search and a person's titles, and Back on an info page returns to the page you came from (Skyline 0.52.0). Silo's menu opens on every page and on a held OK. Hide IMDb ratings in Skyline and sorting by rating and More Like This use TMDB's. Times follow your region's clock, time left reads one way everywhere, and errors are plain sentences.
-
-0.53.2: Home updates far less after watching: rows that only change with Silo's catalog are kept for 30 minutes instead of being asked for again (watched and progress still show at once), and a custom widget row from another add-on is listed once instead of twice.</news>
+0.54.0: Info opens Silo's own info page from Home's lower rows, Browse, Search and a person's titles, and Back on an info page returns to the page you came from (Skyline 0.52.0). Silo's menu opens on every page and on a held OK. Hide IMDb ratings in Skyline and sorting by rating and More Like This use TMDB's. Times follow your region's clock, time left reads one way everywhere, and errors are plain sentences.</news>
   </extension>
 </addon>
