@@ -2,6 +2,8 @@
 """Missing and upcoming episodes in a show's episode row (episodegaps)."""
 import datetime
 
+import pytest
+
 from resources.lib.silokodi import episodegaps
 
 TODAY = datetime.date(2026, 12, 17)  # a Thursday
@@ -47,7 +49,7 @@ def test_three_missing_stay_cards_and_one_in_the_library_is_no_gap():
 
 
 def test_an_airing_falls_on_the_day_it_is_where_kodi_is():
-    import zoneinfo
+    zoneinfo = pytest.importorskip('zoneinfo')  # Python 3.9 (Kodi 19's 3.8 keeps the network's dates)
     london = zoneinfo.ZoneInfo('Europe/London')
     # A US show's Sunday 20:00 is Monday 01:00 in the UK (as Sonarr and the poster sync say).
     assert episodegaps.local_date('2026-12-20', '20:00', 'America/New_York', london) == '2026-12-21'
