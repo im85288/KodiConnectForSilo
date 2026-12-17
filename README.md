@@ -228,6 +228,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.60.1 (2026-12-17)
+- **Continue Watching without YouTube:** YouTube's cards are gone from Home's Continue Watching. One started its
+  video part-way in, and on the Ugoos the picture broke up (the stream changed resolution under Kodi). BBC iPlayer
+  stays. The Sports page's YouTube highlights play as before.
+- **No house line on the screensaver:** the battery, car and temperature line is gone (a fixed bright line risks
+  burn-in on an OLED). The Home panel stays.
+
 ### v0.60.0 (2026-12-17)
 - **One Continue Watching:** Home's Continue Watching row also lists BBC iPlayer and YouTube (settings: Continue
   Watching from BBC iPlayer / YouTube, both on). iPlayer brings its part-watched programmes and next episodes,

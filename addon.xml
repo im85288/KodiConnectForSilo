@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.60.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.60.1" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.60.0: Home's Continue Watching also lists BBC iPlayer (part-watched and next episodes) and the YouTube videos you played in the last 3 days, ordered by when you watched them; their menu removes them. A Home panel (Skyline 0.58.0) and a screensaver line show the house's battery, car and weather from a camera server that reads Home Assistant.
+    <news>0.60.1: YouTube is out of Home's Continue Watching again (a card started a video part-way in and the picture broke up), and the screensaver no longer shows the house line (a fixed line risks burn-in on OLED TVs).
+
+0.60.0: Home's Continue Watching also lists BBC iPlayer (part-watched and next episodes) and the YouTube videos you played in the last 3 days, ordered by when you watched them; their menu removes them. A Home panel (Skyline 0.58.0) and a screensaver line show the house's battery, car and weather from a camera server that reads Home Assistant.
 
 0.59.2: the screensaver no longer crashes Kodi when the skin reloads while it runs (a skin update arriving during the screensaver).
 
 0.59.1: upcoming episodes say the day they air in your time zone (a US show's Sunday evening is Monday in the UK), as Sonarr does.
 
-0.59.0: a show's season row on the info page (Skyline 0.57.0) also shows the episodes you don't have: upcoming ones with the day they air, missing ones with the date they aired, a long run of missing ones as one card. OK on a missing episode asks to request the season when Silo allows it.
-
-0.58.0: the info page gets Audio and Subtitles choices kept on Silo (Skyline 0.56.0), a Details section (director, writer, studio or network, country, dates), and colours taken from the title's backdrop as Silo's Apple TV app does.</news>
+0.59.0: a show's season row on the info page (Skyline 0.57.0) also shows the episodes you don't have: upcoming ones with the day they air, missing ones with the date they aired, a long run of missing ones as one card. OK on a missing episode asks to request the season when Silo allows it.</news>
   </extension>
 </addon>
