@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
-"""The house at a glance (Skyline's Home panel, window 1178): battery, power and price, the car, hot water and the
-weather, from the camera server's /home.json (dmb cameras/home.py, which
-reads Home Assistant; its token stays there).
+"""The house at a glance (Skyline's Home page, window 1178): the battery, Predbat's plan with its chart,
+the bill, power now, today's energy, heating and hot water, the car and anything needing attention, from
+the camera server's /home.json (dmb cameras/home.py, which reads Home Assistant; its token stays there).
 
-The service asks every ACTIVE seconds while the panel shows, else every IDLE (so the bar's button knows whether there is a panel),
-and publishes the values as text (silokodi.house.*): the skin only shows them.
+The service asks every ACTIVE seconds while the page shows, else every IDLE (so the bar's button knows
+whether there is a page), and publishes the values as text (silokodi.house.*): the skin only shows them.
+The plan's chart is a picture the camera server draws; it's kept as a file of its own per version
+(CHART_DIR), as Kodi keeps a picture it fetched from an address however it changes.
 """
+import os
 import time
 
 from . import kodi
@@ -13,9 +16,21 @@ from . import kodi
 PANEL = 1178
 ACTIVE, IDLE = 30, 600
 TIMEOUT = 5
-FIELDS = ('battery', 'battery.sub', 'now', 'now.sub', 'today', 'today.sub', 'water', 'water.sub',
+FIELDS = ('battery', 'battery.sub', 'battery.level', 'now', 'now.sub', 'today', 'today.sub', 'water', 'water.sub',
           'outside', 'outside.sub', 'free', 'free.sub', 'car', 'car.sub', 'car.age', 'car.picture',
-          'updated')
+          'updated', 'plan.now', 'plan.now.kind', 'plan.now.sub', 'rates', 'plan.next', 'plan.next.kind',
+          'plan.next.sub', 'plan.next.sub2', 'bill', 'bill.sub', 'bill.sub2', 'plan.lowest', 'plan.steps',
+          'plan.on', 'power', 'power.sub', 'power.sub2', 'power.sub3', 'energy', 'energy.sub', 'energy.sub2',
+          'energy.sub3', 'energy.sub4', 'heating', 'heating.sub', 'heating.sub2', 'heating.sub3', 'heating.sub4',
+          'alerts', 'outside.icon') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
+CHART_DIR = 'house'
+# Home Assistant's conditions as the skin's weather icons (Kodi's weather codes: media/weather/small/N.png),
+# (day, night) where they differ.
+ICONS = {'clear-night': '31', 'cloudy': '26', 'fog': '20', 'hail': '18', 'lightning': '4', 'lightning-rainy': '4',
+         'partlycloudy': ('30', '29'), 'pouring': '12', 'rainy': '11', 'snowy': '16', 'snowy-rainy': '5',
+         'sunny': ('32', '31'), 'windy': '24', 'windy-variant': '24', 'exceptional': 'na'}
+# Predbat's plan kinds (dmb home.py's kind_of), in Predbat's words.
+KINDS = {'charge': 'Charge', 'hold': 'Hold', 'export': 'Export', 'demand': 'Demand'}
 SMALL = 0.05  # kW below which a flow counts as none
 # Home Assistant's weather conditions, in words.
 CONDITIONS = {'clear-night': 'Clear', 'cloudy': 'Cloudy', 'fog': 'Fog', 'hail': 'Hail', 'lightning': 'Thunder',
@@ -49,6 +64,122 @@ def degrees(value):
     return '%d°' % value if value is not None else ''
 
 
+def day_time(moment, now):
+    """'23:30' today, else 'Fri 23:30'."""
+    if time.localtime(moment)[:3] == time.localtime(now)[:3]:
+        return at(moment)
+    return '%s %s' % (time.strftime('%a', time.localtime(moment)), at(moment))
+
+
+def pence(value):
+    return '%gp' % value
+
+
+def step_until(step, trend=None):
+    """A plan step's line: 'Falling · until 23:30', 'To 94% · until 02:00'..."""
+    until = 'until %s' % at(step['end'])
+    if step['kind'] == 'charge':
+        return 'To %d%% · %s' % (step['target'], until) if step.get('target') is not None else until.capitalize()
+    if step['kind'] == 'hold':
+        return 'At %d%% · %s' % (step['target'], until) if step.get('target') is not None else until.capitalize()
+    if step['kind'] == 'export':
+        return 'Down to %d%% · %s' % (step['target'], until) if step.get('target') is not None else until.capitalize()
+    if trend is not None and abs(trend) > 0.01:
+        return '%s · %s' % ('Rising' if trend > 0 else 'Falling', until)
+    return until.capitalize()
+
+
+def step_detail(step):
+    """What a coming step does: 'To 94% at 6.6p', 'Keep 94%', 'At 19.9p, to 33%'."""
+    target = '%d%%' % step['target'] if step.get('target') is not None else ''
+    if step['kind'] == 'charge':
+        return ' at '.join(p for p in ('To %s' % target if target else 'Charge',
+                                         pence(step['rate']) if step.get('rate') is not None else '') if p)
+    if step['kind'] == 'hold':
+        return 'Keep %s' % target if target else 'Hold'
+    if step['kind'] == 'export':
+        rate = 'At %s' % pence(step['export_rate']) if step.get('export_rate') is not None else 'Export'
+        return '%s, to %s' % (rate, target) if target else rate
+    return ''
+
+
+def step_line(step, now):
+    """A coming step in the plan's line: 'Fri 23:30  Charge to 94%', 'Fri 02:00  Hold'."""
+    words = KINDS[step['kind']]
+    if step.get('target') is not None and step['kind'] != 'hold':
+        words += ' to %d%%' % step['target']
+    return '%s  %s' % (day_time(step['start'], now), words)
+
+
+def plan_texts(out, plan, now, weather=None):
+    """The plan's fields: now, next, the coming steps, the lowest point, the chart's times."""
+    steps = plan.get('steps') or []
+    if not steps:
+        return
+    out['plan.on'] = '1'
+    current = steps[0]
+    out['plan.now'], out['plan.now.kind'] = KINDS[current['kind']], current['kind']
+    out['plan.now.sub'] = step_until(current, plan.get('trend'))
+    coming = [s for s in steps[1:] if s['kind'] != 'demand']
+    if coming:
+        following = coming[0]
+        out['plan.next'], out['plan.next.kind'] = KINDS[following['kind']], following['kind']
+        out['plan.next.sub'] = '%s → %s' % (day_time(following['start'], now), at(following['end']))
+        out['plan.next.sub2'] = step_detail(following)
+    else:
+        out['plan.next'], out['plan.next.kind'], out['plan.next.sub'] = 'Demand', 'demand', 'Nothing else planned'
+    out['plan.steps'] = '     '.join(step_line(s, now) for s in coming[:5])
+    bill = plan.get('bill')
+    if bill:
+        out['bill'] = '£%.2f' % bill['today']
+        out['bill.sub'] = 'Tomorrow £%.2f' % bill['tomorrow']
+    lowest = plan.get('lowest')
+    if lowest:
+        out['plan.lowest'] = 'Lowest %d%% · %s' % (lowest['percent'], day_time(lowest['at'], now))
+    chart = plan.get('chart') or {}
+    if chart.get('start'):
+        for n in range(10):
+            moment = chart['start'] + n * 3 * 3600
+            out['t%d' % n] = (time.strftime('%a', time.localtime(moment))
+                              if time.localtime(moment).tm_hour == 0 else at(moment))
+        weather_marks(out, weather or {}, chart, now)
+
+
+def daytime(moment, sunrise, sunset):
+    """Whether a moment is between sunrise and sunset (by time of day, from the next ones)."""
+    if not sunrise or not sunset:
+        return 7 <= time.localtime(moment).tm_hour < 17
+
+    def of_day(when):
+        local = time.localtime(when)
+        return local.tm_hour * 3600 + local.tm_min * 60
+    return of_day(sunrise) <= of_day(moment) < of_day(sunset)
+
+
+def icon(condition, moment, weather):
+    found = ICONS.get(condition or '')
+    if isinstance(found, tuple):
+        found = found[0] if daytime(moment, weather.get('sunrise'), weather.get('sunset')) else found[1]
+    return found or ''
+
+
+def weather_marks(out, weather, chart, now):
+    """The forecast at each of the chart's times (w0..w9 the icon, wt0..wt9 the temperature): the hour's
+    nearest forecast, the weather now for a time already gone."""
+    hours = weather.get('hourly') or []
+    for n in range(10):
+        moment = chart['start'] + n * 3 * 3600
+        if moment <= now:
+            condition, temp = weather.get('condition'), weather.get('temp')
+        else:
+            near = min(hours, key=lambda hour: abs(hour['at'] - moment)) if hours else None
+            if not near or abs(near['at'] - moment) > 5400:
+                continue
+            condition, temp = near.get('condition'), near.get('temp')
+        out['w%d' % n] = icon(condition, moment, weather)
+        out['wt%d' % n] = degrees(temp) if temp is not None else ''
+
+
 def car_line(car, now):
     status = (car.get('charging') or '').lower()
     distance = '%d mi' % car['range'] if car.get('range') is not None else ''
@@ -77,6 +208,7 @@ def texts(values, server='', now=None):
         power = battery.get('power') or 0
         out['battery.sub'] = ('Discharging %s' % kw(power) if power > SMALL else
                               'Charging %s' % kw(-power) if power < -SMALL else 'Idle')
+        out['battery.level'] = str(int(battery['percent']))
     if house.get('load') is not None:
         out['now'] = kw(house['load'])
         grid, solar = house.get('grid') or 0, house.get('solar') or 0
@@ -87,6 +219,48 @@ def texts(values, server='', now=None):
     if house.get('cost_today') is not None:
         out['today'] = '£%.2f' % (house['cost_today'] / 100.0)
         out['today.sub'] = 'Electricity so far'
+        out['bill.sub2'] = 'Spent so far %s' % out['today']
+    energy, heating = values.get('energy') or {}, values.get('heating') or {}
+    if house.get('rate') is not None:
+        out['rates'] = ' · '.join(p for p in ('%s in' % pence(house['rate']),
+                                               '%s out' % pence(energy['export_rate'])
+                                               if energy.get('export_rate') is not None else '') if p)
+    if energy.get('battery_hours') is not None and (battery.get('power') or 0) > SMALL:
+        out['battery.sub'] = 'Out %s · %d h left' % (kw(battery['power']), round(energy['battery_hours']))
+    if house.get('load') is not None:
+        out['power'] = kw(house['load'])
+        out['power.sub'] = 'Solar %.1f · grid %.1f kW' % (house.get('solar') or 0, house.get('grid') or 0)
+        power = battery.get('power') or 0
+        out['power.sub2'] = ('Battery %s out' % kw(power) if power > SMALL else
+                             'Battery %s in' % kw(-power) if power < -SMALL else 'Battery idle')
+    if heating.get('heat_pump') is not None:
+        out['power.sub3'] = 'Heat pump %s' % kw(heating['heat_pump'] / 1000.0)
+    if energy.get('home') is not None:
+        out['energy'] = '%.1f kWh' % energy['home']
+        if energy.get('solar') is not None:
+            out['energy.sub'] = ('Solar %.1f of %.1f kWh' % (energy['solar'], energy['solar_forecast'])
+                                 if energy.get('solar_forecast') else 'Solar %.1f kWh' % energy['solar'])
+        if energy.get('self_powered') is not None:
+            out['energy.sub2'] = '%d%% self-powered' % energy['self_powered']
+        if energy.get('imported') is not None and energy.get('exported') is not None:
+            out['energy.sub3'] = 'Grid %.1f in · %.1f out' % (energy['imported'], energy['exported'])
+        if energy.get('solar_tomorrow') is not None:
+            out['energy.sub4'] = 'Solar tomorrow %.1f kWh' % energy['solar_tomorrow']
+    if heating.get('heat') is not None:
+        out['heating'] = kw(heating['heat'] / 1000.0)
+        if heating.get('heat_pump'):
+            out['heating.sub'] = 'Heat pump %d W · ×%.1f' % (heating['heat_pump'],
+                                                              heating['heat'] / float(heating['heat_pump']))
+        elif heating.get('heat_pump') is not None:
+            out['heating.sub'] = 'Heat pump off'
+    if water.get('temp') is not None:
+        state = 'empty' if water.get('none') else 'low' if water.get('low') else 'hot'
+        immersion = ' · immersion on' if (heating.get('immersion') or 0) > 50 else ''
+        out['heating.sub2'] = 'Hot water %s · %s%s' % (degrees(water['temp']), state, immersion)
+    rooms = ' · '.join(p for p in ('Bedroom %s' % degrees(heating['bedroom']) if heating.get('bedroom') is not None else '',
+                                    'garage %s' % degrees(heating['garage']) if heating.get('garage') is not None else '')
+                       if p)
+    out['heating.sub3'] = rooms
     if water.get('temp') is not None:
         out['water'] = degrees(water['temp'])
         out['water.sub'] = 'Empty' if water.get('none') else 'Running low' if water.get('low') else 'Hot'
@@ -96,6 +270,7 @@ def texts(values, server='', now=None):
         span = '%s / %s' % (degrees(weather['high']), degrees(weather['low'])) \
             if weather.get('high') is not None and weather.get('low') is not None else ''
         out['outside.sub'] = ' · '.join(p for p in (condition, span) if p)
+        out['outside.icon'] = icon(weather.get('condition'), now, weather)
     session = values.get('free_session')
     if session:
         if session['start'] <= now:
@@ -110,8 +285,13 @@ def texts(values, server='', now=None):
         out['car.sub'] = car_line(car, now)
         if car.get('updated'):
             out['car.age'] = 'Updated %s' % day_and_time(car['updated'], now)
+        if car.get('locked') in ('locked', 'unlocked'):
+            out['car.age'] = ' · '.join(p for p in (car['locked'].capitalize(), out['car.age']) if p)
         if car.get('picture') and server:
             out['car.picture'] = server + car['picture']
+    if values.get('plan'):
+        plan_texts(out, values['plan'], now, weather)
+    out['alerts'] = '  ·  '.join(values.get('alerts') or [])
     out['updated'] = at(values.get('updated') or now)
     return out
 
@@ -124,6 +304,7 @@ class House(object):
         self.asked_at = 0
         self.asking = False
         self.shown = {}
+        self.chart = ''  # the chart's address on the camera server, as last kept
 
     def server(self):
         # Its own server when set (house_server: internal), else the camera server.
@@ -146,7 +327,10 @@ class House(object):
             response = requests.get(server + '/home.json', timeout=TIMEOUT)
             if response.status_code != 200:
                 raise ValueError('%s: %s' % (response.status_code, response.text[:120]))
-            self.publish(texts(response.json(), server))
+            values = response.json()
+            shown = texts(values, server)
+            shown['plan.picture'] = self.keep_chart(server, ((values.get('plan') or {}).get('chart') or {}).get('picture'))
+            self.publish(shown)
             kodi.set_property('house.on', '1')
             kodi.set_property('house.error', '')
         except Exception as error:  # the panel says so; the bar's button goes once it never answered
@@ -156,6 +340,33 @@ class House(object):
                 kodi.set_property('house.on', '')
         finally:
             self.asking = False
+
+    def keep_chart(self, server, address):
+        """The plan's chart as a file of its own per version (the page shows that file), the older ones
+        deleted; the last one kept when the server has none."""
+        import requests
+        folder = os.path.join(kodi.profile_dir(), CHART_DIR)
+        if not address:
+            return self.shown.get('plan.picture', '')
+        name = 'plan-%s.png' % ''.join(c for c in address.rsplit('=', 1)[-1] if c.isalnum())
+        path = os.path.join(folder, name)
+        if address != self.chart or not os.path.exists(path):
+            response = requests.get(server + address, timeout=TIMEOUT)
+            if response.status_code != 200:
+                return self.shown.get('plan.picture', '')
+            if not os.path.isdir(folder):
+                os.makedirs(folder)
+            with open(path + '.part', 'wb') as handle:
+                handle.write(response.content)
+            os.replace(path + '.part', path)
+            self.chart = address
+            for old in os.listdir(folder):
+                if old != name and old.startswith('plan-'):
+                    try:
+                        os.remove(os.path.join(folder, old))
+                    except OSError:
+                        pass
+        return path
 
     def publish(self, values):
         for key, value in values.items():
