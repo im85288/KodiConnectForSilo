@@ -21,7 +21,7 @@ import xbmcplugin
 # Kept light: Kodi starts a fresh Python for every play and widget refresh,
 # and on a 2 GB device the ~7 MB that requests costs is worth saving. Sign-in
 # code (which needs requests) is imported only when used.
-from . import channels, display, kodi, mapping, tracks
+from . import channels, display, kodi, mapping, pagefacts, tracks
 from . import rows as home_cards
 from .library import CAST_LIMIT, details_of
 from .serviceclient import ask_service
@@ -1091,13 +1091,15 @@ def info(kind, dbid, how='fresh', restore=None):
             videos = extra.get('videos') or []
             also = extra.get('also_in')
             listitem.setProperty('silo.tint', extra.get('tint') or '')
+            # Its colours as Silo's apps lay them on the page (pagefacts.page_colours).
+            listitem.setProperties(extra.get('page_colours') or pagefacts.page_colours({}))
             # A Silo-style skin's Trailer button plays this through the YouTube
             # add-on (or offers to install it); its Watchlist button toggles.
             listitem.setProperty('silo.trailer', extra.get('trailer') or '')
             listitem.setProperty('silo.content_id', content_id)
             # Its Audio and Subtitles choices kept on Silo, for the info line ('' Auto).
-            for kind, text in (extra.get('tracks') or {}).items():
-                listitem.setProperty('silo.%s.choice' % kind, text or '')
+            for track_kind, text in (extra.get('tracks') or {}).items():
+                listitem.setProperty('silo.%s.choice' % track_kind, text or '')
             listitem.setProperty('silo.watchlist', extra.get('watchlist') or '')
             # Its Rate button: the profile's rating (1 to 10), '0' not rated ('' no button).
             listitem.setProperty('silo.myrating', extra.get('rating') or '')
@@ -1110,12 +1112,32 @@ def info(kind, dbid, how='fresh', restore=None):
             # Its box set (Silo's, as Kodi's movie set), for the page's row of the set's films.
             listitem.setProperty('silo.set_id', str(details['setid']))
             listitem.setProperty('silo.set_title', details.get('set') or '')
+        # Its Details section: what Kodi knows of it, with the writers and countries
+        # the page's lookup leaves out (one more call, for this page only).
+        listitem.setProperties(pagefacts.properties(kind, dict(details, **more_details(kind, int(dbid)))))
         info_lists(listitem, home_cards.cast_entries(details.get('cast')), home_cards.video_entries(videos),
                    None if also is None else home_cards.also_in_entries(also))
         xbmcgui.Window(12003).clearProperty('silo.marked')
         from . import infotrail
         infotrail.shown(listitem, {'mode': 'info', 'type': kind, 'dbid': str(dbid)}, how, restore)
         xbmcgui.Dialog().info(listitem)
+
+
+MORE_DETAILS = {'movie': ('VideoLibrary.GetMovieDetails', 'movieid', 'moviedetails', ['writer', 'country']),
+                'episode': ('VideoLibrary.GetEpisodeDetails', 'episodeid', 'episodedetails', ['writer'])}
+
+
+def more_details(kind, dbid):
+    """A film's writers and countries, an episode's writers ({} if Kodi has none;
+    Kodi keeps no country for a show)."""
+    if kind not in MORE_DETAILS:
+        return {}
+    method, key, answer, fields = MORE_DETAILS[kind]
+    try:
+        return (kodi.jsonrpc(method, properties=fields, **{key: dbid}) or {}).get(answer) or {}
+    except Exception as error:  # a page without them is still a page
+        kodi.log_warning('Details for %s %s: %s' % (kind, dbid, error))
+        return {}
 
 
 def info_lists(listitem, cast, videos, also=None):

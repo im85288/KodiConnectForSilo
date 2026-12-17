@@ -7,7 +7,7 @@ import json
 import requests
 import xbmc
 
-from . import errors, kodi, mapping, playersubs, trackchoice
+from . import errors, kodi, mapping, pagefacts, playersubs, trackchoice
 from . import rows as home_cards
 from .api import ApiError
 from .sync import WIDE_SECTIONS
@@ -86,6 +86,11 @@ def tint(service, query):
         return {'tint': ''}
     answer = {'tint': mapping.ambient_tint(item.get('poster_thumbhash') or ''),
               'trailer': mapping.trailer_key(item), 'watchlist': '', 'rating': ''}
+    # The page's colours as Silo's apps sample them, from the backdrop (else the poster).
+    colours = pagefacts.tints(item.get('backdrop_thumbhash') or item.get('poster_thumbhash') or '')
+    if colours:
+        answer['tint'] = colours['base']
+    answer['page_colours'] = pagefacts.page_colours(colours)
     service.offer_theme(item)
     if query.get('videos') == '1':
         # Its Trailers & More row, from the same lookup.
