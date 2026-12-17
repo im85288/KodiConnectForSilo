@@ -82,9 +82,13 @@ class Screensaver(xbmcgui.WindowDialog):
             # The house at a glance (house.py: "Battery 59%  ·  Car 93%  ·  7°"), bottom right.
             # Kodi fills the label itself as the service updates the value, so nothing here
             # touches it again (a control touched after a skin reload crashed Kodi).
-            self.addControl(xbmcgui.ControlLabel(
-                *rects['house'], label='$INFO[Window(Home).Property(silokodi.house.strip)]',
-                font='font27', textColor='E6EDEDED', shadowColor='CC000000', alignment=1))  # right-aligned
+            # A black copy 2 px down and right under it: its shadow over a bright backdrop
+            # (Kodi's Python labels take no shadow colour).
+            x, y, w, h = rects['house']
+            for dx, colour in ((2, 'B3000000'), (0, 'E6EDEDED')):
+                self.addControl(xbmcgui.ControlLabel(
+                    x + dx, y + dx, w, h, label='$INFO[Window(Home).Property(silokodi.house.strip)]',
+                    font='font27', textColor=colour, alignment=1))  # right-aligned
         self.ended = False
         self.top_shown = False  # which backdrop layer shows: the first goes on top
         self.window_id = 0  # Kodi's id for it, once shown (run)
