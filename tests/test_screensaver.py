@@ -15,8 +15,11 @@ def test_titles_with_a_backdrop_only(monkeypatch):
     assert {t['name']: t['logo'] for t in found} == {'Heat': 'l1', 'Severance': ''}
 
 
-def test_a_backdrop_and_its_logo_load_unseen_before_they_show():
+def test_a_backdrop_and_its_logo_load_unseen_before_they_show(monkeypatch):
     from resources.lib.silokodi import screensaver
+    shown = {'window': True}
+    monkeypatch.setattr(screensaver.xbmc, 'getCondVisibility',
+                        lambda condition: shown['window'] if condition == 'Window.IsVisible(13000)' else False)
 
     class Layer(object):
         def __init__(self, name, log):
@@ -35,6 +38,7 @@ def test_a_backdrop_and_its_logo_load_unseen_before_they_show():
     window.logo, window.name = Layer('logo', log), Layer('name', log)
     window.name.setLabel = lambda text: None
     window.top_shown = False
+    window.ended, window.window_id = False, 13000
     waited = []
 
     def wait(seconds):
@@ -54,6 +58,19 @@ def test_a_backdrop_and_its_logo_load_unseen_before_they_show():
     # Ending during the wait changes nothing on screen.
     log[:] = []
     window.show_title({'fanart': 'f3', 'logo': 'l3', 'name': 'C'}, lambda s: True)
+    assert [entry[0] for entry in log] == ['loader', 'logo_loader']
+    # A skin reload closed its window (and deleted its controls): nothing is touched.
+    log[:] = []
+    shown['window'] = False
+    window.show_title({'fanart': 'f4', 'logo': 'l4', 'name': 'D'}, lambda s: False)
+    assert log == [] and not window.shown()
+    # Closing during the wait: nothing after it either.
+    shown['window'] = True
+
+    def reload_during(seconds):
+        shown['window'] = False
+        return False
+    window.show_title({'fanart': 'f5', 'logo': 'l5', 'name': 'E'}, reload_during)
     assert [entry[0] for entry in log] == ['loader', 'logo_loader']
 
 
@@ -84,7 +101,9 @@ def test_with_clear_logo_off_only_the_backdrop_shows(monkeypatch):
     window.loader, window.logo_loader, window.logo, window.name = Layer(), Layer(), Layer(), Layer()
     window.name.setLabel = lambda text: shown.__setitem__('name', text)
     window.top_shown = False
+    window.ended, window.window_id = False, 13000
     # Skyline's Look > Clear logo off: SkylineScreensaverNoLogo set.
-    monkeypatch.setattr(screensaver.xbmc, 'getCondVisibility', lambda condition: condition == screensaver.NO_LOGO)
+    monkeypatch.setattr(screensaver.xbmc, 'getCondVisibility',
+                        lambda condition: condition in (screensaver.NO_LOGO, 'Window.IsVisible(13000)'))
     window.show_title({'fanart': 'f1', 'logo': 'l1', 'name': 'A'}, lambda s: False)
     assert 'l1' not in shown['images'] and shown['name'] == ''

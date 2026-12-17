@@ -80,6 +80,14 @@ class Screensaver(xbmcgui.WindowDialog):
             control.setAnimations([('visiblechange', 'effect=fade time=%d' % FADE)])
         self.ended = False
         self.top_shown = False  # which backdrop layer shows: the first goes on top
+        self.window_id = 0  # Kodi's id for it, once shown (run)
+
+    def shown(self):
+        """Whether its window still shows. A skin reload (a Skyline update while
+        the screensaver runs) closes it and deletes its controls under it:
+        touching one then crashed Kodi (ControlImage.setImage, 17 Dec 13:45;
+        Control.setVisible, 16 Dec 19:53). So every change checks first."""
+        return not self.ended and (not self.window_id or xbmc.getCondVisibility('Window.IsVisible(%d)' % self.window_id))
 
     def onAction(self, action):
         # Any key ends it (Kodi also says so to Monitor when it's the screensaver).
@@ -95,9 +103,11 @@ class Screensaver(xbmcgui.WindowDialog):
         if not logos_shown():
             # Backdrops alone (Skyline's Clear logo off): no logo, nor its name in place of one.
             title = dict(title, logo='', name='')
+        if not self.shown():
+            return
         self.loader.setImage(title['fanart'], True)
         self.logo_loader.setImage(title['logo'], True)
-        if wait(PRELOAD):
+        if wait(PRELOAD) or not self.shown():
             return
         bottom, top = self.layers
         self.top_shown = not self.top_shown
@@ -138,10 +148,12 @@ def run():
         state['running'] = False
     monitor = Monitor(end)
     window.show()
+    window.window_id = xbmcgui.getCurrentWindowDialogId()  # a WindowDialog has no getId()
+    kodi.log_debug('Screensaver: window %d' % window.window_id)
     def pause(seconds, monitor=monitor, window=window):
         """Wait; True when the screensaver should end."""
         for _ in range(int(seconds * 4)):
-            if monitor.waitForAbort(0.25) or not state['running'] or window.ended:
+            if monitor.waitForAbort(0.25) or not state['running'] or not window.shown():
                 return True
         return False
     queue = []
@@ -153,5 +165,7 @@ def run():
         window.show_title(queue.pop(), pause)
         if pause(SLIDE):
             break
+    if not window.shown() and not window.ended:
+        kodi.log('Screensaver: its window closed under it (a skin reload); stopped')
     window.close()
     del window, monitor, pause  # pause holds them too: Kodi frees the window only when all are gone
