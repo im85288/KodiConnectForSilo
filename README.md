@@ -120,6 +120,9 @@ the same properties.
 - **Cameras** (with a camera server set): `silokodi.cam.count` and `silokodi.cam.<n>.id` / `.name` / `.kind` /
   `.image`, for Skyline's Cameras page (window 1185) and doorbell panel (window 1196, `silokodi.cam.door.*`).
   See Cameras below.
+- **Multiview** (with Live TV from an IPTV playlist server that has it): `silokodi.mv.count`, `.shape`,
+  `.layout`, `.most`, `.sound`, `.live`, `.note` and `silokodi.mv.<n>.name` / `.now` / `.logo`, for Skyline's
+  Multiview page (window 1179). See Multiview below.
 
 ## Cameras
 
@@ -140,6 +143,25 @@ rings. Kodi plays one video at a time, hence the server's grid: Skyline's Camera
 page, with each camera's last still until its picture comes. OK plays a camera full screen; Back returns to its
 tile. A ring opens the doorbell panel over whatever is on (waking the screensaver) for 30 s, with the
 doorbell's still twice a second; Watch live plays it, then starts again what was playing, where it was.
+
+## Multiview
+
+2 to 4 TV channels at once, on Skyline's Multiview page (the TV page's Multiview button). Kodi plays one video
+at a time, so the IPTV playlist server Live TV reads (the address in IPTV Simple's M3U setting, less its file)
+tiles the channels into one picture, one provider connection a channel, and the page draws names, focus and
+the sound mark over the tiles. The server needs:
+
+- `/multiview.json`: `{"tiles" (most channels), "layout" ("side" or "spotlight"), "audio" (0-based tile),
+  "chosen": [keys], "channels": [{"key", "name", "number", "now"}]}`;
+- `/play/multiview.ts`: the picture, MPEG-TS over HTTP, 3840x2160 (Kodi plays it through
+  inputstream.ffmpegdirect in timeshift mode, which carries it over a change of channels or layout);
+- `POST /multiview/set` (`keys`, `layout`, `audio`), `POST /multiview/audio` (`n`) and
+  `POST /multiview/release`: stop at once and answer once the provider has a connection free.
+
+Channels (Up from the tiles) chooses them from every channel the server offers; Side by side and Spotlight set
+the layout (Spotlight makes the tile you were on the big one). The sound follows the tile you're on. OK plays
+that channel full screen, once the server has let its connections go; Back returns to the page and the picture.
+Leaving the page stops the picture and frees the connections.
 
 ## Settings
 
@@ -227,6 +249,12 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 `datetime.strptime` after its first use, so dates are parsed by hand.
 
 ## Changes
+
+### Unreleased
+- **Multiview (Skyline):** a Multiview button after Sports on the TV page opens a page with 2 to 4 of your TV
+  channels at once, side by side or with one big (Spotlight). Channels picks them from every channel (with what's
+  on now), the sound follows the tile you're on, and OK on a tile plays that channel full screen; Back returns to
+  the page. Needs the IPTV playlist server's Multiview (see Multiview above); it isn't a channel any more.
 
 ### v0.61.0 (2026-12-17)
 - **Home page:** the house values feed Skyline 0.59.0's full-screen Home page: the battery and hours left,

@@ -18,7 +18,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, cameras, channels, commands, customrows, house, display, errors, iplayer, liveprompts, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
+from . import bigart, cameras, channels, commands, customrows, house, display, errors, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -212,7 +212,9 @@ class Player(xbmc.Player):
 
     def onAVStarted(self):
         try:
-            self.service.cameras.av_started(self.getPlayingFile())
+            playing_file = self.getPlayingFile()
+            self.service.cameras.av_started(playing_file)
+            self.service.multiview.av_started(playing_file)
         except RuntimeError:
             pass
         session = self.service.playback.on_started()
@@ -230,14 +232,17 @@ class Player(xbmc.Player):
 
     def onPlayBackStopped(self):
         self.service.cameras.stopped()
+        self.service.multiview.stopped()
         self._ended()
 
     def onPlayBackEnded(self):
         self.service.cameras.stopped()
+        self.service.multiview.stopped()
         self._ended()
 
     def onPlayBackError(self):
         self.service.cameras.stopped(failed=True)
+        self.service.multiview.stopped(failed=True)
         self._ended()
 
     def rewind(self, session):
@@ -371,6 +376,7 @@ class Service(object):
         self.monitor = Monitor(self)
         self.version = kodi.version()
         self.cameras = cameras.Cameras(self.monitor)  # Skyline's Cameras page and doorbell panel
+        self.multiview = multiview.Multiview(self.monitor)  # Skyline's Multiview page
         self.house = house.House()  # Skyline's Home panel and the screensaver's line (house.py)
         self.store = Store(kodi.profile_dir())
         self.client = SiloClient(self.store, self.version, xbmc.getInfoLabel('System.FriendlyName'))
@@ -524,7 +530,8 @@ class Service(object):
         custom = threading.Thread(target=self.custom_rows.watch, args=(self.monitor,), name='silokodi-custom-rows')
         custom.daemon = True
         custom.start()
-        for target, name in ((self.cameras.watch, 'silokodi-cameras'), (self.cameras.watch_rings, 'silokodi-doorbell')):
+        for target, name in ((self.cameras.watch, 'silokodi-cameras'), (self.cameras.watch_rings, 'silokodi-doorbell'),
+                             (self.multiview.watch, 'silokodi-multiview')):
             thread = threading.Thread(target=target, name=name)
             thread.daemon = True
             thread.start()

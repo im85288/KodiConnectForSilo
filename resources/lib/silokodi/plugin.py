@@ -238,6 +238,14 @@ def run(argv):
         if answer.get('error'):
             kodi.notify(answer['error'])
         return
+    if mode == 'multiview':
+        # Skyline's Multiview page: Channels (action=pick), Side by side / Spotlight
+        # (action=layout&layout=...), OK on a tile (action=full&n=) (multiview.py).
+        answer = ask_service('command/multiview', timeout=15, action=params.get('action', ''),
+                             layout=params.get('layout', ''), n=params.get('n', ''))
+        if answer.get('error'):
+            kodi.notify(answer['error'])
+        return
     if mode == 'sports_team':
         # The Sports page's Your team button: the Premier League's clubs (sportshub.py).
         from . import sportshub

@@ -1,0 +1,305 @@
+# -*- coding: utf-8 -*-
+"""Skyline's Multiview page: the server's choice for the skin, the picture,
+the sound following the focus, and a channel full screen (multiview.py)."""
+import pytest
+
+from resources.lib.silokodi import kodi, multiview
+
+SERVER = 'http://iptv:8097'
+PICTURE = SERVER + '/play/multiview.ts'
+KODI = [{'channelid': 11, 'label': 'Sky Sports Main Event', 'icon': 'main.png'},
+        {'channelid': 12, 'label': 'Sky Sports Premier League', 'icon': 'pl.png'},
+        {'channelid': 41, 'label': 'Sky News', 'icon': 'news.png'}]
+CHANNELS = [{'key': 'sky-sports-main-event', 'name': 'Sky Sports Main Event', 'number': 1, 'now': 'Brentford v Newcastle'},
+            {'key': 'sky-sports-premier-league', 'name': 'Sky Sports Premier League', 'number': 2, 'now': 'Spurs v Leeds'},
+            {'key': 'sky-news', 'name': 'Sky News', 'number': 41, 'now': 'Sky News Today'},
+            {'key': 'team', 'name': 'Newcastle United', 'number': 50, 'now': ''}]
+
+
+def status(chosen=('sky-sports-main-event', 'sky-sports-premier-league'), layout='side', audio=0):
+    return {'tiles': 4, 'layout': layout, 'audio': audio, 'chosen': list(chosen), 'running': False,
+            'viewers': 0, 'channels': CHANNELS}
+
+
+@pytest.fixture
+def mv(monkeypatch):
+    props, played, opened, conditions, labels, calls = {}, [], [], {}, {}, []
+    state = {'status': status()}
+    monkeypatch.setattr(kodi, 'get_property', lambda key: props.get(key, ''))
+    monkeypatch.setattr(kodi, 'set_property', lambda key, value: props.__setitem__(key, value))
+    monkeypatch.setattr(kodi, 'clear_property', lambda key: props.pop(key, None))
+    monkeypatch.setattr(kodi, 'log', lambda *a, **k: None)
+    monkeypatch.setattr(kodi, 'log_warning', lambda *a, **k: None)
+    monkeypatch.setattr(kodi, 'notify', lambda message, **k: calls.append(('notify', message)))
+    monkeypatch.setattr(kodi, 'background', lambda name, target, *args: target(*args))
+    monkeypatch.setattr(multiview, 'server_address', lambda: SERVER)
+
+    class Item(object):
+        def __init__(self, label='', label2='', offscreen=False):
+            self.label, self.props, self.path = label, {}, None
+
+        def setPath(self, path):
+            self.path = path
+
+        def setProperty(self, key, value):
+            self.props[key] = value
+
+        def setMimeType(self, kind):
+            self.mime = kind
+
+        def setContentLookup(self, look):
+            self.lookup = look
+
+        def setArt(self, art):
+            self.art = art
+
+        def getVideoInfoTag(self):
+            return self
+
+        def setTitle(self, title):
+            self.title = title
+
+    class Player(object):
+        def play(self, address, item=None, windowed=False):
+            played.append((address, windowed, item))
+
+        def stop(self):
+            played.append(('stop', False, None))
+            labels.pop('Player.Filenameandpath', None)
+            if 'stops_after' in labels:  # the player takes a few looks to let go
+                conditions['Player.HasMedia'] = True
+
+    def jsonrpc(method, **params):
+        if method == 'PVR.GetChannels':
+            return {'channels': KODI}
+        if method == 'Player.Open':
+            opened.append(params)
+        return None
+
+    class Reply(object):
+        def __init__(self, body, code=200):
+            self.body, self.status_code = body, code
+
+        def json(self):
+            return self.body
+
+        def raise_for_status(self):
+            pass
+
+    def get(url, timeout=None):
+        calls.append(('get', url[len(SERVER):]))
+        return Reply(state['status'])
+
+    def post(url, data=None, timeout=None):
+        path = url[len(SERVER):]
+        calls.append(('post', path, dict(data or {})))
+        if path == '/multiview/set':
+            if 'keys' in data:
+                state['status'] = dict(state['status'], chosen=data['keys'].split(','))
+            if 'layout' in data:
+                state['status'] = dict(state['status'], layout=data['layout'])
+            return Reply(state['status'])
+        if path == '/multiview/release':
+            return Reply({'in_use': 0, 'allowed': 4})
+        return Reply(state['status'])
+
+    monkeypatch.setattr(multiview.xbmcgui, 'ListItem', Item)
+    monkeypatch.setattr(multiview.xbmc, 'Player', Player)
+    monkeypatch.setattr(multiview.xbmc, 'getCondVisibility', lambda c: conditions.get(c, False))
+    monkeypatch.setattr(multiview.xbmc, 'getInfoLabel', lambda label: labels.get(label, ''))
+    monkeypatch.setattr(multiview.xbmc, 'executebuiltin', lambda *a: None)
+    monkeypatch.setattr(multiview.requests, 'get', get)
+    monkeypatch.setattr(multiview.requests, 'post', post)
+    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
+    view = multiview.Multiview(monitor=None)
+    view.props, view.played, view.channel_opens, view.conditions, view.labels, view.calls, view.state = (
+        props, played, opened, conditions, labels, calls, state)
+    return view
+
+
+def test_shapes_and_order():
+    assert multiview.shape('side', 2) == 'side2'
+    assert multiview.shape('spotlight', 4) == 'spot4'
+    assert multiview.shape('side', 1) == ''
+    # Channels already chosen keep their tiles; new ones come after.
+    assert multiview.ordered(['a', 'b', 'c'], ['d', 'c', 'a']) == ['a', 'c', 'd']
+    # Spotlight: the focused tile's channel is the big one.
+    assert multiview.spotlit(['a', 'b', 'c'], 3) == ['c', 'a', 'b']
+    assert multiview.spotlit(['a', 'b'], 0) == ['a', 'b']
+
+
+def test_tiles_take_kodi_channels_by_name():
+    tiles = multiview.tiles_of(status(('sky-news', 'team')), KODI)
+    assert [(t['name'], t['channelid'], t['logo'], t['now']) for t in tiles] == [
+        ('Sky News', 41, 'news.png', 'Sky News Today'), ('Newcastle United', None, '', '')]
+
+
+def test_server_is_the_playlists(tmp_path, monkeypatch):
+    folder = tmp_path / 'pvr.iptvsimple'
+    folder.mkdir()
+    (folder / 'instance-settings-31.xml').write_text(
+        '<settings><setting id="m3uPathType">1</setting>'
+        '<setting id="m3uUrl">http://192.168.1.49:8097/live.m3u</setting></settings>')
+    monkeypatch.setattr(kodi, 'addon_data_dir', lambda: str(tmp_path))
+    assert multiview.server_address() == 'http://192.168.1.49:8097'
+
+
+def test_page_publishes_and_plays_the_picture_windowed(mv):
+    mv.opened()
+    assert mv.props['mv.count'] == '2' and mv.props['mv.shape'] == 'side2'
+    assert mv.props['mv.1.name'] == 'Sky Sports Main Event' and mv.props['mv.2.now'] == 'Spurs v Leeds'
+    assert mv.props['mv.sound'] == '1'
+    address, windowed, item = mv.played[-1]
+    assert (address, windowed) == (PICTURE, True)
+    # As the playlist's channels: timeshift through ffmpegdirect (Kodi's own player stalled on a change).
+    assert item.props == {'inputstream': 'inputstream.ffmpegdirect',
+                          'inputstream.ffmpegdirect.is_realtime_stream': 'false',
+                          'inputstream.ffmpegdirect.stream_mode': 'timeshift'}
+    mv.av_started(PICTURE)
+    assert mv.props['mv.live'] == '1' and 'mv.note' not in mv.props
+
+
+def test_nothing_chosen_opens_the_channel_list(mv, monkeypatch):
+    mv.state['status'] = status(chosen=())
+    asked = []
+
+    class Dialog(object):
+        def multiselect(self, heading, items, preselect=None, useDetails=False):
+            asked.append((heading, [i.label for i in items], preselect))
+            return [2, 0]
+    monkeypatch.setattr(multiview.xbmcgui, 'Dialog', Dialog)
+    mv.opened()
+    heading, names, preselect = asked[0]
+    assert heading == 'Choose 2 to 4 channels' and preselect == []
+    assert names == ['Sky Sports Main Event', 'Sky Sports Premier League', 'Sky News', 'Newcastle United']
+    # In the guide's order, whatever order they were ticked in.
+    assert ('post', '/multiview/set', {'keys': 'sky-sports-main-event,sky-news'}) in mv.calls
+    assert mv.props['mv.shape'] == 'side2'
+
+
+def test_too_many_asks_again(mv, monkeypatch):
+    answers = [[0, 1, 2, 3, 0], [0]]  # five can't be; then cancelled (none sent)
+    mv.state['status'] = dict(status(), tiles=2)
+
+    class Dialog(object):
+        def multiselect(self, heading, items, preselect=None, useDetails=False):
+            return answers.pop(0) if len(answers) > 1 else None
+    monkeypatch.setattr(multiview.xbmcgui, 'Dialog', Dialog)
+    mv.pick()
+    assert ('notify', 'Choose 2 to 2 channels') in mv.calls
+    assert not [c for c in mv.calls if c[:2] == ('post', '/multiview/set')]
+
+
+def test_sound_follows_the_focus_onto_a_tile(mv):
+    mv.opened()
+    focus = 'Window(Home).Property(silo.mv.focus)'
+    mv.labels[focus] = '1'  # already heard: nothing sent
+    mv.follow_focus()
+    mv.labels[focus] = '2'
+    mv.follow_focus()
+    mv.follow_focus()  # once a change
+    assert [c for c in mv.calls if c[1] == '/multiview/audio'] == [('post', '/multiview/audio', {'n': '1'})]
+    assert mv.props['mv.sound'] == '2'
+    mv.labels[focus] = ''  # on the buttons: the sound stays
+    mv.follow_focus()
+    mv.labels[focus] = '1'
+    mv.follow_focus()
+    assert [c[2] for c in mv.calls if c[1] == '/multiview/audio'] == [{'n': '1'}, {'n': '0'}]
+
+
+def test_spotlight_puts_the_focused_channel_big(mv):
+    mv.opened()
+    mv.labels['Window(Home).Property(silo.mv.last)'] = '2'
+    mv.set_layout('spotlight')
+    assert ('post', '/multiview/set', {'keys': 'sky-sports-premier-league,sky-sports-main-event',
+                                       'layout': 'spotlight'}) in mv.calls
+    assert mv.props['mv.shape'] == 'spot2' and mv.props['mv.1.name'] == 'Sky Sports Premier League'
+
+
+def test_ok_on_a_tile_lets_the_connections_go_then_plays_the_channel(mv):
+    mv.opened()
+    mv.av_started(PICTURE)
+    mv.labels['Player.Filenameandpath'] = PICTURE
+    mv.full(2)
+    paths = [c[1] for c in mv.calls if c[0] == 'post']
+    assert paths == ['/multiview/release']
+    assert mv.played[-1][0] == 'stop' and mv.channel_opens == [{'item': {'channelid': 12}}]
+    # The picture's own stop, while it waited for the server, wasn't the channel's.
+    assert mv.ours['kind'] == 'channel'
+
+
+def test_back_from_the_channel_plays_the_picture_again(mv):
+    mv.opened()
+    mv.full(1)
+    mv.av_started('pvr://channels/tv/1.pvr')
+    mv.conditions['Window.IsActive(fullscreenvideo)'] = True
+    mv.ours['shown'] = True
+    mv.conditions['Window.IsActive(fullscreenvideo)'] = False
+    mv.stopped()  # Back (Skyline's stops live TV)
+    played = len(mv.played)
+    mv.keep_picture()
+    assert mv.played[played][0] == PICTURE and mv.ours['kind'] == 'picture'
+
+
+def test_leaving_the_page_stops_the_picture_and_frees_the_connections(mv):
+    mv.opened()
+    mv.labels['Player.Filenameandpath'] = PICTURE
+    mv.stray_picture()
+    assert mv.played[-1][0] == 'stop' and mv.ours is None
+    assert ('post', '/multiview/release', {}) in mv.calls
+
+
+def test_something_else_started_over_the_page_is_left_alone(mv):
+    mv.opened()
+    mv.av_started('pvr://channels/tv/41.pvr')
+    mv.ours['at'] -= 60  # well after the picture should have started
+    mv.av_started('pvr://channels/tv/41.pvr')
+    assert mv.ours is None
+    mv.conditions['Player.HasMedia'] = True
+    played = len(mv.played)
+    mv.keep_picture()
+    assert len(mv.played) == played
+
+
+def test_no_server_says_so(mv, monkeypatch):
+    monkeypatch.setattr(multiview, 'server_address', lambda: '')
+    mv.opened()
+    assert mv.props['mv.note'] == 'Multiview needs Live TV from the IPTV playlist server'
+    assert mv.props['mv.count'] == '' and not mv.played
+
+
+def test_tile_controls_match_the_skins():
+    assert multiview.tile_control('side2', 1) == 6201
+    assert multiview.tile_control('side4', 4) == 6212
+    assert multiview.tile_control('spot3', 2) == 6218
+    assert multiview.tile_control('spot2', 3) is None and multiview.tile_control('', 1) is None
+
+
+def test_page_opened_before_its_layout_was_known_starts_on_a_tile(mv, monkeypatch):
+    focused = []
+    monkeypatch.setattr(multiview.xbmc, 'executebuiltin', lambda action: focused.append(action))
+    mv.conditions['Control.HasFocus(6241)'] = True
+    mv.labels['Window(Home).Property(silo.mv.last)'] = '2'
+    mv.opened()
+    assert focused == ['SetFocus(6202)']
+
+
+def test_the_server_releases_only_once_the_player_has_let_the_picture_go(mv):
+    mv.opened()
+    mv.av_started(PICTURE)
+    mv.labels['Player.Filenameandpath'] = PICTURE
+    mv.labels['stops_after'] = '3'
+    looks = []
+
+    class Monitor(object):
+        def waitForAbort(self, seconds):
+            looks.append(seconds)
+            if len(looks) == 3:
+                mv.conditions['Player.HasMedia'] = False
+            assert ('post', '/multiview/release', {}) not in mv.calls
+            return False
+
+    mv.monitor = Monitor()
+    mv.full(1)
+    assert len(looks) == 3
+    assert ('post', '/multiview/release', {}) in mv.calls and mv.channel_opens == [{'item': {'channelid': 11}}]

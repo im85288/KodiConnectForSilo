@@ -387,6 +387,20 @@ def camera(service, query):
     service.cameras.play(query.get('id', ''), from_panel=query.get('panel') == '1')
 
 
+def multiview(service, query):
+    """Skyline's Multiview page's buttons and tiles (multiview.py): Channels, a layout, OK on a tile.
+    On a thread: the channel list waits for the viewer, and a tile waits for the server."""
+    action = query.get('action')
+    if action == 'pick':
+        kodi.background('multiview-pick', service.multiview.pick)
+    elif action == 'layout':
+        kodi.background('multiview-layout', service.multiview.set_layout, query.get('layout') or '')
+    elif action == 'full' and str(query.get('n') or '').isdigit():
+        kodi.background('multiview-full', service.multiview.full, int(query['n']))
+    else:
+        return {'error': 'Multiview: no such action'}
+
+
 def info_restore(service, query):
     """An info page reopened along the trail (infotrail.py): focus the card
     picked there once the page shows; on a thread, as it waits for the page."""
@@ -400,7 +414,7 @@ def info_restore(service, query):
 
 
 COMMANDS = {
-    'info_restore': info_restore, 'camera': camera,
+    'info_restore': info_restore, 'camera': camera, 'multiview': multiview,
     'signed_in': signed_in, 'profile_switched': profile_switched, 'signout': signout,
     'sync': sync('sync'), 'fullsync': sync('fullsync'), 'reset': sync('reset'), 'top10': top10,
     'tint': tint, 'tracks': tracks, 'track_set': track_set, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,
