@@ -1,0 +1,61 @@
+# -*- coding: utf-8 -*-
+"""The house at a glance (house.py): the camera server's values as the panel's text."""
+import time
+
+from resources.lib.silokodi import house
+
+NOW = time.mktime((2026, 12, 17, 15, 46, 0, 0, 0, -1))  # a Thursday, local time
+
+VALUES = {'updated': NOW,
+          'battery': {'percent': 59.0, 'power': 1.29},
+          'house': {'load': 1.29, 'solar': 0.0, 'grid': 0.0, 'rate': 34.9, 'cost_today': 295.0},
+          'car': {'percent': 93.0, 'range': 201.0, 'charging': 'not_plugged', 'target': 100.0, 'ends': None,
+                  'power': 0.0, 'updated': NOW - 86400 + 3 * 60, 'zappi': 'Paused', 'plug': 'EV Disconnected',
+                  'picture': '/home/car.jpg'},
+          'water': {'temp': 43.0, 'low': True, 'none': False},
+          'weather': {'temp': 7.0, 'condition': 'cloudy', 'high': 7.0, 'low': 6.0},
+          'free_session': None}
+
+
+def clock(monkeypatch):
+    monkeypatch.setattr(house.kodi, 'clock', lambda moment: time.strftime('%H:%M', time.localtime(moment)))
+
+
+def test_the_panel_s_text(monkeypatch):
+    clock(monkeypatch)
+    out = house.texts(VALUES, 'http://192.168.1.49:8098', NOW)
+    assert (out['battery'], out['battery.sub']) == ('59%', 'Discharging 1.3 kW')
+    assert (out['now'], out['now.sub']) == ('1.3 kW', 'Battery · 34.9p/kWh')
+    assert (out['today'], out['water'], out['water.sub']) == ('£2.95', '43°', 'Running low')
+    assert (out['outside'], out['outside.sub']) == ('7°', 'Cloudy · 7° / 6°')
+    assert (out['car'], out['car.sub']) == ('93%', '201 mi · Not plugged in')
+    assert out['car.age'] == 'Updated yesterday 15:49'
+    assert out['car.picture'] == 'http://192.168.1.49:8098/home/car.jpg'
+    assert (out['free'], out['updated']) == ('None', '15:46')
+    assert out['strip'] == 'Battery 59%   ·   Car 93%   ·   7°'
+
+
+def test_charging_the_car_and_the_battery(monkeypatch):
+    clock(monkeypatch)
+    values = dict(VALUES, battery={'percent': 40, 'power': -2.5},
+                  house=dict(VALUES['house'], grid=3.1),
+                  car=dict(VALUES['car'], charging='charging', ends=NOW + 3600 * 14 - 16 * 60, plug='EV Connected'))
+    out = house.texts(values, '', NOW)
+    assert out['battery.sub'] == 'Charging 2.5 kW' and out['now.sub'].startswith('Grid')
+    assert out['car.sub'] == 'Charging to 100% · done 05:30' and out['car.picture'] == ''
+
+
+def test_a_free_session_on_now_or_later(monkeypatch):
+    clock(monkeypatch)
+    later = dict(VALUES, free_session={'start': NOW + 2 * 86400 - 2 * 3600 - 46 * 60, 'end': NOW + 2 * 86400 - 3600 - 46 * 60})
+    out = house.texts(later, '', NOW)
+    assert (out['free'], out['free.sub']) == ('Sat 13:00', 'Until 14:00')
+    on = dict(VALUES, free_session={'start': NOW - 600, 'end': NOW + 14 * 60})
+    assert house.texts(on, '', NOW)['free'] == 'Now'
+
+
+def test_what_isn_t_known_is_left_empty(monkeypatch):
+    clock(monkeypatch)
+    out = house.texts({'battery': {'percent': None}, 'car': {}, 'weather': {'temp': 7.0, 'condition': 'snowy'}}, '', NOW)
+    assert out['battery'] == '' and out['car'] == '' and out['outside.sub'] == 'Snow'
+    assert out['strip'] == '7°'

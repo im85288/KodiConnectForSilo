@@ -154,11 +154,23 @@
           <default>true</default>
           <control type="toggle"/>
         </setting>
+        <setting id="screensaver_house" type="boolean" label="30303" help="30304">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="choose_top10" type="action" label="30182" help="30184">
           <level>0</level>
           <data>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=top10)</data>
           <constraints><allowempty>true</allowempty></constraints>
           <control type="button" format="action"><close>true</close></control>
+        </setting>
+        <!-- The Home panel's server when not the camera server (house.py): internal, never shown. -->
+        <setting id="house_server" type="string" label="30303">
+          <level>4</level>
+          <default/>
+          <constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"/>
         </setting>
         <!-- Where the Top 10 choice is kept (choose_top10 writes it): internal, never shown. -->
         <setting id="top10_rows" type="string" label="30182">

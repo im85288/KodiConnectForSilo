@@ -745,3 +745,11 @@ msgstr ""
 msgctxt "#30302"
 msgid "Adds what you're part-way through on BBC iPlayer or YouTube to Home's Continue Watching, after your Silo titles by when you last watched them here."
 msgstr ""
+
+msgctxt "#30303"
+msgid "Battery, car and outside temperature on the screensaver"
+msgstr ""
+
+msgctxt "#30304"
+msgid "Shows the house at a glance in the screensaver's corner, from Home Assistant through the camera server (its /home.json)."
+msgstr ""
