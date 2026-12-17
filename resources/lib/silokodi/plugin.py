@@ -268,6 +268,14 @@ def run(argv):
         start = params.get('start') or ''
         start = int(start) if start.isdigit() else iplayer.guide_start(params.get('date') or '')
         return iplayer.play_programme(params.get('channel') or '', start) if start else None
+    if mode == 'episodes':
+        # A Silo-style skin's episode row: a season's library episodes with Silo's
+        # missing and upcoming ones among them (folder= last, as Kodi writes it).
+        return season_row(handle, raw_tail(argv, 'folder'))
+    if mode == 'noop':
+        return
+    if mode == 'gap_request':
+        return request_season(params.get('series') or '', params.get('season') or '', params.get('title') or '')
     if mode == 'videos':
         return videos(base, handle, params.get('id'))
     if mode == 'also_in':
@@ -985,6 +993,137 @@ def sections(base, handle, kind=None):
         xbmcplugin.addDirectoryItem(handle, '%s?%s' % (base, urlencode({'mode': 'widget', 'section': section['id']})),
                                     item, isFolder=True)
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+
+
+SEASON_FOLDER = re.compile(r'tvshows/titles/(\d+)/(-?\d+)/')
+ROW_EPISODE_FIELDS = ['title', 'plot', 'runtime', 'art', 'resume', 'playcount', 'file', 'firstaired',
+                      'showtitle', 'season', 'episode', 'tvshowid']
+
+
+def season_row(handle, folder):
+    """A season's episode cards (folder: Kodi's videodb path of the season,
+    as its seasons list gives it): its episodes in the library, as Kodi's own
+    list has them, with the ones Silo knows but hasn't got (episodegaps) in
+    their places."""
+    from . import episodegaps
+    found = SEASON_FOLDER.search(folder or '')
+    if not found:
+        return xbmcplugin.endOfDirectory(handle, succeeded=False)
+    show_id, season = int(found.group(1)), int(found.group(2))
+    episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=show_id, season=season,
+                             properties=ROW_EPISODE_FIELDS, sort={'method': 'episode'}) or {}).get('episodes') or []
+    show = (kodi.jsonrpc('VideoLibrary.GetTVShowDetails', tvshowid=show_id, properties=['file', 'title', 'art'])
+            or {}).get('tvshowdetails') or {}
+    series = mapping.content_id_from_path(show.get('file') or '')
+    gaps = {'episodes': [], 'request': None}
+    if series and season > 0:
+        gaps = ask_service('command/episode_gaps', timeout=5, id=series, season=season)
+        if gaps.get('error'):
+            kodi.log_warning('Missing and upcoming episodes: %s' % gaps['error'])
+            gaps = {'episodes': [], 'request': None}
+    by_number = {episode.get('episode'): episode for episode in episodes}
+    items = []
+    for what, value in episodegaps.entries(list(by_number), gaps.get('episodes') or []):
+        if what == 'episode':
+            episode = by_number[value]
+            items.append((episode['file'], row_episode(episode), False))
+        else:
+            # Not playable: the skin runs its silo.gap.action instead.
+            items.append(('plugin://plugin.video.kodiconnectforsilo/?mode=noop',
+                          gap_card(what, value, season, show, series, gaps.get('request')), False))
+    xbmcplugin.setContent(handle, 'episodes')
+    xbmcplugin.addSortMethod(handle, xbmcplugin.SORT_METHOD_UNSORTED)
+    xbmcplugin.addDirectoryItems(handle, items, len(items))
+    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+
+
+def row_episode(episode):
+    """A library episode as Kodi's own list has it: its id, art (the air date
+    as 'siloaired' with it), watched and resume marks."""
+    item = xbmcgui.ListItem(episode.get('title') or '', offscreen=True)
+    item.setArt(episode.get('art') or {})
+    tag = item.getVideoInfoTag()
+    tag.setDbId(int(episode['episodeid']))
+    tag.setMediaType('episode')
+    tag.setTitle(episode.get('title') or '')
+    tag.setPlot(episode.get('plot') or '')
+    tag.setTvShowTitle(episode.get('showtitle') or '')
+    tag.setSeason(int(episode.get('season') or 0))
+    tag.setEpisode(int(episode.get('episode') or 0))
+    tag.setFirstAired(episode.get('firstaired') or '')
+    if episode.get('runtime'):
+        tag.setDuration(int(episode['runtime']))
+    if episode.get('playcount'):
+        tag.setPlaycount(int(episode['playcount']))
+    resume = episode.get('resume') or {}
+    if resume.get('position'):
+        tag.setResumePoint(float(resume['position']), float(resume.get('total') or 0))
+    item.setProperty('IsPlayable', 'true')
+    return item
+
+
+GAP_TAGS = {'upcoming': 'UPCOMING', 'missing': 'MISSING'}
+
+
+def gap_card(what, value, season, show, series, request):
+    """A missing or upcoming episode's card (a run of missing ones: one card).
+    Its second line, as an episode's air date: when it airs or aired. A missing
+    one carries its season's request: OK requests it (the skin runs
+    silo.gap.action)."""
+    from . import episodegaps
+    run = value if what == 'stack' else [value]
+    first, last = run[0], run[-1]
+    kind = 'missing' if what == 'stack' else first['kind']
+    item = xbmcgui.ListItem(first.get('title') or '', offscreen=True)
+    tag = item.getVideoInfoTag()
+    tag.setMediaType('episode')
+    tag.setTvShowTitle(show.get('title') or '')
+    tag.setSeason(season)
+    tag.setEpisode(int(first.get('episode_number') or 0))
+    if what == 'stack':
+        tag.setTitle('%d missing episodes' % len(run))
+        item.setLabel('%d missing episodes' % len(run))
+        aired = '%s – %s' % (mapping.aired_label(first.get('air_date')), mapping.short_date(last.get('air_date')))
+        item.setProperty('silo.gap.code', 'S%d E%d–E%d' % (season, first['episode_number'], last['episode_number']))
+    else:
+        tag.setTitle(first.get('title') or '')
+        tag.setPlot(first.get('overview') or '')
+        aired = episodegaps.air_label(first.get('air_date'))
+    # Its own still when Silo has one; else the show's backdrop (16:9, as the card).
+    show_art = show.get('art') or {}
+    still = first.get('still_url') if first.get('still_is_episode_still') else ''
+    item.setArt({'thumb': still or show_art.get('fanart') or show_art.get('landscape') or '', 'siloaired': aired})
+    item.setProperty('silo.gap', kind)
+    state = (request or {}).get('state') if kind == 'missing' else ''
+    item.setProperty('silo.gap.tag', {'requested': 'REQUESTED'}.get(state, GAP_TAGS[kind]))
+    if state == 'requestable':
+        item.setProperty('silo.gap.focus_tag', 'REQUEST SEASON %d' % season)
+    if kind == 'missing' and series:
+        item.setProperty('silo.gap.action', 'plugin://plugin.video.kodiconnectforsilo/?%s' % urlencode(
+            {'mode': 'gap_request', 'series': series, 'season': season, 'title': show.get('title') or ''}))
+    return item
+
+
+def request_season(series, season, title):
+    """OK on a missing episode's card: request its season from Silo, as the
+    season's request state offers it; or say why not."""
+    state = ask_service('command/season_request', timeout=30, id=series, season=season)
+    if state.get('error'):
+        return kodi.notify(state['error'])
+    if state.get('state') == 'requested':
+        return kodi.notify('Season %s is already requested%s' % (
+            season, '' if state.get('by_viewer') else ' by someone else'))
+    if state.get('state') != 'requestable':
+        return kodi.notify('Season %s can\'t be requested' % season)
+    if not xbmcgui.Dialog().yesno('Silo', 'Request season %s of %s?' % (season, title) if title
+                                  else 'Request season %s?' % season):
+        return
+    answer = ask_service('command/season_request', timeout=30, id=series, season=season, send='1')
+    if answer.get('error'):
+        return kodi.notify(answer['error'])
+    kodi.notify('Season %s: %s' % (season, answer.get('answer') or 'Requested'))
+    # The row again, its cards now Requested.
+    kodi.set_property('library_updated', str(int(time.time())))
 
 
 def play_previous(dbid):

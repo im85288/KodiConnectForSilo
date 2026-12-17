@@ -7,7 +7,7 @@ import json
 import requests
 import xbmc
 
-from . import errors, kodi, mapping, pagefacts, playersubs, trackchoice
+from . import episodegaps, errors, kodi, mapping, pagefacts, playersubs, trackchoice
 from . import rows as home_cards
 from .api import ApiError
 from .sync import WIDE_SECTIONS
@@ -301,6 +301,31 @@ def request(service, query):
     return answer
 
 
+def episode_gaps(service, query):
+    """A season's missing and upcoming episodes (episodegaps.season_gaps)."""
+    if not query.get('id') or not str(query.get('season') or '').isdigit():
+        return {'episodes': [], 'request': None}
+    return episodegaps.season_gaps(service.client, query['id'], int(query['season']))
+
+
+def season_request(service, query):
+    """A season's request state, or with send=1 its request sent (as the state
+    offers it). Its missing cards are read again after."""
+    series, season = query.get('id') or '', str(query.get('season') or '')
+    item = episodegaps.season_id(service.client, series, season) if series and season.isdigit() else ''
+    if not item:
+        return {'state': 'none'}
+    state = episodegaps.request_state(service.client, item)
+    if query.get('send') != '1' or state['state'] != 'requestable' or not state.get('body'):
+        state.pop('body', None)
+        return state
+    answer = service.client.create_request(state['body'])
+    episodegaps.forget(series, season)
+    service.discover_rows.clear()  # Discover's cards show each title's request state
+    service.home_cards_soon()  # Your requests shows it
+    return {'state': 'sent', 'answer': mapping.REQUEST_STATES.get(answer.get('state'), 'Requested')}
+
+
 def collections(service, query):
     return {'collections': service.library_collections(query.get('libraries') or '')}
 
@@ -382,5 +407,6 @@ COMMANDS = {
     'dismiss': dismiss, 'also_in': also_in, 'videos': videos, 'person': person,
     'subtitle_search': subtitle_search, 'subtitle_get': subtitle_get,
     'sections': sections, 'requests': request_cards, 'request_detail': request_detail, 'request': request,
+    'episode_gaps': episode_gaps, 'season_request': season_request,
     'collections': collections, 'custom_row': custom_row, 'list_libraries': list_libraries, 'widget': widget,
 }
