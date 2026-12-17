@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
-"""The house at a glance (Skyline's Home panel, window 1178, and a line on
-the screensaver): battery, power and price, the car, hot water and the
+"""The house at a glance (Skyline's Home panel, window 1178): battery, power and price, the car, hot water and the
 weather, from the camera server's /home.json (dmb cameras/home.py, which
 reads Home Assistant; its token stays there).
 
-The service asks every ACTIVE seconds while the panel or the screensaver
-shows, else every IDLE (so the bar's button knows whether there is a panel),
+The service asks every ACTIVE seconds while the panel shows, else every IDLE (so the bar's button knows whether there is a panel),
 and publishes the values as text (silokodi.house.*): the skin only shows them.
 """
 import time
@@ -17,7 +15,7 @@ ACTIVE, IDLE = 30, 600
 TIMEOUT = 5
 FIELDS = ('battery', 'battery.sub', 'now', 'now.sub', 'today', 'today.sub', 'water', 'water.sub',
           'outside', 'outside.sub', 'free', 'free.sub', 'car', 'car.sub', 'car.age', 'car.picture',
-          'updated', 'strip')
+          'updated')
 SMALL = 0.05  # kW below which a flow counts as none
 # Home Assistant's weather conditions, in words.
 CONDITIONS = {'clear-night': 'Clear', 'cloudy': 'Cloudy', 'fog': 'Fog', 'hail': 'Hail', 'lightning': 'Thunder',
@@ -115,9 +113,6 @@ def texts(values, server='', now=None):
         if car.get('picture') and server:
             out['car.picture'] = server + car['picture']
     out['updated'] = at(values.get('updated') or now)
-    out['strip'] = '   ·   '.join(p for p in (
-        'Battery %s' % out['battery'] if out['battery'] else '', 'Car %s' % out['car'] if out['car'] else '',
-        out['outside']) if p)
     return out
 
 
@@ -139,7 +134,7 @@ class House(object):
         now = now or time.time()
         if self.asking or not self.server():
             return
-        active = xbmc.getCondVisibility('Window.IsVisible(%d) | System.ScreenSaverActive' % PANEL)
+        active = xbmc.getCondVisibility('Window.IsVisible(%d)' % PANEL)
         if now - self.asked_at >= (ACTIVE if active else IDLE):
             self.asked_at, self.asking = now, True
             kodi.background('house', self.ask)

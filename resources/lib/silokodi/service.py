@@ -216,7 +216,7 @@ class Player(xbmc.Player):
         except RuntimeError:
             pass
         try:
-            # An iPlayer or YouTube video: when, for Home's Continue Watching's order.
+            # An iPlayer episode: when, for Home's Continue Watching's order.
             # (Kodi's item address: getPlayingFile gives the stream's.)
             if continuerow.note_started(xbmc.getInfoLabel('Player.FilenameAndPath')):
                 self.service.extras_playing = True
@@ -274,7 +274,7 @@ class Player(xbmc.Player):
         kodi.set_property('stopped_at', str(int(time.time())))
         subtitlebrightness.restore()  # the viewer's own subtitle colour, if Silo's brightness dimmed it
         if getattr(self.service, 'extras_playing', False):
-            # Its new place in Home's Continue Watching, once the BBC or YouTube has it.
+            # Its new place in Home's Continue Watching, once the BBC has it.
             self.service.extras_playing = False
             self.service.later(continuerow.AFTER_STOP, self.service.extras.read_soon)
         # The TV page's rows soon after (Continue watching on iPlayer takes
@@ -476,7 +476,7 @@ class Service(object):
         self.personal_events = Debouncer(quiet=PERSONAL_QUIET, limit=PERSONAL_WAIT)
         self.personal_due = True
         self.tv_publishing = False
-        # Home's Continue Watching: BBC iPlayer's and YouTube's part-watched too (continuerow.py).
+        # Home's Continue Watching: BBC iPlayer's too (continuerow.py).
         self.extras = continuerow.Extras(self.home_cards_soon, lambda: xbmc.Player().isPlaying())
         self.extras_playing = False  # one of them is playing: read them again after it stops
         # Custom menus' rows (Skyline's custom pages), listed in the background (customrows.py).

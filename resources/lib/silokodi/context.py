@@ -30,12 +30,6 @@ def home_menu(menu_key=False):
             kodi.set_property('tv.refresh', '1')  # the service rebuilds the TV page's rows
         return
     play = xbmc.getInfoLabel('ListItem.Property(home.tv.play)')
-    if play.startswith('plugin://plugin.video.kodiconnectforsilo/?mode=youtube&'):
-        # Home's Continue Watching's YouTube card (continuerow.py): Resume, Remove.
-        from . import options
-        options.open_youtube_card({field: xbmc.getInfoLabel('ListItem.Property(home.%s)' % field) for field in (
-            'card.title', 'card.sub', 'plot', 'art.landscape', 'tv.play', 'left')})
-        return
     if play.startswith('plugin://plugin.video.kodiconnectforsilo/?mode=iplayer&'):
         # A TV page iPlayer card: the options panel (options.py), as Live TV's.
         from . import options

@@ -32,7 +32,6 @@ def test_the_panel_s_text(monkeypatch):
     assert out['car.age'] == 'Updated yesterday 15:49'
     assert out['car.picture'] == 'http://192.168.1.49:8098/home/car.jpg'
     assert (out['free'], out['updated']) == ('None', '15:46')
-    assert out['strip'] == 'Battery 59%   ·   Car 93%   ·   7°'
 
 
 def test_charging_the_car_and_the_battery(monkeypatch):
@@ -58,4 +57,3 @@ def test_what_isn_t_known_is_left_empty(monkeypatch):
     clock(monkeypatch)
     out = house.texts({'battery': {'percent': None}, 'car': {}, 'weather': {'temp': 7.0, 'condition': 'snowy'}}, '', NOW)
     assert out['battery'] == '' and out['car'] == '' and out['outside.sub'] == 'Snow'
-    assert out['strip'] == '7°'
