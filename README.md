@@ -228,6 +228,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.59.0 (2026-12-17)
+- **Missing and upcoming episodes:** a show's season row on the info page (Skyline 0.57.0) also shows the episodes
+  Silo knows about that aren't in your library: upcoming ones marked UPCOMING with the day they air ("Airs Sunday",
+  "Airs 27 Dec 2026"), missing ones marked MISSING with the date they aired, and a run of more than three missing
+  ones as one card ("4 missing episodes"). OK on a missing episode asks to request the season when Silo allows it,
+  and says so when it's already requested or can't be.
+
 ### v0.58.0 (2026-12-17)
 - **Info page's Audio and Subtitles:** the audio track and subtitles a title plays with can be picked on its page
   (Skyline 0.56.0) and are kept on Silo, as Silo's own apps keep them, so the next play and Silo's other apps use

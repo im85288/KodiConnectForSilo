@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.58.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.59.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.58.0: the info page gets Audio and Subtitles choices kept on Silo (Skyline 0.56.0), a Details section (director, writer, studio or network, country, dates), and colours taken from the title's backdrop as Silo's Apple TV app does.
+    <news>0.59.0: a show's season row on the info page (Skyline 0.57.0) also shows the episodes you don't have: upcoming ones with the day they air, missing ones with the date they aired, a long run of missing ones as one card. OK on a missing episode asks to request the season when Silo allows it.
+
+0.58.0: the info page gets Audio and Subtitles choices kept on Silo (Skyline 0.56.0), a Details section (director, writer, studio or network, country, dates), and colours taken from the title's backdrop as Silo's Apple TV app does.
 
 0.57.0: a score from fewer than 20 votes is no longer shown or stored (TMDB 1.0 from 10 votes on a new show), "shows" instead of "series" throughout, and Also In cards show their collection's name.
 
 0.56.0: an info page's Also In row shows with the page (Skyline 0.54.0), Requests' Networks, Studios and Genres tiles fill about five times faster after a restart, Sign out and Interested again confirm, and the sync actions have help.
 
-0.55.1: the Cameras page's first opening after Kodi starts shows every camera's last still, not only some.
-
-0.55.0: Cameras. Set your camera server in Settings > Cameras and Skyline 0.53.0 shows a camera button: every camera live at once, OK to watch one full screen. When the doorbell rings, a panel shows who's at the door over whatever is on; Watch live plays it, and what you were watching carries on afterwards.</news>
+0.55.1: the Cameras page's first opening after Kodi starts shows every camera's last still, not only some.</news>
   </extension>
 </addon>
