@@ -34,7 +34,9 @@ IPLAYER_PLAY = re.compile(r'^plugin://plugin\.video\.iplayerwww/?\?')
 EPISODE_PID = re.compile(r'/iplayer/episode/([a-z0-9]+)')
 YOUTUBE_LOGO = 'silo/youtube_logo.png'  # Skyline's
 IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
-PER_SOURCE = 5  # cards from each, so Silo's stay most of the row
+PER_SOURCE = 5  # iPlayer's cards, so Silo's stay most of the row
+YOUTUBE_MOST = 3  # YouTube's: only what's fresh (YOUTUBE_RECENT), and few
+YOUTUBE_RECENT = 3 * 86400  # a video played here longer ago than this is left out
 STARTED, NEARLY_DONE = 0.02, 0.9
 KEEP = 15 * 60
 AFTER_STOP = 10  # seconds after a stop before asking again: YouTube and the BBC note the place
@@ -188,17 +190,109 @@ def with_times(cards):
     return cards
 
 
-def gather(folder=None, sources=('iplayer', 'youtube')):
-    """{'iplayer': [card], 'youtube': [card]}: each source's cards, at most
-    PER_SOURCE; a source that fails, isn't installed or is off has none."""
+def fill_times(times):
+    """A source's list in its own order, newest first, with a time for each
+    it has one for: one without takes the one before it when a later one has
+    a time too (it was watched between them), the list's first ones the
+    next one's; the ones after its last time have none (older than anything
+    known here: they go after Silo's)."""
+    known = [n for n, when in enumerate(times) if when]
+    if not known:
+        return list(times)
+    filled, last = [], None
+    for n, when in enumerate(times):
+        last = when or last
+        filled.append(last if n <= known[-1] else None)
+    for n in range(known[0]):
+        filled[n] = times[known[0]]
+    return filled
+
+
+def kodi_iplayer_plays(db_path=None, most=15):
+    """{'iplayer:<pid>': when} for the iPlayer episodes Kodi has played, from
+    its video database (read-only: Kodi's own record, so plays from before
+    this add-on noted them count), the latest most."""
+    import sqlite3
+    if db_path is None:
+        from .kodidb import find_video_db
+        db_path = find_video_db(kodi.database_dir())[0]
+    if not db_path:
+        return {}
+    connection = sqlite3.connect('file:%s?mode=ro' % db_path, uri=True, timeout=5)
+    try:
+        rows = connection.execute(
+            "SELECT strFilename, lastPlayed FROM files WHERE strFilename LIKE 'plugin://plugin.video.iplayerwww/%' "
+            "AND lastPlayed IS NOT NULL ORDER BY lastPlayed DESC LIMIT 100").fetchall()
+    finally:
+        connection.close()
     found = {}
-    hidden = set(load(folder)['hidden'])
+    for path, last in rows:
+        episode = iplayer_episode(path)
+        if episode and 'iplayer:' + episode not in found and len(found) < most:
+            try:  # Kodi's time is local
+                found['iplayer:' + episode] = time.mktime(time.strptime(last, '%Y-%m-%d %H:%M:%S'))
+            except (TypeError, ValueError):
+                continue
+    return found
+
+
+def programme_times(played, programme_of):
+    """{programme: when} from the iPlayer episodes played here
+    (played's 'iplayer:<pid>' keys), the latest for each."""
+    found = {}
+    for key, when in sorted(played.items(), key=lambda pair: -pair[1])[:30]:
+        if key.startswith('iplayer:'):
+            programme = programme_of(key[len('iplayer:'):])
+            if programme and when > found.get(programme, 0):
+                found[programme] = when
+    return found
+
+
+def episode_programme(pid):
+    """iPlayer's programme (tleo_id) for an episode, or ''."""
+    from . import iplayer
+    episode = ((iplayer.get('episodes/%s' % pid, rights='web').get('episodes') or [{}])[0]) or {}
+    return episode.get('tleo_id') or ''
+
+
+def iplayer_cards(items, played, programme_of=episode_programme):
+    """iPlayer's Continue watching (its order: newest first), part-watched and
+    next episodes alike (as Silo's Next Episode cards), each with 'played':
+    when its programme was last played here (any episode of it), else
+    Kodi's time for its address, else from its neighbours (fill_times)."""
+    cards = with_times([iplayer_card(i) for i in items[:PER_SOURCE]])
+    by_programme = programme_times(played, programme_of)
+    times = [max(by_programme.get(item.get('programme') or '', 0), card.get('played') or 0,
+                 played.get(card['key']) or 0) or None for item, card in zip(items, cards)]
+    for card, when in zip(cards, fill_times(times)):
+        card['played'] = when
+    return cards
+
+
+def recent_youtube(cards, played, now=None):
+    """YouTube's cards played here in the last YOUTUBE_RECENT, at most YOUTUBE_MOST."""
+    now = now or time.time()
+    fresh = [card for card in cards
+             if now - max(card.get('played') or 0, played.get(card['key']) or 0) < YOUTUBE_RECENT]
+    return fresh[:YOUTUBE_MOST]
+
+
+def gather(folder=None, sources=('iplayer', 'youtube')):
+    """{'iplayer': [card], 'youtube': [card]}: each source's cards; a source
+    that fails, isn't installed or is off has none."""
+    found = {}
+    data = load(folder)
+    hidden = set(data['hidden'])
     if 'iplayer' in sources:
         from . import iplayer
         try:
-            found['iplayer'] = with_times([iplayer_card(i) for i in iplayer.continue_watching()
-                                           if i.get('position') and i.get('total')][:PER_SOURCE]) \
-                if iplayer.installed() else []
+            played = dict(data['played'])
+            try:
+                for key, when in kodi_iplayer_plays().items():
+                    played[key] = max(when, played.get(key) or 0)
+            except Exception as error:  # the noted times alone
+                kodi.log_warning('Continue Watching: Kodi\'s iPlayer plays: %s' % error)
+            found['iplayer'] = iplayer_cards(iplayer.continue_watching(), played) if iplayer.installed() else []
         except Exception as error:  # the row goes on without it
             kodi.log_warning('Continue Watching: iPlayer: %s' % error)
     if 'youtube' in sources:
@@ -206,7 +300,8 @@ def gather(folder=None, sources=('iplayer', 'youtube')):
             listing = kodi.jsonrpc('Files.GetDirectory', directory=HISTORY, media='video',
                                    properties=['resume', 'title', 'art', 'studio', 'plot'],
                                    limits={'start': 0, 'end': 30}) or {}
-            found['youtube'] = with_times([youtube_card(i) for i in youtube_items(listing, hidden)][:PER_SOURCE])
+            found['youtube'] = recent_youtube(with_times([youtube_card(i) for i in youtube_items(listing, hidden)]),
+                                              data['played'])
         except Exception as error:
             kodi.log_warning('Continue Watching: YouTube: %s' % error)
     return found

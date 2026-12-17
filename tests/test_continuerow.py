@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Home's Continue Watching with BBC iPlayer's and YouTube's cards (continuerow.py)."""
+import time
+
 from resources.lib.silokodi import continuerow
 from resources.lib.silokodi.sync import home_row_items
 
@@ -116,3 +118,47 @@ def test_a_home_iplayer_card_s_menu_offers_remove(monkeypatch):
     # Home has no tv.iplayer field: the programme comes in the card's play address.
     assert options.open_iplayer_card({'tv.play': card['tv.play'], 'card.title': 'Vigil', 'left': card['left']})
     assert 'remove_iplayer' in shown['found']
+
+
+def test_a_list_s_missing_times_come_from_its_neighbours():
+    assert continuerow.fill_times([None, 900, None, None, 500, None]) == [900, 900, 900, 900, 500, None]
+    assert continuerow.fill_times([None, None]) == [None, None]
+
+
+def test_iplayer_s_next_episodes_are_kept_and_go_by_their_programme(monkeypatch):
+    monkeypatch.setattr(continuerow, 'last_played', lambda path: None)
+    items = [{'title': 'MasterChef: The Professionals', 'left': 'next episode', 'path': IPLAYER.replace('m0026abc', 'm0nextmc'),
+              'plot': '', 'programme': 'p0mc', 'position': 0, 'total': 0, 'picture': 'p'},
+             {'title': 'Blue Planet III', 'left': '45 min left', 'path': IPLAYER, 'plot': '', 'programme': 'p0bp',
+              'position': 785, 'total': 3505, 'picture': 'p'},
+             {'title': 'Time', 'left': 'next episode', 'path': IPLAYER.replace('m0026abc', 'm0time01'), 'plot': '',
+              'programme': 'p0time', 'position': 0, 'total': 0, 'picture': 'p'}]
+    # MasterChef's last episode was played here at 900 (its next one has no time of its own).
+    played = {'iplayer:m0lastmc': 900, 'youtube:x': 950}
+    cards = continuerow.iplayer_cards(items, played, programme_of={'m0lastmc': 'p0mc'}.get)
+    assert [c['card.title'] for c in cards] == ['MasterChef: The Professionals', 'Blue Planet III', 'Time']
+    assert [c['played'] for c in cards] == [900, None, None]
+    assert cards[0]['left'] == 'Next episode' and cards[0]['percent'] == ''
+
+
+def test_youtube_keeps_only_a_few_fresh_videos():
+    now = 10 ** 6
+    cards = [{'key': 'youtube:%d' % n, 'played': now - n * 86400} for n in range(6)]
+    kept = continuerow.recent_youtube(cards, {'youtube:5': now - 60}, now)
+    assert [c['key'] for c in kept] == ['youtube:0', 'youtube:1', 'youtube:2']
+    assert continuerow.recent_youtube([{'key': 'youtube:old', 'played': None}], {}, now) == []
+
+
+def test_kodi_s_own_iplayer_plays_are_read(tmp_path):
+    import sqlite3
+    path = str(tmp_path / 'MyVideos131.db')
+    db = sqlite3.connect(path)
+    db.execute('CREATE TABLE files (strFilename TEXT, lastPlayed TEXT)')
+    db.executemany('INSERT INTO files VALUES (?, ?)', [
+        (IPLAYER, '2026-12-15 22:40:10'), (IPLAYER.replace('resume_time=600', 'resume_time=0'), '2026-12-14 20:00:00'),
+        ('plugin://plugin.video.youtube/play/?v=abcdefgh', '2026-12-16 10:00:00'), ('/films/a.mkv', None)])
+    db.commit()
+    db.close()
+    found = continuerow.kodi_iplayer_plays(path)
+    assert list(found) == ['iplayer:m0026abc']
+    assert found['iplayer:m0026abc'] == time.mktime((2026, 12, 15, 22, 40, 10, 0, 0, -1))
