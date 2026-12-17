@@ -46,6 +46,19 @@ def test_three_missing_stay_cards_and_one_in_the_library_is_no_gap():
         [('gap', 1), ('episode', 2), ('gap', 3), ('gap', 4)]
 
 
+def test_an_airing_falls_on_the_day_it_is_where_kodi_is():
+    import zoneinfo
+    london = zoneinfo.ZoneInfo('Europe/London')
+    # A US show's Sunday 20:00 is Monday 01:00 in the UK (as Sonarr and the poster sync say).
+    assert episodegaps.local_date('2026-12-20', '20:00', 'America/New_York', london) == '2026-12-21'
+    assert episodegaps.local_date('2026-12-20', '18:00', 'America/New_York', london) == '2026-12-20'
+    assert episodegaps.local_date('2026-12-20', '21:00', 'Europe/London', london) == '2026-12-20'
+    # Without a time or a zone it can't tell: the network's date.
+    assert episodegaps.local_date('2026-12-20', '', 'America/New_York', london) == '2026-12-20'
+    assert episodegaps.local_date('2026-12-20', '20:00', '', london) == '2026-12-20'
+    assert episodegaps.local_date(None, '20:00', 'America/New_York', london) is None
+
+
 class Client(object):
     def __init__(self):
         self.asked = []
@@ -53,6 +66,10 @@ class Client(object):
     def seasons(self, series):
         self.asked.append('seasons')
         return [{'season_number': 1, 'content_id': 'season-1'}, {'season_number': 2, 'content_id': 'season-2'}]
+
+    def item(self, content_id):
+        self.asked.append('item')
+        return {'air_time': '20:00', 'air_timezone': None, 'countries': ['US']}
 
     def get(self, path):
         self.asked.append(path)
@@ -66,8 +83,10 @@ def test_a_seasons_gaps_are_kept_with_its_request_state(monkeypatch):
     client = Client()
     first = episodegaps.season_gaps(client, 'series-1', 2)
     again = episodegaps.season_gaps(client, 'series-1', 2)
-    assert first is again and client.asked == ['seasons', '/catalog/items/season-2/unavailable-episodes',
+    assert first is again and client.asked == ['seasons', '/catalog/items/season-2/unavailable-episodes', 'item',
                                                '/catalog/items/season-2/request-state']
+    # When it airs: from the show's air time, in its country's zone (New York for a US show).
+    assert episodegaps.schedule(client, 'series-1') == {'time': '20:00', 'zone': 'America/New_York'}
     assert first['request'] == {'state': 'requestable', 'by_viewer': True}  # the body is read again to send
     assert 'extra' not in first['episodes'][0]
     episodegaps.forget('series-1', 2)

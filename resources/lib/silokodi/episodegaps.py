@@ -6,7 +6,12 @@ later are upcoming, earlier ones missing. They sit among the library's
 episodes by number; a run of more than three missing ones with nothing
 between becomes one card. A missing card requests its season as the season's
 request state offers (GET /catalog/items/{season}/request-state, whose
-`request` is the body to send)."""
+`request` is the body to send).
+
+Silo's air dates are the network's (a US show's Sunday 20:00); the cards say
+the day where Kodi is (Monday 01:00 in the UK, as Sonarr and the poster sync
+say), from the show's air time and its network's zone: Silo's when it knows
+it, else its country's."""
 import datetime
 import time
 
@@ -15,6 +20,16 @@ from . import mapping
 STACK_AFTER = 3            # a run longer than this many missing episodes is one card
 GAPS_SECONDS = 600         # how long a season's answer is kept
 SEASONS_SECONDS = 3600     # and a show's seasons
+# A show's country (Silo gives codes, sometimes names) -> where its air time is.
+COUNTRY_ZONES = {'us': 'America/New_York', 'united states': 'America/New_York', 'ca': 'America/Toronto',
+                 'canada': 'America/Toronto', 'gb': 'Europe/London', 'uk': 'Europe/London',
+                 'united kingdom': 'Europe/London', 'ie': 'Europe/Dublin', 'au': 'Australia/Sydney',
+                 'australia': 'Australia/Sydney', 'nz': 'Pacific/Auckland', 'fr': 'Europe/Paris', 'france': 'Europe/Paris',
+                 'de': 'Europe/Berlin', 'germany': 'Europe/Berlin', 'es': 'Europe/Madrid', 'it': 'Europe/Rome',
+                 'nl': 'Europe/Amsterdam', 'be': 'Europe/Brussels', 'se': 'Europe/Stockholm', 'no': 'Europe/Oslo',
+                 'dk': 'Europe/Copenhagen', 'fi': 'Europe/Helsinki', 'jp': 'Asia/Tokyo', 'japan': 'Asia/Tokyo',
+                 'kr': 'Asia/Seoul', 'south korea': 'Asia/Seoul', 'in': 'Asia/Kolkata', 'br': 'America/Sao_Paulo',
+                 'mx': 'America/Mexico_City'}
 WEEKDAY_NAMES = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
 
 _cache = {}
@@ -51,6 +66,31 @@ def request_state(client, season_item):
             'by_viewer': answer.get('requested_by_viewer') is not False}
 
 
+def schedule(client, series_id):
+    """When a show airs: {'time': 'HH:MM', 'zone': IANA zone}, either may be ''."""
+    def fetch():
+        show = client.item(series_id) or {}
+        zone = show.get('air_timezone') or ''
+        for country in show.get('countries') or []:
+            zone = zone or COUNTRY_ZONES.get(str(country).strip().lower(), '')
+        return {'time': show.get('air_time') or '', 'zone': zone}
+    return _kept(('schedule', series_id), SEASONS_SECONDS, fetch)
+
+
+def local_date(air_date, air_time, zone, here=None):
+    """The day an airing (the network's date, time and zone) falls on where
+    Kodi is (here: a tzinfo, else the system's): YYYY-MM-DD. The date as given
+    when the time or zone is unknown."""
+    day = _date(air_date)
+    try:
+        hours, minutes = (int(part) for part in (air_time or '').split(':')[:2])
+        import zoneinfo
+        at = datetime.datetime(day.year, day.month, day.day, hours, minutes, tzinfo=zoneinfo.ZoneInfo(zone))
+    except Exception:  # no time, no zone, or no zone data: the network's date
+        return air_date
+    return (at.astimezone(here) if here else at.astimezone()).date().isoformat()
+
+
 def season_gaps(client, series_id, season):
     """A season's episodes Silo has no file for, with its request state when
     any is missing: {'episodes': [...], 'request': state or None}. Kept a while."""
@@ -59,8 +99,14 @@ def season_gaps(client, series_id, season):
         if not item:
             return {'episodes': [], 'request': None}
         episodes = (client.get('/catalog/items/%s/unavailable-episodes' % item) or {}).get('items') or []
-        episodes = [{field: episode.get(field) for field in ('episode_number', 'title', 'overview', 'air_date',
-                                                             'runtime', 'still_url', 'still_is_episode_still')}
+        when = {}
+        try:
+            when = schedule(client, series_id) if episodes else {}
+        except Exception:  # the network's dates, then
+            pass
+        episodes = [dict({field: episode.get(field) for field in ('episode_number', 'title', 'overview', 'runtime',
+                                                                  'still_url', 'still_is_episode_still')},
+                         air_date=local_date(episode.get('air_date'), when.get('time'), when.get('zone')))
                     for episode in episodes]
         missing = any(kind_of(episode.get('air_date')) == 'missing' for episode in episodes)
         state = request_state(client, item) if missing else None
