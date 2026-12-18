@@ -251,6 +251,18 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.65.0 (2026-12-18)
+- **Multiview, a tile's menu:** Menu or a long OK on a tile opens a list for that tile: Full screen, Remove this
+  channel (with more than 2) and every channel with what's on now, its own ticked. Another channel changes only
+  that tile (one already on another tile trades places); the sound stays with the channel you were hearing.
+- **Multiview, Live now** (Skyline's new pill): the channels whose programme the guide marks live, your teams'
+  matches first (the Sports page's team and My teams), then matches before other events, earliest first, one
+  channel a programme; ticked in the channel list to change before Done. Spotlight with your team big when it's
+  playing, else Side by side. With fewer than 2 it says so and keeps your channels.
+- **Multiview, Reconnecting:** while the page is up the add-on asks the playlist server every 3 s which tiles'
+  streams have dropped and sets `silokodi.mv.<n>.down`; Skyline shows the logo and "Reconnecting…" there until it's
+  back. Needs the IPTV playlist server's update (a dropped channel no longer freezes the whole picture).
+
 ### v0.64.0 (2026-12-18)
 - **Multiview:** Skyline's TV page shows its Multiview button only when the IPTV playlist server has Multiview:
   the add-on asks it (`/multiview.json`) at start, every 30 minutes and as the page opens, and sets
