@@ -130,6 +130,8 @@ class Cameras(object):
         self.listed_at = 0
         self.listed_from = None
         self.refreshing = False    # the strip being asked for again
+        self.door_fetching = False  # the panel's still being fetched: one at a time
+        self.lock = threading.Lock()  # counter and kept: the page's tiles fetch at once
         self.counter = 0
         self.kept = {}             # camera id: its still files, newest last
         self.panel_until = 0
@@ -204,15 +206,19 @@ class Cameras(object):
         except ValueError:
             age = None
         os.makedirs(self.folder, exist_ok=True)  # the page's tiles fetch at once: never two makedirs racing
-        self.counter += 1
-        path = os.path.join(self.folder, '%s-%d.jpg' % (camera['id'], self.counter))
+        with self.lock:  # two fetches at once never share a name, nor delete the file shown
+            self.counter += 1
+            path = os.path.join(self.folder, '%s-%d.jpg' % (camera['id'], self.counter))
         with open(path, 'wb') as handle:
             handle.write(reply.content)
-        kept = self.kept.setdefault(camera['id'], [])
-        kept.append(path)
-        while len(kept) > KEPT:
+        with self.lock:
+            kept = self.kept.setdefault(camera['id'], [])
+            kept.append(path)
+            gone = kept[:-KEPT]
+            del kept[:-KEPT]
+        for old in gone:
             try:
-                os.remove(kept.pop(0))
+                os.remove(old)
             except OSError:
                 pass
         return path, age
@@ -252,9 +258,12 @@ class Cameras(object):
                         self.refresh_recent()
                 else:
                     self.stray_grid()
-                if panel_open and self.door and time.time() >= next_still:
+                if panel_open and self.door and not self.door_fetching and time.time() >= next_still:
+                    # One still at a time: the server may hold a first one up to 10 s (the
+                    # request's timeout is 15), and fetches piling up came back out of order.
                     next_still = time.time() + PANEL_EVERY
-                    threading.Thread(target=self.show_still, args=('cam.door', self.door)).start()
+                    self.door_fetching = True
+                    threading.Thread(target=self.door_still, args=(self.door,)).start()
                 if panel_open and self.panel_until and time.time() > self.panel_until:
                     self.close_panel()
                 page_was_open = page_open
@@ -263,17 +272,23 @@ class Cameras(object):
             if self.monitor.waitForAbort(LOOK_EVERY):
                 return
 
+    def door_still(self, door):
+        try:
+            self.show_still('cam.door', door)
+        finally:
+            self.door_fetching = False
+
     def watch_rings(self):
         """Wait on the camera server's events; a ring opens the panel."""
         last = None
         while not self.monitor.abortRequested():
-            if not server_address():
-                last = None
-                self.refresh_list()
-                if self.monitor.waitForAbort(30):
-                    return
-                continue
             try:
+                if not server_address():
+                    last = None
+                    self.refresh_list()
+                    if self.monitor.waitForAbort(30):
+                        return
+                    continue
                 if last is None:  # where the server's events stand: rings from before aren't new
                     last = self.get('/events', after=0, wait=0).json().get('last', 0)
                     self.refresh_list(force=True)
@@ -284,8 +299,11 @@ class Cameras(object):
                         self.ring(event)
                 last = answer.get('last', last)
                 self.refresh_list()
-            except (requests.RequestException, ValueError) as error:
-                kodi.log_debug('Cameras: waiting for rings: %s' % error)
+            except Exception as error:  # never let it end the thread: no panel on a ring till Kodi restarted
+                if isinstance(error, (requests.RequestException, ValueError)):
+                    kodi.log_debug('Cameras: waiting for rings: %s' % error)
+                else:
+                    kodi.log_warning('Cameras: waiting for rings: %s' % error)
                 last = None
                 if self.monitor.waitForAbort(15):
                     return

@@ -66,3 +66,104 @@ def test_the_home_page_without_a_server_looks_again_every_active_seconds(monkeyp
     for second in range(house.ACTIVE * 2):
         home.tick(now=1000.0 + second)
     assert len(read) == 2 * 2  # at 1000 and at 1000 + ACTIVE, two settings each time
+
+
+# ----- the doorbell panel's stills and rings -----
+
+FRONT = {'id': 'front-door', 'name': 'Front Door', 'kind': 'doorbell', 'live': 'rtsp://door'}
+
+
+class Monitor(object):
+    """Kodi's monitor for a thread's loop: looks rounds of it, each wait moving the clock on."""
+
+    def __init__(self, looks, clock):
+        self.looks, self.clock = looks, clock
+
+    def abortRequested(self):
+        return self.looks <= 0
+
+    def waitForAbort(self, seconds):
+        self.looks -= 1
+        self.clock[0] += seconds
+        return self.looks <= 0
+
+
+def test_the_panel_fetches_one_still_at_a_time(monkeypatch):
+    import threading
+    import time
+    clock = [1000.0]
+    monkeypatch.setattr(cameras.time, 'time', lambda: clock[0])
+    monkeypatch.setattr(cameras.xbmc, 'getCondVisibility',
+                        lambda condition: condition == 'Window.IsVisible(%d)' % cameras.PANEL)
+    monkeypatch.setattr(kodi, 'setting', lambda key: '')
+    started, release = [], threading.Event()
+
+    def slow(prefix, camera, cached=False):  # the server holding a first still
+        started.append(prefix)
+        release.wait(5)
+    cams = cameras.Cameras(monitor=Monitor(12, clock))  # three seconds of looks
+    monkeypatch.setattr(cams, 'show_still', slow)
+    cams.door = FRONT
+    cams.watch()
+    assert started == ['cam.door']  # not one every half second
+    release.set()
+    until = time.monotonic() + 2
+    while cams.door_fetching and time.monotonic() < until:
+        time.sleep(0.01)
+    assert not cams.door_fetching
+    cams.monitor = Monitor(1, clock)
+    cams.watch()
+    assert started == ['cam.door', 'cam.door']  # the next once it's in
+
+
+def test_stills_fetched_at_once_keep_only_the_newest(monkeypatch, tmp_path):
+    import os
+    import threading
+
+    class Reply(object):
+        headers, content = {'X-Still-Age': '1'}, b'jpeg'
+    cams = cameras.Cameras(monitor=None)
+    monkeypatch.setattr(cams, 'get', lambda *a, **k: Reply())
+    cams.folder = str(tmp_path / 'silocam')
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(cams.fetch_still(FRONT))) for _ in range(12)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    paths = [path for path, age in results]
+    assert len(set(paths)) == 12  # never two with one name
+    assert sorted(os.listdir(cams.folder)) == sorted(os.path.basename(p) for p in cams.kept['front-door'])
+    assert len(cams.kept['front-door']) == cameras.KEPT
+
+
+def test_rings_go_on_after_an_answer_that_isnt_expected(monkeypatch):
+    import requests
+    clock = [1000.0]
+    monkeypatch.setattr(cameras.time, 'time', lambda: clock[0])
+    monkeypatch.setattr(kodi, 'setting', lambda key: 'http://cams:8098' if key == 'cameras_server' else '')
+    warnings, rings = [], []
+    monkeypatch.setattr(kodi, 'log_warning', lambda text: warnings.append(text))
+    monkeypatch.setattr(kodi, 'log_debug', lambda text: None)
+    monitor = Monitor(10, clock)
+    cams = cameras.Cameras(monitor=monitor)
+    monkeypatch.setattr(cams, 'refresh_list', lambda force=False: [])
+    monkeypatch.setattr(cams, 'ring', lambda event: rings.append(event['camera']))
+    answers = [[],  # a list, not the server's object: AttributeError
+               {'last': 4}, {'events': [{'kind': 'ring', 'camera': 'front-door', 'at': clock[0]}], 'last': 5}]
+
+    class Reply(object):
+        def __init__(self, answer):
+            self.answer = answer
+
+        def json(self):
+            return self.answer
+
+    def get(path, timeout=10, **params):
+        if not answers:
+            monitor.looks = 0  # Kodi stopping
+            raise requests.ConnectionError('gone')
+        return Reply(answers.pop(0))
+    monkeypatch.setattr(cams, 'get', get)
+    cams.watch_rings()
+    assert len(warnings) == 1 and rings == ['front-door']
