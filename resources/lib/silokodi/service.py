@@ -1085,7 +1085,12 @@ class Service(object):
                 return
             self.personal_events.add('personal')
             content_id = data.get('content_id') or data.get('series_id')
-            if content_id:
+            # Not the playing title's: Silo sends its change with each progress
+            # report, and each asked Silo for the title and wrote its resume
+            # point to Kodi's database mid-film. Kodi writes its own as it
+            # stops, and Silo's change after the stop comes through.
+            playing = getattr(getattr(self, 'playback', None), 'active', None)
+            if content_id and content_id != getattr(playing, 'content_id', None):
                 self.enqueue(('state', content_id))
         elif channel == 'notifications' and event == 'notification.created':
             self.show_notice(data)

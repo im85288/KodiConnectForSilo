@@ -677,3 +677,21 @@ def test_the_guide_logo_says_whether_the_guide_is_open(monkeypatch):
     assert props == {'guide.logo': '/logos/Sky Sports News.png', 'guide.logo_for': 'Sky Sports News'}
     guide[0] = False
     assert service.publish_guide_logo() is False and props == {'guide.logo': '', 'guide.logo_for': ''}
+
+
+# ----- Silo's events -----
+
+def test_the_playing_titles_own_state_changes_wait_for_it_to_stop():
+    # Silo sends user_state.changed with each progress report: each asked
+    # Silo for the title and wrote its resume point to Kodi's database
+    # every 10 s of a film.
+    service = bare_service(store=type('Store', (), {'get': lambda self, key: 'profile-1'})(),
+                           personal_events=type('Events', (), {'add': lambda self, event: None})())
+    session = type('Session', (), {'content_id': 'movie-1'})()
+    service.playback = type('Playback', (), {'active': session})()
+    for content_id in ('movie-1', 'movie-1', 'episode-9'):
+        service.on_event('user_state', 'user_state.changed', {'profile_id': 'profile-1', 'content_id': content_id})
+    assert [service.tasks.get()[2] for _ in range(service.tasks.qsize())] == [('state', 'episode-9')]
+    service.playback.active = None  # stopped: Silo's change after the stop goes through
+    service.on_event('user_state', 'user_state.changed', {'profile_id': 'profile-1', 'content_id': 'movie-1'})
+    assert service.tasks.get()[2] == ('state', 'movie-1')
