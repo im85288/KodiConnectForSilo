@@ -10,6 +10,7 @@ import os
 import queue
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
@@ -803,7 +804,19 @@ class Service(object):
         self.tasks.put((0 if kind_of(task) in URGENT_TASKS else 1, next(self.task_number), task))
 
     def work(self):
-        """One worker, so Kodi database writes never overlap."""
+        """One worker, so Kodi database writes never overlap. A failure past a
+        task's own handling (in a handler, or the art and library refresh after
+        a task) is logged and the worker goes on: one that died left every later
+        task queued, and nothing synced or published until Kodi restarted."""
+        while True:
+            try:
+                return self._work()
+            except Exception:
+                kodi.log_error('Worker: %s' % traceback.format_exc())
+                if self.monitor.abortRequested():
+                    return
+
+    def _work(self):
         while True:
             task = self.tasks.get()[2]
             with self.queued_lock:

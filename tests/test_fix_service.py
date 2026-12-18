@@ -69,3 +69,70 @@ def test_a_sync_publishes_the_cards_once_it_is_done(monkeypatch):
     assert layouts == [0, 0]  # before and after the sync: neither asks for the cards
     assert service.home_cards_due  # the sync's own ask, once
     assert published == []  # the worker publishes them when the main loop queues it
+
+
+# ----- the worker -----
+
+def test_the_worker_goes_on_after_a_failing_handler_or_refresh(monkeypatch):
+    # A failure in the handlers or the art and library refresh after a task
+    # ended the worker's thread: every later task waited, unseen, until Kodi
+    # restarted.
+    logged = []
+    monkeypatch.setattr(kodi, 'log_error', logged.append)
+    monkeypatch.setattr(kodi, 'log', lambda message: None)
+    service = bare_service(monitor=type('Monitor', (), {'abortRequested': lambda self: False})())
+    service.syncer = type('Syncer', (), {'art_changed': set(), 'changed': False})()
+    ran = []
+
+    def forget_textures(urls):
+        service.tasks.put((2, 10 ** 7, None))  # then stop
+        return 1 / 0
+    monkeypatch.setattr(kodi, 'forget_textures', forget_textures)
+
+    def do(task):
+        ran.append(task)
+        if task == 'progress':
+            raise ValueError('bad answer')
+        if task == 'recheck':  # the last: its new pictures are dropped from Kodi's cache
+            service.syncer.art_changed = {'http://127.0.0.1/art/a/poster'}
+
+    def sync_failed(task, error):
+        raise IOError('database locked')
+    service.do, service.sync_failed = do, sync_failed
+    for task in ('progress', 'homecards', 'recheck'):
+        service.enqueue(task)
+    service.work()
+    assert sorted(ran) == ['homecards', 'progress', 'recheck']  # all three ran
+    assert len([line for line in logged if line.startswith('Worker:')]) == 2
+    assert any('database locked' in line for line in logged)
+    assert any('ZeroDivisionError' in line for line in logged)
+
+
+def test_the_worker_stops_after_a_failure_once_kodi_is_stopping(monkeypatch):
+    monkeypatch.setattr(kodi, 'log_error', lambda message: None)
+    stopping = []
+    service = bare_service(monitor=type('Monitor', (), {'abortRequested': lambda self: bool(stopping)})())
+    service.syncer = type('Syncer', (), {'art_changed': set(), 'changed': False})()
+
+    def do(task):
+        stopping.append(True)
+        raise ValueError('bad answer')
+
+    def sync_failed(task, error):
+        raise IOError('database locked')
+    service.do, service.sync_failed = do, sync_failed
+    service.enqueue('progress')
+    service.enqueue('recheck')
+    service.work()  # returns: Kodi is stopping
+    assert service.tasks.qsize() == 1
+
+
+def test_forgetting_textures_takes_a_copy_of_a_set_still_growing(monkeypatch):
+    # The rows' publish (series_art) adds to the set the worker passes here.
+    urls = {'http://127.0.0.1/art/a/poster', 'http://127.0.0.1/art/b/poster'}
+
+    def jsonrpc(method, **params):
+        urls.add('http://127.0.0.1/art/%d/fanart' % len(urls))
+        return {'textures': [{'textureid': 1}]} if method == 'Textures.GetTextures' else None
+    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
+    assert kodi.forget_textures(urls) == 2
