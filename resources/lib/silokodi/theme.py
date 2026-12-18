@@ -17,6 +17,8 @@ import time
 import xbmc
 import xbmcgui
 
+from . import kodi
+
 PAGE = 'Window.IsVisible(movieinformation)'
 PAGE_WAIT = 3.0  # how long a theme waits for the page it was asked for to open
 # The page has drawn this show's episodes (Skyline's rail: a show page's list 61,
@@ -28,6 +30,7 @@ SHOW_RAIL, EPISODE_RAIL = 61, 64
 DRAWN_WAIT = 6.0
 KEEP = 40  # themes kept (about 1.2 MB each), the most recently played
 AUDIO = ('.mp3', '.m4a')
+START_WAIT = 5.0  # seconds for Kodi to start the tune before its lowered volume goes back anyway
 
 
 class ThemePlayer(object):
@@ -43,6 +46,8 @@ class ThemePlayer(object):
         self.restore_to = None
         self.missing = set()  # shows Silo has no theme for (asked again after a restart)
         self.url = None
+        self.asked_at = 0.0  # when Kodi was asked to play it
+        self.heard = False   # seen playing since (tick)
         self.player = xbmc.Player()
         self.lock = threading.Lock()
 
@@ -116,9 +121,12 @@ class ThemePlayer(object):
                 return
             if self.player.isPlaying() and not self.playing_ours():
                 return  # the viewer's own playback
+            # Known as ours before Kodi starts it (play() only asks): the
+            # service's player hears of it starting too (owns), and the tick
+            # mustn't put the volume back before Kodi reports it playing.
+            self.url, self.asked_at, self.heard = path, time.time(), False
             self.lower_volume()
             self.player.play(path, xbmcgui.ListItem('Theme'), True)
-            self.url = path
 
     @staticmethod
     def wait_for_rail(show, rail):
@@ -148,12 +156,22 @@ class ThemePlayer(object):
         except RuntimeError:
             return False
 
+    def owns(self, path):
+        """Whether a file Kodi plays (Player.FilenameAndPath) is the tune.
+        Kodi tells every player object a playback started or stopped, the
+        service's too: for the tune itself it put the lowered volume straight
+        back, and its stop counted as the viewer's playback ending."""
+        return bool(self.url and path) and (path == self.url or os.path.basename(path) == os.path.basename(self.url))
+
     def tick(self):
         """Called by the service about every second: the page has closed, or the tune ended."""
         if self.url and not xbmc.getCondVisibility(PAGE):
             self.stop()
-        elif self.restore_to is not None and not self.playing_ours():
-            self.restore_volume()
+        elif self.restore_to is not None:
+            if self.playing_ours():
+                self.heard = True
+            elif self.heard or time.time() - self.asked_at >= START_WAIT:
+                self.restore_volume()  # it ended, or never started
 
     def stop(self):
         with self.lock:
@@ -182,18 +200,11 @@ class ThemePlayer(object):
 class KodiVolume(object):
     """Kodi's volume, 0-100, through JSON-RPC."""
 
-    @staticmethod
-    def call(method, **params):
-        import json
-        answer = json.loads(xbmc.executeJSONRPC(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method,
-                                                            'params': params})))
-        return answer.get('result')
-
     def get(self):
         try:
-            return int((self.call('Application.GetProperties', properties=['volume']) or {}).get('volume'))
+            return int((kodi.jsonrpc('Application.GetProperties', properties=['volume']) or {}).get('volume'))
         except (TypeError, ValueError):
             return None
 
     def set(self, value):
-        self.call('Application.SetVolume', volume=int(value))
+        kodi.jsonrpc('Application.SetVolume', volume=int(value))

@@ -352,7 +352,7 @@ def run(n):
         kodi.jsonrpc('Player.Open', item={'broadcastid': int(target['broadcastid'])})
     elif key in ('remind', 'unremind'):
         from . import tvrows
-        tvrows.toggle_reminder(str(target['start']), str(target['channelid']), target.get('title') or '')
+        tvrows.toggle_reminder(str(target['start']), [str(target['channelid'])], target.get('title') or '')
         kodi.set_property('tv.refresh', '1')  # the TV page's cards say so
     elif key == 'remove_recent' and str(target.get('recent') or '').isdigit():
         from .channels import forget as forget_channel

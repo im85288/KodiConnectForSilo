@@ -54,6 +54,12 @@ RECENT_BACK = datetime.timedelta(hours=6)
 RECENT_CATCHUP = 6
 SHORTEST = datetime.timedelta(minutes=10)  # shorter is a filler between programmes
 CARDS = 12
+# What Skyline's TV page reads of a card (silo.tv.R.N.*): Home's rows.FIELDS
+# wrote 51 a card (9180 values for the page, 3780 now), the rest empty on
+# these, each kept and saved with Home's cards.
+CARD_FIELDS = ('type', 'label', 'card.title', 'card.sub', 'card.wide_sub', 'hero.title', 'hero.meta', 'hero.facts',
+               'hero.detail', 'plot', 'tint', 'percent', 'playcount', 'left', 'art.landscape', 'art.fanart',
+               'tv.play', 'tv.logo', 'tv.recent', 'tv.tag', 'tv.iplayer')
 AHEAD = datetime.timedelta(days=7)
 MATCH_WINDOW = datetime.timedelta(minutes=75)
 LIVE_MARKS = re.compile(r'ᴸᶦᵛᵉ|\bLIVE\b|\bLive\b')
@@ -140,32 +146,6 @@ def picture_tints(playlist):
     return found if isinstance(found, dict) else {}
 
 
-# The playlist server's tints, kept from the TV page's gather or fetched for
-# the playing programme's picture (picture_tint); asked again at most a
-# minute apart for a picture they don't have.
-TINTS = {'at': 0.0, 'tints': {}}
-
-
-def picture_tint(picture, now=None):
-    """The page tint (ARGB) for a cached programme picture (/img/<id>.jpg on
-    the playlist server, which serves /tints.json beside it): the OK screen
-    takes the playing programme's colour, as the TV page its card's. '' when
-    the picture is another's or has none yet."""
-    import time
-    from urllib.parse import unquote
-    # Kodi's own picture addresses are image://...@<quoted address>/.
-    address = unquote(picture or '')
-    address = address[address.find('http'):] if 'http' in address else address
-    found = PICTURE_ID.search(address)
-    if not found:
-        return ''
-    now = time.time() if now is None else now
-    if found.group(1) not in TINTS['tints'] and now - TINTS['at'] >= 60:
-        TINTS['at'] = now
-        TINTS['tints'] = picture_tints(address) or TINTS['tints']
-    return TINTS['tints'].get(found.group(1), '')
-
-
 def add_tints(cards, tints):
     """Each card with a cached picture takes that picture's tint (the TV
     page's backdrop colour, as Home's)."""
@@ -221,14 +201,29 @@ def playlist_groups(text):
     return groups
 
 
+# The guide's zone offsets ("+0000", "+0100"), each made once (guide_time).
+_ZONES = {}
+
+
 def guide_time(value):
-    """An XMLTV time ("20261107150000 +0000") as an aware datetime, or None."""
+    """An XMLTV time ("20261107150000 +0000") as an aware datetime, or None.
+    Read by hand, not with strptime: Kodi's embedded Python can lose
+    _strptime after its first use (channels.utc_seconds), and the TypeError
+    that gives, caught here, dropped every programme from the TV page with
+    nothing logged. By hand it's also five times quicker (0.5 against 2.7 µs;
+    a guide has two times for each of tens of thousands of programmes)."""
     try:
-        moment = datetime.datetime.strptime(value[:14], '%Y%m%d%H%M%S')
+        digits = value[:14]
+        if len(digits) != 14 or not digits.isdigit():
+            return None
         offset = value[14:].strip() or '+0000'
-        sign = -1 if offset.startswith('-') else 1
-        delta = datetime.timedelta(hours=int(offset[1:3]), minutes=int(offset[3:5]))
-        return moment.replace(tzinfo=datetime.timezone(sign * delta))
+        zone = _ZONES.get(offset)
+        if zone is None:
+            sign = -1 if offset.startswith('-') else 1
+            zone = datetime.timezone(sign * datetime.timedelta(hours=int(offset[1:3]), minutes=int(offset[3:5])))
+            _ZONES[offset] = zone
+        return datetime.datetime(int(digits[:4]), int(digits[4:6]), int(digits[6:8]), int(digits[8:10]),
+                                 int(digits[10:12]), int(digits[12:]), tzinfo=zone)
     except (ValueError, IndexError, TypeError):
         return None
 
@@ -248,8 +243,10 @@ def programmes(data, names, now, pictures=None, ended=None):
     live (whether it was shown as it happened), for the Catch up row and My
     teams' catch-up."""
     out = []
-    for _, element in ET.iterparse(io.BytesIO(data), events=('end',)):
-        if element.tag != 'programme':
+    events = ET.iterparse(io.BytesIO(data), events=('start', 'end'))
+    _, root = next(events)  # the guide's <tv>, which every element read so far hangs on
+    for event, element in events:
+        if event != 'end' or element.tag != 'programme':
             continue
         name = names.get(element.get('channel'))
         start, stop = guide_time(element.get('start') or ''), guide_time(element.get('stop') or '')
@@ -269,7 +266,10 @@ def programmes(data, names, now, pictures=None, ended=None):
             icon = element.find('icon')
             out.append({'name': name, 'title': title, 'desc': element.findtext('desc') or '',
                         'start': start, 'stop': stop, 'icon': icon.get('src') if icon is not None else ''})
+        # Off the root too: a cleared programme stayed on it as an empty
+        # element until the parse ended (4 MB of a 52,000-programme guide).
         element.clear()
+        root.clear()
     return out
 
 
@@ -430,15 +430,51 @@ def backdrop(card, title, known=(), leagues=()):
     return card
 
 
-def reminded_near(start, reminded):
-    """Whether a reminder is set for a match kicking off at start (seconds):
-    a fixture's kick-off and its channel's start may differ a little."""
+def reminder_ids(ids):
+    """A reminder's channels as Kodi ids (strings of digits). The banner and
+    the options panel saved one channel's id as a bare string ("123"), which
+    watch() then took for channels 1, 2 and 3: such a string is one id."""
+    if isinstance(ids, (str, int)):
+        ids = [ids]
+    return [str(i) for i in ids or () if str(i).isdigit()]
+
+
+def same_match(start, ids, title, other_start, other_ids, other_title):
+    """Whether two kick-offs (a reminder's and a card's, or two reminders')
+    are one match: near in time (a fixture's kick-off and its channel's start
+    differ a little), and on a channel in common or between the same sides
+    (sides(); a title naming fewer of them counts, "PSG v Inter" for "PSG v
+    Inter Milan"). By time alone, any match near another was it: setting the
+    15:30 match's reminder removed the 15:00 one's and set nothing, and every
+    card near a reminder said it had one. A side with neither channels nor
+    title (an older caller's reminder times) can't be told apart: near in
+    time is enough for it, as before."""
+    try:
+        if abs(int(start) - int(other_start)) > MATCH_WINDOW.total_seconds():
+            return False
+    except (TypeError, ValueError):
+        return False
+    ids, other_ids = set(reminder_ids(ids)), set(reminder_ids(other_ids))
+    words, other_words = sides(title), sides(other_title)
+    if not (ids or words) or not (other_ids or other_words):
+        return True
+    if ids & other_ids:
+        return True
+    shared = words & other_words
+    return bool(shared) and (len(shared) >= 2 or shared == words or shared == other_words)
+
+
+def reminded_near(start, reminded, ids=None, title=None):
+    """Whether a reminder is set for this match (kicking off at start,
+    seconds; on channels ids, called title): one of reminded, the reminders
+    ({start: {'title', 'ids'}}, load_reminders()), for the same match
+    (same_match). Given only the reminders' times, or no ids or title, any
+    reminder near in time counts."""
     for key in reminded:
-        try:
-            if abs(int(key) - start) <= MATCH_WINDOW.total_seconds():
-                return True
-        except (TypeError, ValueError):
-            continue
+        reminder = reminded[key] if isinstance(reminded, dict) else None
+        reminder = reminder if isinstance(reminder, dict) else {}
+        if same_match(key, reminder.get('ids'), reminder.get('title'), start, ids, title):
+            return True
     return False
 
 
@@ -472,10 +508,12 @@ def starts_in(start, now):
 
 
 def broadcast_stop(on):
-    """When a Kodi broadcast (broadcastnow) ends, as an aware datetime, or None."""
+    """When a Kodi broadcast (broadcastnow) ends, as an aware datetime, or
+    None. Not strptime (guide_time): channels.utc_seconds."""
+    from .channels import utc_seconds
     try:
-        return datetime.datetime.strptime(on['endtime'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc)
-    except (KeyError, TypeError, ValueError):
+        return datetime.datetime.fromtimestamp(utc_seconds(on['endtime']), datetime.timezone.utc)
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return None
 
 
@@ -549,7 +587,7 @@ def guide_match_card(match, channels, now, reminded=()):
         # The time alone, as Sky OS 2.0's UPCOMING cards (the channels came after it and
         # pushed it to "Today 17:45 · 1 ch..." on a card).
         sub = when(match['start'], now)
-        if key in reminded or reminded_near(int(key), reminded):
+        if reminded_near(int(key), reminded, ids, match['title']):
             sub += ' · reminder set'
         action = '%s?mode=tv_remind&start=%s&ids=%s&title=%s' % (PLUGIN, key, ','.join(ids), quote(match['title']))
     logo = channels[match['channels'][0]].get('icon', '') if match['channels'][0] in channels else ''
@@ -571,13 +609,14 @@ def guide_match_card(match, channels, now, reminded=()):
 
 
 def times(on):
-    """'17:30 – 20:15' from a Kodi broadcast's start and end (UTC), or ''."""
+    """'17:30 – 20:15' from a Kodi broadcast's start and end (UTC), or ''.
+    Not strptime (guide_time): channels.utc_seconds."""
+    from .channels import utc_seconds
     try:
-        start, stop = (datetime.datetime.strptime(on[key], '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc)
-                       for key in ('starttime', 'endtime'))
+        start, stop = (utc_seconds(on[key]) for key in ('starttime', 'endtime'))
     except (KeyError, TypeError, ValueError):
         return ''
-    return '%s – %s' % (kodi.clock(start.astimezone()), kodi.clock(stop.astimezone()))
+    return '%s – %s' % (kodi.clock(start), kodi.clock(stop))
 
 
 def channel_card(channel, now, picture='', known=(), leagues=()):
@@ -591,7 +630,7 @@ def fixture_card(fixture, team, now, reminded=(), unknown='channel not known yet
     (no channels to offer: when it's due, the guide opens)."""
     start = datetime.datetime.fromtimestamp(fixture['start'], datetime.timezone.utc)
     sub = '%s · %s' % (when(start, now), unknown)
-    if reminded_near(fixture['start'], reminded):
+    if reminded_near(fixture['start'], reminded, (), fixture['title']):
         sub += ' · reminder set'
     facts = '  ·  '.join(part for part in (when(start, now), fixture.get('league'), fixture.get('venue')) if part)
     card = {'type': 'tv', 'label': fixture['title'], 'card.title': fixture['title'], 'card.sub': sub,
@@ -851,7 +890,7 @@ def save_titles(titles, path=None):
 
 # ----- gathering it -----
 
-CHANNEL_PROPERTIES = ['channel', 'icon', 'lastplayed', 'hidden', 'broadcastnow', 'hasarchive', 'channelnumber']
+CHANNEL_PROPERTIES = ['icon', 'lastplayed', 'hidden', 'broadcastnow', 'hasarchive', 'channelnumber']
 
 
 def kodi_channels():
@@ -931,30 +970,29 @@ def gather(teams, reminded=(), now=None):
     from . import channels
     cards = rows(channel_list, entries, teams, now, reminded, pictures, known, fixtures, kodi.string(30228), leagues,
                  groups, ended, channels.load_removed())
-    tints = picture_tints(playlist)
-    if tints:
-        TINTS['tints'] = tints
-    add_tints(cards, tints)
+    add_tints(cards, picture_tints(playlist))
     return cards
 
 
 def fill_reminders(cards, path=None):
     """A reminder set on a fixture before the guide listed it has no
-    channels: given them once a My teams card for it has some."""
+    channels: given them once a My teams card for the same match
+    (same_match: another team's match near it is not) has some."""
     from urllib.parse import parse_qs, urlparse
     reminders = load_reminders(path)
-    missing = [start for start, reminder in reminders.items() if not [i for i in reminder.get('ids') or [] if i]]
+    missing = [start for start, reminder in reminders.items() if not reminder_ids(reminder.get('ids'))]
     if not missing:
         return
     changed = False
     for card in cards.get(TEAMS_ROW) or []:
         query = parse_qs(urlparse(card.get('tv.play') or '').query)
-        ids = [i for i in (query.get('ids') or [''])[0].split(',') if i]
+        ids = reminder_ids((query.get('ids') or [''])[0].split(','))
         start = (query.get('start') or [''])[0]
         if (query.get('mode') or [''])[0] != 'tv_remind' or not ids or not start.isdigit():
             continue
+        title = (query.get('title') or [''])[0] or card.get('card.title') or ''
         for key in missing:
-            if key.isdigit() and abs(int(key) - int(start)) <= MATCH_WINDOW.total_seconds():
+            if same_match(key, (), reminders[key].get('title'), start, ids, title):
                 reminders[key]['ids'] = ids
                 changed = True
     if changed:
@@ -987,18 +1025,26 @@ def save_reminders(reminders, path=None):
 
 
 def toggle_reminder(start, ids, title, path=None):
-    """Set a match's reminder, or remove it if set; whether it's set now."""
+    """Set a match's reminder, or remove it if set; whether it's set now.
+    ids: the match's channels (a list; one id as a string is taken whole)."""
     reminders = load_reminders(path)
+    ids = reminder_ids(ids)
     # Set on the fixture (TheSportsDB's kick-off), removed from the guide's
-    # card (its channel's start), or the other way round: the same match.
-    near = [key for key in reminders if key == start or (key.isdigit() and start.isdigit() and
-                                                         abs(int(key) - int(start)) <= MATCH_WINDOW.total_seconds())]
-    if near:
-        for key in near:
+    # card (its channel's start), or the other way round: the same match
+    # (same_match). Another match near it in time keeps its reminder.
+    same = [key for key, reminder in reminders.items() if isinstance(reminder, dict)
+            and same_match(key, reminder.get('ids'), reminder.get('title'), start, ids, title)]
+    if same:
+        for key in same:
             del reminders[key]
         save_reminders(reminders, path)
         return False
-    reminders[start] = {'title': title, 'ids': ids}
+    # The file is keyed by kick-off: another match at the same time takes the
+    # next free second (its reminder still comes at kick-off).
+    key = str(start)
+    while key in reminders and key.isdigit():
+        key = str(int(key) + 1)
+    reminders[key] = {'title': title, 'ids': ids}
     save_reminders(reminders, path)
     return True
 
@@ -1011,7 +1057,8 @@ def due_reminders(now_seconds, path=None):
     for start, reminder in reminders.items():
         offset = now_seconds - int(start)
         if offset >= -REMIND_EARLY and offset <= REMIND_LATE:
-            due.append(dict(reminder, start=start))
+            # Its channels as a list, even one saved as a bare string (reminder_ids).
+            due.append(dict(reminder, start=start, ids=reminder_ids(reminder.get('ids'))))
         elif offset < -REMIND_EARLY:
             keep[start] = reminder
     if keep != reminders:
@@ -1022,7 +1069,7 @@ def due_reminders(now_seconds, path=None):
 def channel_names(ids):
     names = []
     for channel_id in ids:
-        details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id), properties=['channel']) or {})
+        details = kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id)) or {}  # its label comes always
         names.append((details.get('channeldetails') or {}).get('label') or channel_id)
     return names
 
@@ -1030,7 +1077,7 @@ def channel_names(ids):
 def watch(ids):
     """Choose one of a match's channels (English and UHD first) and play it."""
     import xbmcgui
-    ids = [i for i in ids if i.isdigit()]
+    ids = reminder_ids(ids)
     if not ids:
         return
     choice = 0 if len(ids) == 1 else xbmcgui.Dialog().select(kodi.string(30227), channel_names(ids))
@@ -1115,24 +1162,37 @@ def playing_channel():
     return None
 
 
+# Every channel as Live TV's banner, its neighbours' cards and the mini guide
+# need it: read once as the channel or programme changes (the service's
+# publish_tv_title), where each of them read it again.
+LIVE_FIELDS = ['channelnumber', 'icon', 'broadcastnow', 'broadcastnext', 'hidden', 'hasarchive']
+
+
+def live_channels():
+    return (kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=LIVE_FIELDS)
+            or {}).get('channels') or []
+
+
 NOW_KEEP = 60  # seconds the channels' current pictures are kept (channel_now)
 _now_cache = {'at': 0, 'by_name': {}}
 
 
-def channel_now(name, now=None):
+def channel_now(name, now=None, found=None):
     """(picture, live) of what a channel shows now, by its name (the banner's
     channel, browsed or playing): the guide's picture and Live category. Every
     channel's, read from Kodi at most each NOW_KEEP seconds (or for a channel
-    not seen), so browsing channels in the banner needs no lookup."""
+    not seen), so browsing channels in the banner needs no lookup; found:
+    Kodi's channels just read (live_channels), kept instead."""
     import time
     now = now or time.time()
-    if name not in _now_cache['by_name'] or now - _now_cache['at'] >= NOW_KEEP:
+    if found or name not in _now_cache['by_name'] or now - _now_cache['at'] >= NOW_KEEP:
         from .channels import is_live
-        answer = kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=['broadcastnow', 'icon']) or {}
+        found = found or (kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=['broadcastnow', 'icon'])
+                          or {}).get('channels') or []
         _now_cache['by_name'] = {c.get('label'): ((c.get('broadcastnow') or {}).get('thumbnail') or '',
                                                   is_live((c.get('broadcastnow') or {}).get('genre')))
-                                 for c in answer.get('channels') or []}
-        _now_cache['logos'] = {c.get('label'): c.get('icon') or '' for c in answer.get('channels') or []}
+                                 for c in found}
+        _now_cache['logos'] = {c.get('label'): c.get('icon') or '' for c in found}
         _now_cache['at'] = now
     return _now_cache['by_name'].get(name, ('', False))
 
@@ -1143,15 +1203,6 @@ def channel_logo(name, now=None):
     programmes no label for (their ListItem.Icon is the picture)."""
     channel_now(name, now)
     return _now_cache.get('logos', {}).get(name, '')
-
-
-def playing_has_archive():
-    """Whether the Live TV channel playing has catch-up (its provider's archive)."""
-    channel = playing_channel()
-    if channel is None:
-        return False
-    details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=channel, properties=['hasarchive']) or {})
-    return bool((details.get('channeldetails') or {}).get('hasarchive'))
 
 
 class Follower(object):

@@ -126,7 +126,6 @@ class Session(object):
         # played again from where it was left once Kodi resumes.
         self.expired = False
         self.last_report = 0
-        self.started_at = time.time()
         self.markers = []
         self.subtitles = []
         self.series_id = None
@@ -192,6 +191,12 @@ class Session(object):
                     break
                 if attempt == 2:
                     raise
+            except requests.Timeout:
+                # Silo not answering: each try waited the request's whole
+                # timeout (30 s) on the service's main loop, where Kodi's
+                # player callbacks run, so three held it 93 s. Tried once;
+                # the session stays in the ledger, ended at the next start.
+                raise
             except requests.RequestException:
                 # Silo unreachable: the session stays in the ledger, ended at the next start.
                 if attempt == 2:

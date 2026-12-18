@@ -18,7 +18,7 @@ import time
 
 import xbmc
 
-from . import kodi
+from . import fileio, kodi
 
 SETTING = 'playback.subtitle_brightness'
 KODI_COLOUR = 'subtitles.colorpick'
@@ -71,9 +71,10 @@ def _saved():
 
 
 def _save(colour):
+    # Written whole, then swapped in (fileio): a power cut mid-write left an
+    # empty file, so the viewer's colour was lost and the dimmed one stayed.
     try:
-        with open(_saved_path(), 'w') as handle:
-            json.dump({'colour': colour}, handle)
+        fileio.write_json(_saved_path(), {'colour': colour})
         return True
     except (IOError, OSError) as error:
         kodi.log_warning('Subtitle brightness: could not keep the colour: %s' % error)

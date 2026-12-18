@@ -100,7 +100,9 @@ def test_a_reminder_gets_its_channels_once_the_guide_lists_it(tmp_path):
     path = str(tmp_path / 'r.json')
     start = calendar.timegm((2026, 11, 12, 17, 30, 0))
     tvrows.toggle_reminder(str(start), [], 'Newcastle United v Chelsea', path)
-    card = {'tv.play': '%s?mode=tv_remind&start=%d&ids=4,9&title=x' % (tvrows.PLUGIN, start - 900)}
+    # The guide's card for the same match (its sides: another team's match near it isn't)
+    card = {'tv.play': '%s?mode=tv_remind&start=%d&ids=4,9&title=Newcastle%%20v%%20Chelsea' % (tvrows.PLUGIN,
+                                                                                            start - 900)}
     tvrows.fill_reminders({'teams': [card]}, path)
     assert tvrows.load_reminders(path)[str(start)]['ids'] == ['4', '9']
     # and the guide card's toggle removes it (its start is the channel's)

@@ -169,6 +169,8 @@ def reopen_after_trailer(trailer_from):
         {'mode': 'info', 'type': kind, 'dbid': dbid, 'trail': 'keep', 'focus': focus}))
 
 class Player(xbmc.Player):
+    theme_playing = False  # what started last was a show page's theme tune (onPlayBackStarted)
+
     def __init__(self, service):
         xbmc.Player.__init__(self)
         self.service = service
@@ -176,13 +178,19 @@ class Player(xbmc.Player):
         self.paused_at = None
 
     def onPlayBackStarted(self):
-        # Anything starting (a film over a theme tune's page): Kodi's volume as it was.
+        # Kodi tells this player of the theme tune (theme.py) too: its lowered
+        # volume isn't put back, nor does its stop count as playback ending (_ended).
+        playing = xbmc.getInfoLabel('Player.FilenameAndPath')
+        self.theme_playing = self.service.theme.owns(playing)
+        if self.theme_playing:
+            return
+        # Anything else starting (a film over a theme tune's page): Kodi's volume as it was.
         self.service.theme.restore_volume()
         # A Live TV channel starting: Kodi shows its banner for Display channel
         # info's seconds; Skyline keeps it hidden (live.switched: 1, then 2 once
         # it has seen the banner) unless the viewer browses or asks for it.
         # (getPlayingFile gives the channel's stream address; Kodi's item is pvr://.)
-        if xbmc.getInfoLabel('Player.FilenameAndPath').startswith('pvr://channels/'):
+        if playing.startswith('pvr://channels/'):
             kodi.set_property('live.switched', '1')
             stamp = time.time()
             self.switched_at = stamp
@@ -267,6 +275,11 @@ class Player(xbmc.Player):
             kodi.set_property('markers.' + kind, ranges.get(kind, ''))
 
     def _ended(self):
+        # The theme tune ending or stopping (theme.py) isn't the viewer's playback:
+        # it rebuilt the TV page's rows 10 s on and made the TV preview wait.
+        if self.theme_playing:
+            self.theme_playing = False
+            return
         # When playback last stopped: an IPTV provider allowing one stream
         # refuses the next for some seconds (Skyline's TV preview waits).
         kodi.set_property('stopped_at', str(int(time.time())))
@@ -1589,7 +1602,8 @@ class Service(object):
             tvrows.fill_reminders(cards)
             props = {}
             for row, (key, title) in enumerate(tvrows.ROWS, 1):
-                props.update(home_cards.row_properties(row, cards.get(key) or [], 'tv', tvrows.CARDS))
+                props.update(home_cards.row_properties(row, cards.get(key) or [], 'tv', tvrows.CARDS,
+                                                       tvrows.CARD_FIELDS))
                 # A group row's title is its group's name (the layout's, from the last gather).
                 props['silo.tv.%d.title' % row] = titles.get(key, title)
             if titles != tvrows.saved_titles():
@@ -1611,23 +1625,33 @@ class Service(object):
         finally:
             self.tv_publishing = False
 
-    def publish_neighbours(self, channel):
+    def publish_neighbours(self, channel, found=None, playing=None):
         """The overlay's previous and next channels (banner.publish_neighbours),
-        and the mini TV guide's cards (publish_mini_cards)."""
+        and the mini TV guide's cards (publish_mini_cards), from one read of
+        Kodi's channels (found, with the playing channel's id: publish_tv_title
+        passes its own; the 30-second refresh reads them here, where each part
+        read them again)."""
+        if found is None:
+            try:
+                found, playing = tvrows.live_channels(), tvrows.playing_channel()
+            except Exception as error:  # the cards keep what they had
+                kodi.log_warning('TV overlay: channels: %s' % error)
+                return
         try:
             from . import banner as banner_window
-            banner_window.publish_neighbours(channel)
+            banner_window.publish_neighbours(channel, found)
         except Exception as error:  # the buttons show no card
             kodi.log_warning('TV overlay: neighbours: %s' % error)
-        self.publish_mini_cards()
+        self.publish_mini_cards(found, playing)
 
-    def publish_mini_cards(self):
+    def publish_mini_cards(self, found=None, playing=None):
         """Skyline's mini TV guide (plugin.mini_cards) as silokodi.mini.N.*,
         only what changed: as the channel or programme changes and every 30 s
-        while Live TV plays, so the panel opens with them."""
+        while Live TV plays, so the panel opens with them. found: Kodi's
+        channels already read (tvrows.live_channels), with playing's id."""
         from . import plugin
         try:
-            cards = plugin.mini_cards()
+            cards = plugin.mini_cards(found, playing)
         except Exception as error:  # the panel keeps what it had
             kodi.log_warning('Mini TV guide: %s' % error)
             return
@@ -1675,53 +1699,38 @@ class Service(object):
         if (title, channel) != getattr(self, 'tv_playing', None):
             self.tv_playing = (title, channel)
             kodi.set_property('tv.playing_title', title)
+            # The channel playing (its Kodi id) and every channel, read once for
+            # all below: each change, a browsing step (Up/Down) too, read every
+            # channel five times and the playing one three (14 JSON-RPC calls).
+            playing_id, found = None, None
+            if channel:
+                try:
+                    playing_id = tvrows.playing_channel()
+                    found = tvrows.live_channels()
+                except Exception as error:  # each part below reads what it needs itself
+                    kodi.log_warning('TV page: channels: %s' % error)
             # Its Kodi id: Skyline plays it in its Recent channels card (as Sky Stream's).
-            try:
-                playing_id = tvrows.playing_channel() if channel else None
-            except Exception as error:  # the card shows its picture
-                kodi.log_warning('TV page: playing channel: %s' % error)
-                playing_id = None
             kodi.set_property('tv.playing_id', str(playing_id) if playing_id is not None else '')
             # Whether its channel has catch-up: the hero's Start over (Apple
             # TV's), which seeks the catch-up stream to the programme's start.
-            # Asked only as the programme or channel changes.
-            try:
-                archive = bool(channel) and tvrows.playing_has_archive()
-            except Exception as error:  # the button just stays hidden
-                kodi.log_warning('TV page: catch-up: %s' % error)
-                archive = False
-            kodi.set_property('tv.playing_archive', '1' if archive else '')
+            playing = next((c for c in found or () if c.get('channelid') == playing_id), None)
+            kodi.set_property('tv.playing_archive', '1' if playing and playing.get('hasarchive') else '')
             self.publish_sport_flag()
-            # Whether Menu can start what's on it from the beginning (the banner's hint),
-            # for the channel shown: browsed (Up/Down) or playing.
-            try:
-                from . import banner as shown, fromstart
-                kodi.set_property('tv.fromstart', '1' if channel and fromstart.startable(
-                    shown.shown_channel(channel)) else '')
-            except Exception as error:  # the hint just stays hidden
-                kodi.log_warning('TV page: from the beginning: %s' % error)
-                kodi.set_property('tv.fromstart', '')
             # The banner's picture and LIVE for the channel it shows, browsed
             # (Up/Down) or playing: Kodi gives only the playing programme's.
             try:
-                picture, live = tvrows.channel_now(channel) if channel else ('', False)
+                picture, live = tvrows.channel_now(channel, found=found) if channel else ('', False)
             except Exception as error:  # the banner shows the logo
                 kodi.log_warning('TV banner: %s' % error)
                 picture, live = '', False
             kodi.set_property('tv.banner_picture', picture)
-            # The OK screen's shade takes the programme's colour (the TV page's tint).
-            try:
-                kodi.set_property('tv.playing_tint', tvrows.picture_tint(picture))
-            except Exception as error:  # the shade stays the skin's
-                kodi.log_warning('TV page: tint: %s' % error)
-                kodi.set_property('tv.playing_tint', '')
             # Sky Stream's banner: the next programmes alongside (banner.py).
             try:
                 from . import banner as banner_window
-                banner_window.publish_playing_next(channel)
+                banner_window.publish_playing_next(channel, found=found)
             except Exception as error:  # the banner shows none
                 kodi.log_warning('TV banner: next: %s' % error)
-            self.publish_neighbours(channel)
+            self.publish_neighbours(channel, found, playing_id)
             kodi.set_property('tv.banner_live', '1' if live else '')
         self.tv_watch_changed(channel)
         self.tick_live_prompts(channel)

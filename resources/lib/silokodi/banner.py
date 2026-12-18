@@ -16,7 +16,7 @@ WINDOW = 1183  # Skyline's banner window
 NEXT = 2  # the programmes after it, alongside, as Sky Stream's banner
 NEXT_KEYS = tuple('next%d.%s' % (n, key) for n in range(1, NEXT + 1) for key in ('title', 'time', 'picture'))
 KEYS = ('title', 'times', 'plot', 'picture', 'live', 'when', 'archive', 'broadcastid', 'channelid', 'start',
-        'offset', 'channel', 'number', 'logo', 'iplayer', 'hint', 'fromstart') + NEXT_KEYS
+        'offset', 'channel', 'logo', 'iplayer', 'hint') + NEXT_KEYS
 BROADCASTS_KEEP = 300  # seconds a channel's programmes are kept for the banner
 _broadcasts = {}       # channel id: (when read, its programmes)
 
@@ -37,11 +37,13 @@ def shown_name():
     return xbmcgui.Window(10000).getProperty('silo.live.for') or xbmc.getInfoLabel('VideoPlayer.ChannelName')
 
 
-def shown_channel(name):
-    """The channel by its name, from Kodi's channels."""
-    answer = kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv',
-                          properties=['hasarchive', 'icon', 'channelnumber']) or {}
-    return next((c for c in answer.get('channels') or [] if c.get('label') == name), None)
+def shown_channel(name, found=None):
+    """The channel by its name, from Kodi's channels (found: already read,
+    tvrows.live_channels)."""
+    if not found:
+        found = (kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=['hasarchive', 'icon'])
+                 or {}).get('channels') or []
+    return next((c for c in found if c.get('label') == name), None)
 
 
 def broadcasts(channel, now=None):
@@ -51,6 +53,11 @@ def broadcasts(channel, now=None):
     if kept and now - kept[0] < BROADCASTS_KEEP:
         return kept[1]
     found = channels.channel_broadcasts(channel)
+    # The stale go as one is read: every channel browsed kept its programmes
+    # (about 230 KB for a week's) for as long as Kodi ran.
+    for key, (when, _) in list(_broadcasts.items()):
+        if now - when >= BROADCASTS_KEEP:
+            _broadcasts.pop(key, None)
     _broadcasts[channel['channelid']] = (now, found)
     return found
 
@@ -60,21 +67,29 @@ def following(shows, after, count=NEXT):
     return sorted((b for b in shows if b.get('start') and b['start'] > after), key=lambda b: b['start'])[:count]
 
 
+def set_changed(key, value):
+    """A property written only when it differs (as the mini guide's): the
+    service publishes the next programmes and the neighbours at each channel
+    change and every 30 s, mostly as they were."""
+    if kodi.get_property(key) != value:
+        kodi.set_property(key, value)
+
+
 def publish_next(prefix, shows, after):
     """prefix + nextN.title/time/picture for the programmes after after."""
     found = following(shows, after)
     for n in range(1, NEXT + 1):
         show = found[n - 1] if len(found) >= n else {}
-        kodi.set_property('%snext%d.title' % (prefix, n), tvrows.without_marks(show.get('title') or ''))
-        kodi.set_property('%snext%d.time' % (prefix, n),
-                          kodi.clock(show['start']) if show else '')
-        kodi.set_property('%snext%d.picture' % (prefix, n), show.get('thumbnail') or '')
+        set_changed('%snext%d.title' % (prefix, n), tvrows.without_marks(show.get('title') or ''))
+        set_changed('%snext%d.time' % (prefix, n), kodi.clock(show['start']) if show else '')
+        set_changed('%snext%d.picture' % (prefix, n), show.get('thumbnail') or '')
 
 
-def publish_playing_next(name, now=None):
+def publish_playing_next(name, now=None, found=None):
     """The banner's next programmes for the channel Kodi's banner shows (tv.nextN.*):
-    those after the one on now. The service's, as the channel or programme changes."""
-    channel = shown_channel(name) if name else None
+    those after the one on now. The service's, as the channel or programme
+    changes (found: Kodi's channels, already read)."""
+    channel = shown_channel(name, found) if name else None
     if not channel:
         publish_next('tv.', [], 0)
         return
@@ -107,7 +122,7 @@ def publish_neighbours(name, found=None, now=None):
                   'left': tvrows.left(stop, moment) if stop else '',
                   'live': '1' if channels.is_live(on.get('genre')) else ''}
         for key in NEIGHBOUR_KEYS:
-            kodi.set_property(prefix + key, values[key])
+            set_changed(prefix + key, values[key])
 
 
 def at(epoch, today):
@@ -159,20 +174,20 @@ def step(direction, now=None):
     archive = when == 'past' and bool(channel.get('hasarchive'))
     from . import iplayer
     on_iplayer = when == 'past' and not archive and iplayer.on_iplayer(channel.get('label') or '')
-    # Menu: from the beginning (fromstart.py), for a programme under way or finished.
-    from . import fromstart
-    from_start = when != 'future' and fromstart.startable(channel)
     today = time.localtime(now)[:3]
     title = tvrows.without_marks(show.get('title') or show.get('label') or '')
-    reminded = when == 'future' and str(int(show['start'])) in tvrows.load_reminders()
+    # As the TV page's cards tell it (tvrows.same_match): a reminder set on the
+    # fixture's kick-off shows on its channel's programme, another match's doesn't.
+    reminded = when == 'future' and tvrows.reminded_near(int(show['start']), tvrows.load_reminders(),
+                                                         [str(channel['channelid'])], title)
     values = {'title': title, 'times': '%s – %s' % (at(show['start'], today), at(show['end'], today)),
               'plot': show.get('plot') or '', 'picture': show.get('thumbnail') or '',
               'live': '1' if channels.is_live(show.get('genre')) else '', 'when': when,
               'archive': '1' if archive else '', 'broadcastid': str(show.get('broadcastid') or ''),
               'channelid': str(channel['channelid']), 'start': str(int(show['start'])), 'offset': str(offset),
-              'channel': channel.get('label') or '', 'number': str(channel.get('channelnumber') or ''),
+              'channel': channel.get('label') or '',
               'logo': channel.get('icon') or '', 'iplayer': '1' if on_iplayer else '',
-              'hint': hint(when, archive, reminded, on_iplayer), 'fromstart': '1' if from_start else ''}
+              'hint': hint(when, archive, reminded, on_iplayer)}
     for key, value in values.items():
         kodi.set_property('banner.' + key, value)
     publish_next('banner.', shows, show['start'])
@@ -190,7 +205,7 @@ def play():
         kodi.jsonrpc('Player.Open', item={'channelid': int(shown['channelid'])})
         return True
     if shown['when'] == 'future' and shown['start']:
-        on = tvrows.toggle_reminder(shown['start'], shown['channelid'], shown['title'])
+        on = tvrows.toggle_reminder(shown['start'], [shown['channelid']], shown['title'])
         kodi.set_property('banner.hint', hint('future', False, on))
         kodi.set_property('tv.refresh', '1')  # the TV page's cards say so
         return False
