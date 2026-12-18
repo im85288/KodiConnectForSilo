@@ -179,6 +179,18 @@ def ordered(chosen, picked):
     return [k for k in chosen if k in picked] + [k for k in picked if k not in chosen]
 
 
+def change_wait(before, after):
+    """Seconds the picture takes to show a change from before to after, each
+    (layout, sorted channel keys): the server switches the order of the tiles
+    and the sound at once, starts its picture again for a layout (under a
+    second) and opens a new channel first (a few seconds). 0: at once."""
+    if before[1] != after[1]:
+        return 6
+    if before[0] != after[0]:
+        return 2
+    return 0
+
+
 def spotlit(keys, focus):
     """keys with the focused tile's channel (focus: from 1) first: Spotlight's big one."""
     if not 1 <= focus <= len(keys):
@@ -424,6 +436,7 @@ class Multiview(object):
         self.choose(keys=','.join(keys), layout=layout)
 
     def choose(self, **form):
+        before = (self.status.get('layout'), sorted(self.status.get('chosen') or []))
         try:
             answer = self.call('/multiview/set', **form)
         except (requests.RequestException, ValueError) as error:
@@ -434,10 +447,11 @@ class Multiview(object):
             kodi.notify(answer['error'], heading='Multiview')
             return
         self.publish(answer)  # the server keeps the sound with its channel, wherever its tile is now
-        if self.ours and self.ours['kind'] == 'picture':
-            # The server starts its picture again (about 4 s); Kodi plays straight on.
+        wait = change_wait(before, (answer.get('layout'), sorted(answer.get('chosen') or [])))
+        if wait and self.ours and self.ours['kind'] == 'picture':
+            # The server starts its picture again; Kodi plays straight on.
             kodi.set_property('mv.note', 'Changing…')
-            threading.Timer(6, self.clear_note, args=('Changing…',)).start()
+            threading.Timer(wait, self.clear_note, args=('Changing…',)).start()
 
     @staticmethod
     def clear_note(text):
