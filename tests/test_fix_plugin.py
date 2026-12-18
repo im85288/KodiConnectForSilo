@@ -90,6 +90,20 @@ def test_the_restart_row_reads_a_channels_guide_once_per_programme(monkeypatch):
     assert plugin._ended == {}  # past the programme's first minutes: forgotten
 
 
+def test_a_gap_in_the_guide_is_read_again(monkeypatch):
+    """Not kept: just after Kodi starts, the guide may still be loading."""
+    start = 1_800_000_000
+    monkeypatch.setattr(plugin, '_ended', {})
+    guide = []
+    monkeypatch.setattr(kodi, 'jsonrpc', lambda method, **params: {'broadcasts': [dict(b) for b in guide]})
+    channel = {'channelid': 9}
+    assert plugin.ended_before(channel, start) is None and plugin._ended == {}
+    guide.append({'title': 'Before', 'starttime': guide_time(start - 3600), 'endtime': guide_time(start)})
+    assert plugin.ended_before(channel, start)['title'] == 'Before'
+    del guide[:]
+    assert plugin.ended_before(channel, start)['title'] == 'Before'  # kept once found
+
+
 def test_marking_a_show_writes_only_the_episodes_that_change_and_clears_resume_points(monkeypatch):
     episodes = [{'episodeid': 1, 'playcount': 2, 'resume': {'position': 0}},
                 {'episodeid': 2, 'playcount': 0, 'resume': {'position': 600}},

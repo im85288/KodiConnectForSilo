@@ -568,11 +568,15 @@ _ended = {}
 def ended_before(channel, start):
     """The channel's programme that ended as the one on now started (Kodi's
     guide), for restart_choices; None if the guide has a gap there. Read
-    once per programme (_ended)."""
+    once per programme (_ended); a gap again next time, as the guide may
+    still have been loading (Kodi just started)."""
     key = (channel['channelid'], start)
-    if key not in _ended:
-        _ended[key] = next((b for b in channels.channel_broadcasts(channel) if abs(b['end'] - start) <= 60), None)
-    return _ended[key]
+    found = _ended.get(key)
+    if found is None:
+        found = next((b for b in channels.channel_broadcasts(channel) if abs(b['end'] - start) <= 60), None)
+        if found is not None:
+            _ended[key] = found
+    return found
 
 
 RESTART_FIELDS = ('title', 'started', 'thumb', 'logo', 'plot', 'length', 'quality', 'live', 'channelid', 'start')
