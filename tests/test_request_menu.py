@@ -32,7 +32,7 @@ def keys(props):
 
 
 def test_a_request_card_opens_request_and_details(card):
-    context.home_menu(True)
+    context.home_menu()
     assert keys(card['props']) == ['request', 'request_details']
     assert card['props']['opt.title'] == 'Clayface' and card['props']['opt.style'] == 'home'
     assert card['props']['opt.picture'] == 'http://pic'  # Requests rows carry only a backdrop
@@ -42,20 +42,20 @@ def test_a_request_card_opens_request_and_details(card):
 
 def test_one_in_silo_or_already_asked_for_only_has_details(card):
     card['labels']['ListItem.Property(home.request.library)'] = '1'
-    context.home_menu(True)
+    context.home_menu()
     assert keys(card['props']) == ['request_details']
     card['labels'].pop('ListItem.Property(home.request.library)')
     card['labels']['ListItem.Property(home.request.state)'] = 'Queued'
-    context.home_menu(True)
+    context.home_menu()
     assert keys(card['props']) == ['request_details']
     card['labels'].pop('ListItem.Property(home.request.state)')
     card['labels']['ListItem.Property(silo.request.requestable)'] = 'false'
-    context.home_menu(True)
+    context.home_menu()
     assert keys(card['props']) == ['request_details']
 
 
 def test_the_choices_run_the_plugins_request_and_info_page(card):
-    context.home_menu(True)
+    context.home_menu()
     del card['ran'][:]
     options.run(1)
     options.run(2)

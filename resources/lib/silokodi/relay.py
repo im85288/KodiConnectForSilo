@@ -47,9 +47,35 @@ UPSTREAM_RETRIES = 3
 # A read from Silo that fails: the connection closed or timed out.
 UPSTREAM_ERRORS = (Urllib3Error, requests.RequestException, OSError)
 # Request headers Kodi's player sends that the media server needs to see.
-FORWARD_REQUEST = ('Range', 'If-Range', 'Accept', 'Accept-Encoding')
+# Not Accept-Encoding: the relay copies the body as Silo sends it and not
+# its Content-Encoding, so it asks Silo for the media as is (fetch_media).
+FORWARD_REQUEST = ('Range', 'If-Range', 'Accept')
+IDENTITY = {'Accept-Encoding': 'identity'}
 FORWARD_RESPONSE = ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag',
                     'Last-Modified', 'Cache-Control')
+
+
+def described(error):
+    """An error for the log: one from asking Silo by its kind alone. Its text
+    holds the address asked for, with a stream's signed query, and Kodi's
+    log gets pasted in public."""
+    if isinstance(error, UPSTREAM_ERRORS):
+        return type(error).__name__
+    return str(error)
+
+
+def dot_segments(path):
+    """Whether a path has a '.' or '..' segment, as is or percent-encoded (to
+    any depth). requests, Traefik or Silo would resolve it: out of the playback
+    session's path, which media_allowed checks, to any route of Silo's, asked
+    with this device's sign-in."""
+    while True:
+        if any(segment in ('.', '..') for segment in path.split('/')):
+            return True
+        decoded = unquote(path)
+        if decoded == path:
+            return False
+        path = decoded
 
 
 class ThreadingServer(ThreadingMixIn, HTTPServer):
@@ -92,8 +118,8 @@ class Handler(BaseHTTPRequestHandler):
             if segments == ['status']:
                 return self.json(200, {'ok': True})
         except Exception as error:  # report, never crash the server thread
-            relay.log('Relay error on /%s: %s' % (segments[0] if segments else '', error))
-            return self.json(500, {'error': str(error)})
+            relay.log('Relay error on /%s: %s' % (segments[0] if segments else '', described(error)))
+            return self.json(500, {'error': described(error)})
         self.send_error(404)
 
     def json(self, status, body):
@@ -129,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def media(self, relay, parts, head):
         path = parts.path[len('/media'):].split(NAME_MARK)[0]
-        if not relay.media_allowed(path):
+        if dot_segments(path) or not relay.media_allowed(path):
             self.send_error(403)
             return
         headers = {key: self.headers[key] for key in FORWARD_REQUEST if self.headers.get(key)}
@@ -157,10 +183,11 @@ class Handler(BaseHTTPRequestHandler):
         response it ended on.
 
         Raw reads skip requests' chunk iterator; the media is never
-        content-encoded. Every STATS_EVERY seconds the log says how fast the
-        relay sends and what share of the time it waited on Silo (network
-        or server slow), on Kodi (its buffer is full: the relay keeps up)
-        or on neither (Python itself is the limit).
+        content-encoded (fetch_media asks for it as is). Every STATS_EVERY
+        seconds the log says how fast the relay sends and what share of the
+        time it waited on Silo (network or server slow), on Kodi (its buffer
+        is full: the relay keeps up) or on neither (Python itself is the
+        limit).
 
         While Kodi is paused it reads nothing, so the relay's connection to
         Silo sits idle and gets closed; Kodi then got the bytes it had and
@@ -307,7 +334,7 @@ class Relay(object):
         try:
             self.refresh_art(content_id)
         except Exception as error:
-            self.log('Could not refresh artwork for %s: %s' % (content_id, error))
+            self.log('Could not refresh artwork for %s: %s' % (content_id, described(error)))
             return None
         url = self.db.art(content_id, kind)
         if not url:
@@ -343,7 +370,7 @@ class Relay(object):
         try:
             response = self.fetch_media('GET', path, query, resumed)
         except requests.RequestException as error:
-            self.log('Relay: reconnecting to Silo failed: %s' % error)
+            self.log('Relay: reconnecting to Silo failed: %s' % described(error))
             return None
         if response.status_code != 206 or content_range(response)[0] != first + sent:
             self.log('Relay: Silo answered the reconnection with %s' % response.status_code)
@@ -353,13 +380,17 @@ class Relay(object):
 
     def fetch_media(self, method, path, query, headers):
         url = self.client.server_url + path + ('?' + query if query else '')
+        refused = None
         for attempt in (1, 2):
             if attempt == 2:
-                self.client.refresh(force=True)
+                # Not again if another of Kodi's requests refreshed meanwhile (api.refresh).
+                self.client.refresh(force=True, refused=refused)
             else:
                 self.client.ensure_fresh_token()
-            response = self.session.request(method, url, headers=dict(self.client.auth_headers(), **headers),
-                                            stream=True, timeout=(10, 60))
+            sent = dict(self.client.auth_headers(), **headers)
+            sent.update(IDENTITY)  # else requests asks for gzip (FORWARD_REQUEST)
+            response = self.session.request(method, url, headers=sent, stream=True, timeout=(10, 60))
             if response.status_code != 401 or attempt == 2:
                 return response
             response.close()
+            refused = sent.get('Authorization', '')[len('Bearer '):] or None

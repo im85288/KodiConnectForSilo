@@ -33,6 +33,13 @@ def next_episode(episodes):
     return next((e for e in ordered if not e.get('playcount')), None)
 
 
+def show_next(episodes):
+    """The episode a show's Play starts (Home's hero, the info page's Audio and
+    Subtitles): its next one, else its first once all are watched; specials
+    aside, so None for a show of only specials."""
+    return next_episode(episodes) or next_episode([dict(e, playcount=0) for e in episodes])
+
+
 def from_titles(titles, rand=random):
     """A pick from a collection's titles ([{'type', 'kodi_id'}], as the
     service lists them): an unwatched film or a show with episodes left

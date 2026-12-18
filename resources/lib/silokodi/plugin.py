@@ -66,45 +66,11 @@ def run(argv):
     mode = params.get('mode')
     if mode == 'play':
         return play(handle, params, len(argv) > 3 and argv[3] == 'resume:true')
-    if mode in ('listmenu', 'personmenu'):
-        # Menu or long OK on Skyline's list pages: Browse, Search, Collection and
-        # the person page (zz_skyline_home.xml; personmenu, its older name).
-        from .context import list_menu
-        return list_menu()
-    if mode == 'listinfo':
-        # Info on Skyline's Home, Movies, Series and list pages (zz_skyline_home.xml):
-        # Silo's info page, as OK opens it; Kodi's own Info opens its bare dialog
-        # for the lists filled from a path. Anything but a title: Kodi's Info.
-        from .context import focused_title
-        found = focused_title()
-        if not found:
-            xbmc.executebuiltin('Action(Info)')
-            return
-        if xbmc.getCondVisibility('Window.IsVisible(movieinformation)'):
-            # Over an info page (a person's titles): Kodi can't open a second one, so
-            # OK's own way, which closes both pages and notes the trail for Back.
-            xbmc.executebuiltin('Action(Select)')
-            return
-        what, kind, ident = found
-        if what == 'request':
-            return request_info(base, kind, ident)
-        return info(kind, ident)
-    if mode == 'homeplay':
-        # Skyline's Play/Pause key on Home, Movies and Series (zz_skyline_home.xml).
-        from .context import home_play
-        return home_play()
-    if mode == 'homeback':
-        # Back on Home (zz_skyline_home.xml): Skyline's TV page, past its preview.
-        from .context import home_back
-        return home_back()
-    if mode == 'infomenu':
-        # Menu or long OK on Skyline's info page (zz_skyline_home.xml).
-        from .context import info_menu
-        return info_menu()
-    if mode == 'homemenu':
-        # Home's context menu key (zz_skyline_home.xml).
-        from .context import home_menu
-        return home_menu(params.get('key') == 'menu')
+    from .context import run_key
+    if run_key(mode, base):
+        # Skyline's keys (Back, Play, Menu, Info): default.py runs them before
+        # loading this module; here when called otherwise.
+        return
     if mode == 'signin':
         return sign_in()
     if mode == 'display':
@@ -168,16 +134,8 @@ def run(argv):
                       params.get('person'), params.get('type'))
     if mode == 'recent_channels':
         return recent_channels(base, handle)
-    if mode == 'on_now_channels':
-        return on_now_channels(base, handle)
-    if mode == 'next_on':
-        return next_on(base, handle)
     if mode == 'channel_step':
         return channel_step(-1 if params.get('dir') == '-1' else 1)
-    if mode == 'last_channel':
-        # Left or Right in Live TV with no banner (Skyline's silo_live_left/right): the
-        # channel watched before this one, as the OK screen's first.
-        return last_channel()
     if mode == 'play_channel':
         return play_channel(params.get('id'))
     if mode == 'play_catchup':
@@ -354,8 +312,14 @@ def switch_profile():
     brings Home's rows, Requests and watch states in line with it."""
     from . import auth
     from .api import ApiError, SiloClient
+    # Only the service refreshes the sign-in (api.py): it gives the stored
+    # token time enough for the choice and a PIN, and this client only reads it.
+    ready = ask_service('command/fresh_token', timeout=30)
+    if ready.get('error'):
+        kodi.notify(ready['error'])
+        return
     store = Store(kodi.profile_dir())
-    client = SiloClient(store, kodi.version(), xbmc.getInfoLabel('System.FriendlyName'))
+    client = SiloClient(store, kodi.version(), xbmc.getInfoLabel('System.FriendlyName'), can_refresh=False)
     try:
         switched = auth.choose_profile(store, client, switching=True)
     except ApiError as error:
@@ -435,18 +399,16 @@ def tv_channels(fields=None):
 
 
 def playing_channel():
-    """The Live TV channel playing, by its Kodi id, or None."""
-    for player in kodi.jsonrpc('Player.GetActivePlayers') or []:
-        item = (kodi.jsonrpc('Player.GetItem', playerid=player['playerid'], properties=[]) or {}).get('item') or {}
-        if item.get('type') == 'channel':
-            return item.get('id')
-    return None
+    """The Live TV channel playing, by its Kodi id, or None (tvrows', which
+    the service uses; imported here only when a route needs it)."""
+    from .tvrows import playing_channel as playing
+    return playing()
 
 
-def channel_item(base, channel, menu=False):
-    """A channel as Skyline's Live TV cards show it: what's on, its picture,
-    progress, time left and LIVE. silo.* properties carry what Kodi gives
-    only to its own channel items."""
+def channel_item(base, channel):
+    """A recent channel as Skyline's Live TV cards show it: what's on, its
+    picture, progress, time left and LIVE. silo.* properties carry what Kodi
+    gives only to its own channel items; its menu leaves it out of the row."""
     import datetime
     from . import tvrows
     now = channel.get('broadcastnow') or {}
@@ -461,9 +423,8 @@ def channel_item(base, channel, menu=False):
                         'silo.picture': now.get('thumbnail') or '',
                         'silo.left': tvrows.left(stop, datetime.datetime.now(datetime.timezone.utc)) if stop else '',
                         'silo.live': '1' if channels.is_live(now.get('genre')) else ''})
-    if menu:
-        item.addContextMenuItems([(kodi.string(30168), 'RunPlugin(%s?mode=forget_channel&id=%d)'
-                                   % (base, channel['channelid']))])
+    item.addContextMenuItems([(kodi.string(30168), 'RunPlugin(%s?mode=forget_channel&id=%d)'
+                               % (base, channel['channelid']))])
     return item
 
 
@@ -471,14 +432,6 @@ def recent_channels(base, handle):
     """Live TV's recently watched channels for a Silo-style skin's row, as
     TiviMate's: newest first, not the playing one, none the viewer removed."""
     for channel in channels.recent(tv_channels(), channels.last_watched(), playing_channel(), channels.load_removed()):
-        xbmcplugin.addDirectoryItem(handle, '%s?mode=play_channel&id=%d' % (base, channel['channelid']),
-                                    channel_item(base, channel, menu=True), isFolder=False)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-
-
-def on_now_channels(base, handle):
-    """Skyline's Live TV overlay, On now: every other channel and what's on, by number."""
-    for channel in channels.on_now(tv_channels(), playing_channel()):
         xbmcplugin.addDirectoryItem(handle, '%s?mode=play_channel&id=%d' % (base, channel['channelid']),
                                     channel_item(base, channel), isFolder=False)
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
@@ -520,31 +473,6 @@ def mini_cards(found=None, playing=None, uhd=None):
     return cards
 
 
-NEXT_ON = 10  # programmes in the overlay's Next on row
-
-
-def next_on(base, handle):
-    """Skyline's Live TV overlay, Next on <channel>: the playing channel's
-    programmes after the one on now; OK sets or removes a reminder (tv_remind)."""
-    from urllib.parse import quote
-    from . import banner, tvrows
-    playing = playing_channel()
-    channel = next((c for c in tv_channels() if c.get('channelid') == playing), None)
-    if channel:
-        now = time.time()
-        for show in banner.following(banner.broadcasts(channel, now), now, NEXT_ON):
-            title = tvrows.without_marks(show.get('title') or '')
-            item = xbmcgui.ListItem(title, offscreen=True)
-            item.setArt({'icon': channel.get('icon') or '', 'thumb': show.get('thumbnail') or channel.get('icon') or ''})
-            item.setProperties({'silo.channelid': str(playing), 'silo.channel': channel.get('label') or '',
-                                'silo.now': '%s  %s' % (kodi.clock(show['start']), title),
-                                # Not LIVE: it hasn't started (the card's time says when).
-                                'silo.picture': show.get('thumbnail') or '', 'silo.progress': '0', 'silo.live': ''})
-            xbmcplugin.addDirectoryItem(handle, '%s?mode=tv_remind&start=%d&ids=%d&title=%s'
-                                        % (base, show['start'], playing, quote(title)), item, isFolder=False)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-
-
 def channel_step(step):
     """The overlay's previous / next channel buttons: the channel before or
     after the playing one by number."""
@@ -554,22 +482,10 @@ def channel_step(step):
         recent_reload(found['channelid'])
 
 
-def last_channel():
-    """The channel watched before the playing one, played (even one removed
-    from the OK screen's row: that only tidies the row)."""
-    before = channels.previous(tv_channels(), channels.last_watched(), playing_channel())
-    if not before:
-        kodi.notify('No other channel watched yet')
-        return
-    kodi.log('Live TV: back to %s' % before.get('label'))
-    kodi.jsonrpc('Player.Open', item={'channelid': before['channelid']})
-    recent_reload(before['channelid'])
-
-
 def recent_reload(channel_id):
     """Once the channel switched to is playing, have Skyline reload its recent
-    channels row (silokodi.recent_changed in its path), so the next Left/Right
-    lists the channel just left first."""
+    channels row (silokodi.recent_changed in its path), so the row lists the
+    channel just left first."""
     monitor = xbmc.Monitor()
     for _ in range(40):
         if playing_channel() == channel_id or monitor.waitForAbort(0.25):
@@ -642,17 +558,28 @@ def restart_choices(found, watched, now, earlier=None):
     return out[:RESTART_CARDS]
 
 
+# ended_before's answers by (channel id, start). The row is rebuilt each
+# minute, and for a programme's first RESTART_AFTER the answer never changes:
+# reading the channel's whole guide each time meant, around the hour, every
+# catch-up channel's guide each minute for five minutes.
+_ended = {}
+
+
 def ended_before(channel, start):
     """The channel's programme that ended as the one on now started (Kodi's
-    guide), for restart_choices; None if the guide has a gap there."""
-    from .channels import utc_seconds
-    broadcasts = (kodi.jsonrpc('PVR.GetBroadcasts', channelid=channel['channelid'],
-                               properties=['title', 'plot', 'thumbnail', 'genre', 'starttime', 'endtime']) or {}) \
-        .get('broadcasts') or []
-    return next((b for b in broadcasts if b.get('endtime') and abs(utc_seconds(b['endtime']) - start) <= 60), None)
+    guide), for restart_choices; None if the guide has a gap there. Read
+    once per programme (_ended); a gap again next time, as the guide may
+    still have been loading (Kodi just started)."""
+    key = (channel['channelid'], start)
+    found = _ended.get(key)
+    if found is None:
+        found = next((b for b in channels.channel_broadcasts(channel) if abs(b['end'] - start) <= 60), None)
+        if found is not None:
+            _ended[key] = found
+    return found
 
 
-RESTART_FIELDS = ('title', 'started', 'thumb', 'logo', 'plot', 'minutes', 'length', 'quality', 'live', 'channelid', 'start')
+RESTART_FIELDS = ('title', 'started', 'thumb', 'logo', 'plot', 'length', 'quality', 'live', 'channelid', 'start')
 
 
 def restart_cards(now=None):
@@ -661,6 +588,8 @@ def restart_cards(now=None):
     once, where a plugin listing took about 5 s to arrive."""
     from . import tvrows
     now = now or time.time()
+    for key in [key for key in list(_ended) if now - key[1] >= RESTART_AFTER]:
+        _ended.pop(key, None)  # past the programme's first minutes: never asked again
     uhd = kodi.get_property('tv.uhd')  # tvrows.playlist_uhd's "|name|name|"
     cards = []
     for channel, on, start, end in restart_choices(tv_channels(CHANNEL_FIELDS + ['hasarchive']),
@@ -668,8 +597,7 @@ def restart_cards(now=None):
         cards.append({'title': tvrows.without_marks(on.get('title') or ''),
                       'started': 'Started at %s' % kodi.clock(start),
                       'thumb': on.get('thumbnail') or '', 'logo': channel.get('icon') or '',
-                      'plot': on.get('plot') or '', 'minutes': str(int((end - start) // 60)),
-                      'length': tvrows.length(end - start),
+                      'plot': on.get('plot') or '', 'length': tvrows.length(end - start),
                       'quality': 'UHD' if '|%s|' % (channel.get('label') or '') in uhd else 'HD',
                       'live': '1' if channels.is_live(on.get('genre')) else '',
                       'channelid': str(channel['channelid']), 'start': str(int(start))})
@@ -784,6 +712,9 @@ def widget(handle, section, library=None, collection=None, title=None, exclude_s
     if title:
         xbmcplugin.setPluginCategory(handle, title)
     started = time.time()
+    # kodi's running total: the plugin's Python is reused for the next row,
+    # so this row's share is what it adds from here.
+    rpc_before = kodi.JSONRPC_SECONDS[0]
     answer = ask_service('command/widget', timeout=20, **query)
     asked = time.time()
     if answer.get('title'):
@@ -818,7 +749,7 @@ def widget(handle, section, library=None, collection=None, title=None, exclude_s
     # How long a row takes, and where: the service (Silo) or Kodi's library.
     kodi.log('Row %s%s: %d items, %.2f s from the service, %.2f s from Kodi\'s library (%.2f s in JSON-RPC)'
              % (section, '/' + library if library else '', len(answer.get('items') or []), asked - started,
-                time.time() - asked, kodi.JSONRPC_SECONDS[0]))
+                time.time() - asked, kodi.JSONRPC_SECONDS[0] - rpc_before))
 
 
 def request_row(base, handle, row):
@@ -1178,8 +1109,15 @@ def mark(kind, dbid, action):
         return kodi.jsonrpc('Player.Open', item={key: dbid}, options={'resume': False})
     count = 0 if action == 'unwatched' else 1
     if kind == 'tvshow':
-        for episode in (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=dbid) or {}).get('episodes') or []:
-            kodi.jsonrpc('VideoLibrary.SetEpisodeDetails', episodeid=episode['episodeid'], playcount=count)
+        # Its episodes lose their resume points too, as a film or an episode does
+        # below. Only those that change are written: each write is a library
+        # update the service acts on (Home's rows, Silo's watched state).
+        episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=dbid, properties=['playcount', 'resume'])
+                    or {}).get('episodes') or []
+        for episode in episodes:
+            if bool(episode.get('playcount')) != bool(count) or (episode.get('resume') or {}).get('position'):
+                kodi.jsonrpc('VideoLibrary.SetEpisodeDetails', episodeid=episode['episodeid'], playcount=count,
+                             resume={'position': 0, 'total': 0})
     else:
         kodi.jsonrpc('VideoLibrary.Set%sDetails' % method, playcount=count,
                      resume={'position': 0, 'total': 0}, **{key: dbid})
@@ -1229,10 +1167,9 @@ def info(kind, dbid, how='fresh', restore=None):
         content_id = mapping.content_id_from_path(url)
         if not content_id and kind == 'tvshow':
             # A show opens from its library path (videodb://), which has no
-            # Silo id; its folder in Kodi (KodiConnectForSilo's) has.
-            show = (kodi.jsonrpc('VideoLibrary.GetTVShowDetails', tvshowid=int(dbid), properties=['file'])
-                    or {}).get('tvshowdetails') or {}
-            content_id = mapping.content_id_from_path(show.get('file') or '')
+            # Silo id; its folder in Kodi (KodiConnectForSilo's) has, and its
+            # details (library.SHOW_FIELDS) already hold that.
+            content_id = mapping.content_id_from_path(details.get('file') or '')
         if content_id:
             extra = ask_service('command/tint', timeout=5, id=content_id, videos=1, also_in=1, tracks=1)
             videos = extra.get('videos') or []
@@ -1356,8 +1293,7 @@ def play_item(kind, dbid):
     if kind == 'tvshow':
         episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=int(dbid),
                                  properties=['playcount', 'season', 'episode']) or {}).get('episodes') or []
-        episode = shuffle.next_episode(episodes) or shuffle.next_episode(
-            [dict(e, playcount=0) for e in episodes])
+        episode = shuffle.show_next(episodes)
         if not episode:
             return kodi.notify(kodi.string(30211))
         chosen = {'episodeid': episode['episodeid']}
@@ -1453,18 +1389,15 @@ TRACK_HEADINGS = {'audio': 'Audio', 'subtitles': 'Subtitles'}
 
 
 def next_episode_file(tvshowid):
-    """The file of the episode a show's Play would start: the one part
-    watched, else the first unwatched (specials last), else the first."""
+    """The file of the episode a show's Play would start (shuffle.show_next,
+    as play_item and Skyline's Play button choose it), else its first (a show
+    of only specials)."""
+    from . import shuffle
     episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=int(tvshowid),
-                             properties=['file', 'playcount', 'resume', 'season'],
+                             properties=['file', 'playcount', 'season', 'episode'],
                              sort={'method': 'episode', 'order': 'ascending'}) or {}).get('episodes') or []
-    episodes.sort(key=lambda e: (e.get('season') == 0, e.get('season') or 0))
-    for wanted in (lambda e: (e.get('resume') or {}).get('position'),
-                   lambda e: not e.get('playcount') and e.get('season'), lambda e: True):
-        found = next((e for e in episodes if wanted(e)), None)
-        if found:
-            return found.get('file') or ''
-    return ''
+    found = shuffle.show_next(episodes) or (episodes[0] if episodes else {})
+    return found.get('file') or ''
 
 
 def choose_track(kind, content_id, kind_of_page, dbid):

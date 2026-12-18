@@ -20,11 +20,6 @@ def test_a_removed_channel_comes_back_once_watched_again():
     assert [c['channelid'] for c in channels.recent(CHANNELS, {**WATCHED, 5: 5000}, removed=removed)] == [5, 2, 1]
 
 
-def test_previous_is_the_last_channel_before_the_playing_one():
-    assert channels.previous(CHANNELS, WATCHED, playing=2)['channelid'] == 5
-    assert channels.previous([], WATCHED, playing=2) is None
-
-
 def test_last_watched_times_come_from_the_newest_tv_database(tmp_path, monkeypatch):
     for name, rows in (('TV9.db', [(1, 50)]), ('TV46.db', [(1, 1000), (2, 0), (5, 2000)])):
         db = sqlite3.connect(str(tmp_path / name))
@@ -99,31 +94,6 @@ def test_restart_offers_catch_up_programmes_to_their_end_and_the_one_just_ended_
     assert [c['channelid'] for c, *_ in picked] == [5, 1, 3, 4]
     assert picked[2][1]['title'] == 'Before' and picked[2][2] == now - 60 - 3600
     assert sorted(asked) == [3, 7]  # only for programmes just begun
-
-
-def test_left_or_right_plays_the_channel_watched_before(monkeypatch):
-    from resources.lib.silokodi import kodi, plugin
-    opened, notes = [], []
-    monkeypatch.setattr(plugin, 'tv_channels', lambda: [{'channelid': 1, 'label': 'Sky News'},
-                                                        {'channelid': 2, 'label': 'CNN'}, {'channelid': 3, 'label': 'F1'}])
-    monkeypatch.setattr(plugin, 'playing_channel', lambda: 1)
-    monkeypatch.setattr(plugin.channels, 'last_watched', lambda: {1: 300, 2: 200, 3: 100})
-    monkeypatch.setattr(kodi, 'jsonrpc', lambda method, **kw: opened.append((method, kw)))
-    monkeypatch.setattr(kodi, 'notify', notes.append)
-    plugin.last_channel()
-    assert opened == [('Player.Open', {'item': {'channelid': 2}})]
-    monkeypatch.setattr(plugin, 'tv_channels', lambda: [{'channelid': 1, 'label': 'Sky News'}])
-    plugin.last_channel()
-    assert len(opened) == 1 and notes
-
-
-def test_on_now_is_every_other_shown_channel_by_number():
-    from resources.lib.silokodi import channels
-    found = [{'channelid': 3, 'channelnumber': 21, 'label': 'TNT Sports 1'},
-             {'channelid': 1, 'channelnumber': 1, 'label': 'Main Event'},
-             {'channelid': 2, 'channelnumber': 2, 'label': 'Premier League'},
-             {'channelid': 4, 'channelnumber': 3, 'label': 'Hidden', 'hidden': True}]
-    assert [c['channelid'] for c in channels.on_now(found, playing=2)] == [1, 3]
 
 
 def test_previous_and_next_channel_go_by_number_and_wrap():

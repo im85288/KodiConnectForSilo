@@ -1,10 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Context menu items."""
+"""Context menu items, and Skyline's keys on Home and its list pages (Back,
+Play, Menu, Info: zz_skyline_home.xml), which default.py runs before it
+loads the plugin (run_key)."""
 import xbmc
 import xbmcgui
 
 from . import kodi
-from .serviceclient import ask_service
+
+
+def ask_service(path, timeout=75, **query):
+    """serviceclient's, loaded when first asked: most keys never ask the
+    service, and it brings urllib.request."""
+    from .serviceclient import ask_service as ask
+    return ask(path, timeout=timeout, **query)
 
 
 def dismiss(listitem):
@@ -14,22 +22,23 @@ def dismiss(listitem):
         xbmc.executebuiltin('Container.Refresh')
 
 
-def home_menu(menu_key=False):
+def home_menu():
     """Home's context menu key. A card of Home's published rows is the
     skin's, not a library item, so Kodi has no menu for it: a library
     title's gets Silo's card menu; anything else Kodi's."""
     recent = xbmc.getInfoLabel('ListItem.Property(home.tv.recent)')
-    from .tvrows import card_channel
-    channel_id = card_channel(xbmc.getInfoLabel('ListItem.Property(home.tv.play)'))
-    if channel_id is not None and tv_card_menu(channel_id, recent):
-        return
+    play = xbmc.getInfoLabel('ListItem.Property(home.tv.play)')
+    if play:  # only the TV page's cards have one: the rest don't load tvrows
+        from .tvrows import card_channel
+        channel_id = card_channel(play)
+        if channel_id is not None and tv_card_menu(channel_id, recent):
+            return
     if recent.isdigit():  # the TV page's Recent channels: leave one out, as the OK screen's row can
         if xbmcgui.Dialog().contextmenu([kodi.string(30168)]) == 0:
             from .channels import forget as forget_channel
             forget_channel(recent)
             kodi.set_property('tv.refresh', '1')  # the service rebuilds the TV page's rows
         return
-    play = xbmc.getInfoLabel('ListItem.Property(home.tv.play)')
     if play.startswith('plugin://plugin.video.kodiconnectforsilo/?mode=iplayer&'):
         # A TV page iPlayer card: the options panel (options.py), as Live TV's.
         from . import options
@@ -169,6 +178,27 @@ def focused_title():
     return None
 
 
+def list_info(base):
+    """Info on Skyline's Home, Movies, Series and list pages (zz_skyline_home.xml):
+    Silo's info page, as OK opens it; Kodi's own Info opens its bare dialog
+    for the lists filled from a path. Anything but a title: Kodi's Info."""
+    found = focused_title()
+    if not found:
+        xbmc.executebuiltin('Action(Info)')
+        return
+    if xbmc.getCondVisibility('Window.IsVisible(movieinformation)'):
+        # Over an info page (a person's titles): Kodi can't open a second one, so
+        # OK's own way, which closes both pages and notes the trail for Back.
+        xbmc.executebuiltin('Action(Select)')
+        return
+    from . import plugin
+    what, kind, ident = found
+    if what == 'request':
+        plugin.request_info(base, kind, ident)
+    else:
+        plugin.info(kind, ident)
+
+
 def home_play():
     """Skyline's Play/Pause key on Home, Movies and Series (zz_skyline_home.xml):
     a library title's card plays as the hero's Play plays it (a film from where
@@ -255,5 +285,32 @@ def _dismiss(kind, dbid):
     answer = ask_service('command/dismiss', timeout=20, type=kind, dbid=dbid)
     if answer.get('error'):
         kodi.notify(kodi.string(30181) % answer['error'])
+        return False
+    return True
+
+
+# Skyline's keys by their plugin mode (zz_skyline_home.xml), but Info
+# (listinfo, which needs the plugin's address). They come with every press
+# of Back, Play, Menu and Info on Home and the list pages, mostly to do what
+# the key does anyway, so default.py runs them before loading the plugin: in
+# a fresh Python its imports took 20 of a key's 28 ms on a Mac, more on a TV box.
+KEYS = {'homeback': home_back, 'homeplay': home_play, 'homemenu': home_menu, 'infomenu': info_menu,
+        'listmenu': list_menu}
+
+
+def key_mode(argv):
+    """The mode a plugin call names first (?mode=...), as Skyline's keys call,
+    read without parsing the rest."""
+    query = argv[2] if len(argv) > 2 else ''
+    return query[len('?mode='):].split('&', 1)[0] if query.startswith('?mode=') else ''
+
+
+def run_key(mode, base):
+    """Run Skyline's key for this plugin mode; whether mode was one."""
+    if mode == 'listinfo':
+        list_info(base)
+    elif mode in KEYS:
+        KEYS[mode]()
+    else:
         return False
     return True
