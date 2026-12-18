@@ -53,6 +53,11 @@ def broadcasts(channel, now=None):
     if kept and now - kept[0] < BROADCASTS_KEEP:
         return kept[1]
     found = channels.channel_broadcasts(channel)
+    # The stale go as one is read: every channel browsed kept its programmes
+    # (about 230 KB for a week's) for as long as Kodi ran.
+    for key, (when, _) in list(_broadcasts.items()):
+        if now - when >= BROADCASTS_KEEP:
+            _broadcasts.pop(key, None)
     _broadcasts[channel['channelid']] = (now, found)
     return found
 

@@ -395,3 +395,14 @@ def test_a_stop_that_times_out_is_tried_once_and_left_to_the_ledger(tmp_path, mo
     mgr.on_stopped(10)  # logged, never raised
     assert len(deletes) == 1 and slept == []  # was three tries, 93 s on the service's main loop
     assert json.load(open(mgr.ledger)) == [['inst-1', 's1']]  # the next start ends it
+
+
+def test_the_banner_keeps_only_programmes_read_within_five_minutes(monkeypatch):
+    read = []
+    monkeypatch.setattr(banner, '_broadcasts', {})
+    monkeypatch.setattr(banner.channels, 'channel_broadcasts', lambda channel: read.append(channel['channelid']) or [])
+    for n in range(1, 41):  # browsing forty channels, a minute apart
+        banner.broadcasts({'channelid': n}, now=1000 + 60 * n)
+    assert sorted(banner._broadcasts) == [36, 37, 38, 39, 40]
+    banner.broadcasts({'channelid': 40}, now=1000 + 60 * 41)
+    assert read.count(40) == 1  # still kept
