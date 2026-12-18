@@ -1600,7 +1600,8 @@ class Service(object):
             tvrows.fill_reminders(cards)
             props = {}
             for row, (key, title) in enumerate(tvrows.ROWS, 1):
-                props.update(home_cards.row_properties(row, cards.get(key) or [], 'tv', tvrows.CARDS))
+                props.update(home_cards.row_properties(row, cards.get(key) or [], 'tv', tvrows.CARDS,
+                                                       tvrows.CARD_FIELDS))
                 # A group row's title is its group's name (the layout's, from the last gather).
                 props['silo.tv.%d.title' % row] = titles.get(key, title)
             if titles != tvrows.saved_titles():

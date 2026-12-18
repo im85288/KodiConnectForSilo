@@ -54,6 +54,12 @@ RECENT_BACK = datetime.timedelta(hours=6)
 RECENT_CATCHUP = 6
 SHORTEST = datetime.timedelta(minutes=10)  # shorter is a filler between programmes
 CARDS = 12
+# What Skyline's TV page reads of a card (silo.tv.R.N.*): Home's rows.FIELDS
+# wrote 51 a card (9180 values for the page, 3780 now), the rest empty on
+# these, each kept and saved with Home's cards.
+CARD_FIELDS = ('type', 'label', 'card.title', 'card.sub', 'card.wide_sub', 'hero.title', 'hero.meta', 'hero.facts',
+               'hero.detail', 'plot', 'tint', 'percent', 'playcount', 'left', 'art.landscape', 'art.fanart',
+               'tv.play', 'tv.logo', 'tv.recent', 'tv.tag', 'tv.iplayer')
 AHEAD = datetime.timedelta(days=7)
 MATCH_WINDOW = datetime.timedelta(minutes=75)
 LIVE_MARKS = re.compile(r'ᴸᶦᵛᵉ|\bLIVE\b|\bLive\b')

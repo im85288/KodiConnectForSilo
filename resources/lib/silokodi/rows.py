@@ -58,7 +58,7 @@ FIELDS = ('type', 'dbid', 'label', 'card.title', 'card.sub', 'card.wide_sub', 'h
           'hero.facts', 'rating.imdb', 'rating.tmdb', 'rating.rtcritic',
           'hero.detail', 'plot', 'mpaa', 'badge1', 'badge2', 'badge3', 'dv', 'tint', 'percent', 'playcount', 'episodes_left', 'new', 'left', 'dismiss', 'rank', 'place',
           'art.poster', 'art.landscape', 'art.still', 'art.fanart', 'art.clearlogo', 'request.type', 'request.tmdb',
-          'status.tint', 'status.seg1', 'status.seg2', 'status.seg3', 'status.seg4',
+          'status.tint',
           'request.library', 'request.state', 'request.more', 'request.logo', 'request.from', 'request.to',
           # A TV page card's action, channel logo, recent channel (its context menu's
           # Remove) and LIVE / UPCOMING tag (tvrows.py).
@@ -199,14 +199,9 @@ def brand_card(item, kind, picture=None):
 
 def request_status(card):
     """A request's status for a Silo-style skin: the dot colour beside the
-    card's caption, the hero's phrase, and the colours of Silo's four-step
-    track under it (steps behind it white, the one it is on in its colour)."""
-    props = {'status.tint': card.get('tint') or '', 'hero.detail': card.get('long') or card.get('label') or ''}
-    for step in range(1, mapping.REQUEST_STEPS + 1):
-        colour = '' if not card.get('label') else 'FFEDEDED' if step <= (card.get('done') or 0) \
-            else card.get('tint') if step == card.get('step') else '33FFFFFF'
-        props['status.seg%d' % step] = colour or ''
-    return props
+    card's caption and the hero's phrase. (Silo's four-step track under it,
+    status.seg1-4, went: no skin draws it.)"""
+    return {'status.tint': card.get('tint') or '', 'hero.detail': card.get('long') or card.get('label') or ''}
 
 
 # A row past a skin's inline ones (Skyline's first four on Home, Movies and
@@ -362,15 +357,16 @@ def prune_info_files(folder, now=None):
             pass
 
 
-def row_properties(row, cards, page='home', count=CARDS):
+def row_properties(row, cards, page='home', count=CARDS, fields=FIELDS):
     """Every property for a page's row `row` (1-based): its cards, then
     empty values for the `count` slots it doesn't fill, so a shorter row
-    leaves none."""
+    leaves none. fields: the ones the page's skin reads (the TV page's
+    tvrows.CARD_FIELDS)."""
     props = {}
     for index in range(1, count + 1):
-        fields = cards[index - 1] if index <= len(cards) else {}
-        for field in FIELDS:
-            props['silo.%s.%d.%d.%s' % (page, row, index, field)] = fields.get(field, '')
+        values = cards[index - 1] if index <= len(cards) else {}
+        for field in fields:
+            props['silo.%s.%d.%d.%s' % (page, row, index, field)] = values.get(field, '')
     props['silo.%s.%d.cards' % (page, row)] = str(min(len(cards), count))
     return props
 

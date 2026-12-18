@@ -338,3 +338,26 @@ def test_a_row_no_longer_asked_for_is_forgotten_and_menu_rows_stay(monkeypatch, 
     assert again.paths(now + customrows.FORGET) == ['plugin://menu/', 'plugin://asked/?day=2']
     (tmp_path / 'script.skinshortcuts' / 'skin.silo.skyline.properties').write_text('[]')
     assert again.paths(now + customrows.FORGET) == ['plugin://menu/']
+
+
+# ----- the TV page's rows: only what Skyline reads -----
+
+def test_the_tv_pages_cards_are_written_with_the_fields_skyline_reads():
+    from resources.lib.silokodi import rows
+    card = {'type': 'channel', 'label': 'Sky Sports Main Event', 'card.title': 'Newcastle v Chelsea',
+            'tv.play': 'pvr://channels/tv/1.pvr', 'dbid': '', 'rating.imdb': '', 'badge1': ''}
+    props = rows.row_properties(1, [card], 'tv', tvrows.CARDS, tvrows.CARD_FIELDS)
+    assert len(props) == tvrows.CARDS * len(tvrows.CARD_FIELDS) + 1
+    assert props['silo.tv.1.1.card.title'] == 'Newcastle v Chelsea' and props['silo.tv.1.cards'] == '1'
+    assert 'silo.tv.1.1.dbid' not in props and 'silo.tv.1.1.rating.imdb' not in props
+    assert set(tvrows.CARD_FIELDS) <= set(rows.FIELDS)
+    # The sports screens read the iPlayer highlights row back (sportshub.highlights).
+    assert {'card.title', 'card.sub', 'art.landscape', 'tv.play', 'percent'} <= set(tvrows.CARD_FIELDS)
+
+
+def test_a_requests_status_is_its_dot_and_phrase():
+    from resources.lib.silokodi import rows
+    assert rows.request_status({'label': 'Requested', 'long': 'Waiting for approval', 'tint': 'FFF59E0B',
+                                'done': 1, 'step': 2}) == {'status.tint': 'FFF59E0B',
+                                                           'hero.detail': 'Waiting for approval'}
+    assert not any(field.startswith('status.seg') for field in rows.FIELDS)  # no skin draws the track
