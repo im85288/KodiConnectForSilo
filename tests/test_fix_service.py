@@ -136,3 +136,95 @@ def test_forgetting_textures_takes_a_copy_of_a_set_still_growing(monkeypatch):
         return {'textures': [{'textureid': 1}]} if method == 'Textures.GetTextures' else None
     monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
     assert kodi.forget_textures(urls) == 2
+
+
+# ----- the layout's properties -----
+
+class HomeWindow(object):
+    """Window(10000), keeping each property set in order."""
+    sets = []
+
+    def __init__(self, *args):
+        pass
+
+    def setProperty(self, key, value):
+        HomeWindow.sets.append((key, value))
+
+    def getProperty(self, key):
+        return ''
+
+    def clearProperty(self, key):
+        HomeWindow.sets.append((key, None))
+
+
+def layout_applier(monkeypatch, token):
+    HomeWindow.sets = []
+    monkeypatch.setattr(service_module.xbmcgui, 'Window', HomeWindow)
+    monkeypatch.setattr(kodi, 'get_property', lambda name: token[0] if name == 'library_updated' else '')
+    asked = []
+
+    def jsonrpc(method, **params):
+        asked.append(params['directory'])
+        return {'limits': {'total': 0 if 'inprogress' in params['directory'] else 3}}
+    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
+    service = bare_service(viewed_pages={'home'}, loading_until={}, native_counts={})
+    service.layout = {'silo.pages': 'home,movies',
+                      'silo.home.1.title': 'Continue Watching',
+                      'silo.home.1.landscape': 'videodb://movies/titles/?xsp=inprogress',
+                      'silo.home.2.title': 'Recently Added',
+                      'silo.home.2.poster': 'videodb://movies/titles/?xsp=recent',
+                      'silo.home.3.poster': 'plugin://x/?mode=widget',
+                      'silo.movies.1.poster': 'plugin://x/?mode=movies'}
+    return service, asked
+
+
+def test_a_layout_sets_only_the_values_that_changed(monkeypatch):
+    # Every apply set all of the layout's ~1,000 values (each takes Kodi's GUI
+    # lock): after every library change, sync and page's first view.
+    token = ['7']
+    service, asked = layout_applier(monkeypatch, token)
+    service.apply_layout()
+    first = dict(HomeWindow.sets)
+    assert first['silo.home.2.poster'] == 'videodb://movies/titles/?xsp=recent&refresh=7'
+    assert first['silo.home.1.landscape'] == '' and first['silo.movies.1.poster'] == ''
+    assert first['silo.home.loading'] == '1'
+    HomeWindow.sets = []
+    service.apply_layout()  # nothing changed: only the page's loading flag
+    assert HomeWindow.sets == [('silo.home.loading', '1')]
+    HomeWindow.sets = []
+    token[0] = '8'  # the library was written: the viewed page's row paths change
+    service.apply_layout()
+    assert sorted(HomeWindow.sets) == [('silo.home.2.poster', 'videodb://movies/titles/?xsp=recent&refresh=8'),
+                                       ('silo.home.3.poster', 'plugin://x/?mode=widget&refresh=8'),
+                                       ('silo.home.loading', '1')]
+    HomeWindow.sets = []
+    service.viewed_pages.add('movies')  # a page's first view: its rows only
+    service.apply_layout('movies')
+    assert HomeWindow.sets == [('silo.movies.1.poster', 'plugin://x/?mode=movies&refresh=8'),
+                               ('silo.movies.loading', '1')]
+
+
+def test_a_retitled_row_is_known_to_the_layout(monkeypatch):
+    service, asked = layout_applier(monkeypatch, ['7'])
+    service.apply_layout()
+    service.show_layout({'silo.home.2.title': 'New on Silo'})  # the rows' publish (_publish_home_cards)
+    service.layout['silo.home.2.title'] = 'Recently Added'  # the next sync's layout has Silo's title again
+    HomeWindow.sets = []
+    service.apply_layout()
+    assert ('silo.home.2.title', 'Recently Added') in HomeWindow.sets
+
+
+def test_kodi_rows_are_asked_once_per_library_change_and_not_kept_after(monkeypatch):
+    # The answers were kept under (path, token) for ever: a few more after
+    # every library change, for as long as Kodi ran.
+    token = ['7']
+    service, asked = layout_applier(monkeypatch, token)
+    service.apply_layout()
+    service.apply_layout()
+    assert len(asked) == 2  # each path once
+    for stamp in range(8, 20):
+        token[0] = str(stamp)
+        service.apply_layout()
+    assert len(asked) == 2 * 13  # again after each change
+    assert sorted(service.native_counts) == ['videodb://movies/titles/?xsp=inprogress',
+                                             'videodb://movies/titles/?xsp=recent']

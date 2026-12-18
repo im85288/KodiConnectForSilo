@@ -372,6 +372,11 @@ def requested_available(card):
 class Service(object):
     # Each row's thread's timings for its log line: Silo's time, details' (time, asked of Kodi).
     row_timing = threading.local()
+    # The layout's Home window properties as last set (show_layout), and the
+    # lock that keeps the main loop's and the worker's sets from interleaving.
+    layout_shown = None
+    layout_lock = threading.Lock()
+    native_token = None  # the refresh token native_counts' answers are for
 
     def __init__(self):
         self.monitor = Monitor(self)
@@ -451,7 +456,7 @@ class Service(object):
         self.kept_rows = {}  # (row id, library id) -> (when, Silo's items): KEPT_SECTIONS, ROW_KEEP
         self.cards_lock = threading.Lock()
         self.preloads = 0  # preload_pictures' rounds: a later one keeps its pictures up
-        self.native_counts = {}  # (Kodi library row path, refresh token) -> has items
+        self.native_counts = {}  # Kodi library row path -> has items, for native_token
         self.native_recheck = False  # set by a library change while a row is held back
         self.next_recheck = None  # when to confirm the details loaded from disk
         self.next_save = 0
@@ -1480,8 +1485,12 @@ class Service(object):
         that page's row paths. A row's path under its style is held back until
         its page has been viewed, so Kodi doesn't load the rows of pages the
         viewer hasn't opened (each row costs about a second on a SHIELD)."""
-        home = xbmcgui.Window(10000)
         self.refresh_token = kodi.get_property('library_updated')
+        if self.refresh_token != self.native_token:
+            # The library changed: each Kodi row is asked again (native_has_items).
+            self.native_counts.clear()
+            self.native_token = self.refresh_token
+        values = {}
         for key, value in self.layout.items():
             row_page = page_of(key)
             if page is not None and row_page != page:
@@ -1498,25 +1507,39 @@ class Service(object):
                 # part-watched) has no path, so the skin hides it at once
                 # rather than showing its title while the page loads.
                 value = ''
-            home.setProperty(key, value)
+            values[key] = value
+        self.show_layout(values)
         # A skin hides empty rows, and Kodi never loads a hidden list whose path
         # changed: silo.<page>.loading keeps a page's rows shown while they load.
+        home = xbmcgui.Window(10000)
         for viewed in ([page] if page is not None else list(self.viewed_pages)):
             home.setProperty('silo.%s.loading' % viewed, '1')
             self.loading_until[viewed] = time.time() + PAGE_LOADING
 
+    def show_layout(self, values):
+        """Set the layout's properties whose value isn't the one last set: the
+        layout is about a thousand values, each set takes Kodi's GUI lock, and
+        a library change or a sync's layout changes a few dozen at most."""
+        home = xbmcgui.Window(10000)
+        with self.layout_lock:
+            if self.layout_shown is None:
+                self.layout_shown = {}
+            for key, value in values.items():
+                if self.layout_shown.get(key) != value:
+                    home.setProperty(key, value)
+                    self.layout_shown[key] = value
+
     def native_has_items(self, path):
         """Whether a Kodi library row's path lists anything; asked once per
-        path until the library changes."""
-        key = (path, self.refresh_token)
-        if key not in self.native_counts:
+        path until the library changes (apply_layout forgets the answers)."""
+        if path not in self.native_counts:
             try:
                 result = kodi.jsonrpc('Files.GetDirectory', directory=path, media='video',
                                       limits={'start': 0, 'end': 1}) or {}
-                self.native_counts[key] = bool((result.get('limits') or {}).get('total'))
+                self.native_counts[path] = bool((result.get('limits') or {}).get('total'))
             except Exception:  # an unanswered row stays: Kodi loads it as before
-                self.native_counts[key] = True
-        return self.native_counts[key]
+                self.native_counts[path] = True
+        return self.native_counts[path]
 
     def end_loading(self):
         now = time.time()
@@ -1898,7 +1921,7 @@ class Service(object):
                 key = 'silo.%s.%d.title' % (page, row)
                 if title and self.layout and self.layout.get(key) not in (None, title):
                     self.layout[key] = title
-                    home.setProperty(key, title)
+                    self.show_layout({key: title})
                     retitled = True
         if retitled:
             self.db.set_meta('layout', self.layout)
