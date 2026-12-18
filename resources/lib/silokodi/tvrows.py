@@ -966,7 +966,8 @@ def gather(teams, reminded=(), now=None):
         GROUPS.update(all_groups(text))
         kodi.set_property('tv.uhd', playlist_uhd(text))
         entries = programmes(read(guide), names, now, pictures, ended)
-    known, fixtures, leagues = sports(teams, now, os.path.join(kodi.profile_dir(), 'sportsdb.json'))
+    from .sportsdb import CACHE as SPORTSDB_FILE  # the Sports page's club channels share it
+    known, fixtures, leagues = sports(teams, now, os.path.join(kodi.profile_dir(), SPORTSDB_FILE))
     from . import channels
     cards = rows(channel_list, entries, teams, now, reminded, pictures, known, fixtures, kodi.string(30228), leagues,
                  groups, ended, channels.load_removed())
