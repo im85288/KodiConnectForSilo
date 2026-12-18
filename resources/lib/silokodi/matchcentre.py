@@ -18,7 +18,8 @@ the match gives:
   (ESPN lists none), and whether the lineups are out.
 
 open_match() publishes the values (silokodi.mc.*) and opens the window; the
-service republishes them while a live match's centre is open (publish)."""
+service republishes them while the centre is open (publish) and due(): while
+the match is on, and from NEAR before kick-off (the lineups, then kick-off)."""
 import re
 import time
 
@@ -43,6 +44,9 @@ NEWS = 8  # the skin's places a side
 FPL_CLUBS = {'MAN': 'MUN', 'MNC': 'MCI'}
 # The Fantasy Premier League's statuses: out, then doubtful ('u': left or on loan, left out).
 NEWS_STATUS = {'i': 'out', 's': 'out', 'n': 'out', 'd': 'doubt'}
+# A centre opened before kick-off is asked again from this long before it (the lineups come
+# out an hour before; then the match starts), at the service's slower turns.
+NEAR = 90 * 60
 
 
 def logo(url, size=BADGE):
@@ -356,8 +360,10 @@ def summary_values(answer):
     rosters = {str((r.get('team') or {}).get('id')): r for r in answer.get('rosters') or []}
     key_events = answer.get('keyEvents') or []
     league = header.get('league') or {}
+    from .sportshub import stamp_seconds
     out = {'state': state, 'competition': league.get('abbreviation') or league.get('name') or '',
            'when': kick_off(competition.get('date')),
+           'kickoff': str(stamp_seconds(competition.get('date')) or ''),  # for due()
            'venue': (((answer.get('gameInfo') or {}).get('venue') or {}).get('fullName') or ''),
            'status': ('Full time' if state == 'post' else
                       (status.get('displayClock') or (status.get('type') or {}).get('shortDetail') or '') if state == 'in'
@@ -434,6 +440,19 @@ def publish(event_id=None):
         if kodi.get_property('mc.' + key) != value:
             kodi.set_property('mc.' + key, value)
     return True
+
+
+def due(slow_turn, now=None):
+    """Whether the service asks again for the open centre at one of its turns (every
+    30 s): each while the match is on; before kick-off, from NEAR before it, only the
+    slow ones (slow_turn). Never once it's over, nor for one far off."""
+    state = kodi.get_property('mc.state')
+    if state == 'in':
+        return True
+    if state != 'pre' or not slow_turn:
+        return False
+    kickoff = kodi.get_property('mc.kickoff')
+    return kickoff.isdigit() and int(kickoff) - (now or time.time()) <= NEAR
 
 
 def abbreviations(answer):

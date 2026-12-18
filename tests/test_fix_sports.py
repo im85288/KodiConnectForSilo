@@ -305,3 +305,35 @@ def test_ibl_is_asked_through_one_session(monkeypatch):
     monkeypatch.setattr(iplayer, 'SESSIONS', [])
     assert iplayer.session() is iplayer.session() and len(made) == 1
     assert made[0].headers['User-Agent'] == iplayer.AGENT['User-Agent']
+
+
+# ----- the match centre before kick-off -----
+
+def test_a_centre_before_kick_off_is_asked_again_as_it_nears(monkeypatch):
+    from resources.lib.silokodi import matchcentre
+    props = {}
+    monkeypatch.setattr(kodi, 'get_property', lambda key: props.get(key, ''))
+    now = 1_800_000_000
+    props.update({'mc.state': 'pre', 'mc.kickoff': str(now + 3 * 3600)})
+    assert not matchcentre.due(True, now)  # three hours off: as it was opened
+    props['mc.kickoff'] = str(now + 80 * 60)  # the lineups due within the hour
+    assert matchcentre.due(True, now) and not matchcentre.due(False, now)
+    props['mc.kickoff'] = str(now - 120)  # kick-off gone, ESPN not yet saying so
+    assert matchcentre.due(True, now)
+    props['mc.state'] = 'in'
+    assert matchcentre.due(False, now)  # on: each turn
+    props['mc.state'] = 'post'
+    assert not matchcentre.due(True, now)
+    props.update({'mc.state': 'pre', 'mc.kickoff': ''})  # no kick-off known
+    assert not matchcentre.due(True, now)
+
+
+def test_the_centre_publishes_its_kick_off():
+    import calendar
+    from resources.lib.silokodi import matchcentre
+    answer = {'header': {'competitions': [{'date': '2026-12-20T15:00Z', 'status': {'type': {'state': 'pre'}},
+                                           'competitors': []}]}}
+    found = matchcentre.summary_values(answer)
+    assert found['state'] == 'pre'
+    assert found['kickoff'] == str(calendar.timegm((2026, 12, 20, 15, 0, 0)))
+    assert matchcentre.summary_values({'header': {'competitions': [{}]}})['kickoff'] == ''
