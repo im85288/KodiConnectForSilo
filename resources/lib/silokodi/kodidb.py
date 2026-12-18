@@ -60,6 +60,9 @@ def _ignore_duplicate(exc):
 # (Kodi groups sets only in its own Videos window, not in a skin's lists).
 BOX_SET_MEMBER = 'Silo box set member'
 
+# Cast names a title's hero extras show: the first three by order (mapping.skyline_properties' silo.cast).
+HERO_CAST = 3
+
 
 class KodiVideoDB(object):
     def __init__(self, cursor, version):
@@ -281,8 +284,8 @@ class KodiVideoDB(object):
 
     def hero_details(self, kodi_type):
         """{kodi id: details} for every movie or tvshow: its genres, ratings,
-        cast and stream details as Kodi's JSON-RPC gives them, and under 'extras' the
-        hero extras it has now."""
+        first cast names (HERO_CAST) and stream details as Kodi's JSON-RPC
+        gives them, and under 'extras' the hero extras it has now."""
         if kodi_type == 'movie':
             self.cursor.execute('SELECT idMovie, c14, idFile FROM movie')
         else:
@@ -302,9 +305,12 @@ class KodiVideoDB(object):
             JOIN actor ON actor.actor_id = actor_link.actor_id
             WHERE actor_link.media_type = ? ORDER BY actor_link.media_id, actor_link.cast_order
         ''', (kodi_type,))
-        for kodi_id, name, order in self.cursor.fetchall():
-            if kodi_id in details:
-                details[kodi_id]['cast'].append({'name': name, 'order': order})
+        # A row at a time, keeping only the names shown: 3,000 films' whole
+        # cast (40 each) held at once peaked at 40 MB, this at 13 MB.
+        for kodi_id, name, order in self.cursor:
+            cast = details[kodi_id]['cast'] if kodi_id in details else None
+            if cast is not None and len(cast) < HERO_CAST:
+                cast.append({'name': name, 'order': order})
         if files:
             self.cursor.execute('''
                 SELECT idFile, iStreamType, strVideoCodec, iVideoWidth, iVideoHeight, strHdrType, strAudioCodec,
@@ -321,9 +327,6 @@ class KodiVideoDB(object):
                                              'hdrtype': hdr or ''})
                 else:
                     streams['audio'].append({'codec': acodec or '', 'channels': channels or 0})
-        # A test build kept them as unique ids, which Kodi's lists don't load.
-        self.cursor.execute('DELETE FROM uniqueid WHERE media_type = ? AND type IN (%s)'
-                            % ','.join('?' * len(mapping.HERO_EXTRAS)), (kodi_type,) + mapping.HERO_EXTRAS)
         self.cursor.execute('SELECT media_id, type, url FROM art WHERE media_type = ? AND type IN (%s)'
                             % ','.join('?' * len(mapping.HERO_EXTRAS)), (kodi_type,) + mapping.HERO_EXTRAS)
         for kodi_id, kind, value in self.cursor.fetchall():

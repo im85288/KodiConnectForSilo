@@ -418,3 +418,19 @@ def test_kodis_update_of_an_episode_forgets_only_its_show(syncer, silo):
     monitor.service = owner
     monitor.onNotification('xbmc', 'VideoLibrary.OnUpdate', json.dumps({'item': {'type': 'episode', 'id': first}}))
     assert not cache.cached('tvshow', show) and cache.cached('tvshow', show + 100)
+
+
+# ----- hero extras -----
+
+def test_hero_details_keep_a_titles_first_three_cast_names_by_order(open_kodi, tmp_path, query):
+    from silo_fakes import movie
+    fake = FakeSilo()
+    cast = [{'name': name, 'character': '', 'order': order}
+            for name, order in (('Eve', 4), ('Bob', 1), ('Dan', 3), ('Ann', 0), ('Cid', 2))]
+    fake.add_movie(movie('movie-1', 'Heat', cast=cast))
+    syncer = Syncer(fake, SyncDB(str(tmp_path)), open_kodi, PORT)
+    syncer.sync()
+    with open_kodi() as kodi:
+        (details,) = kodi.hero_details('movie').values()
+    assert [person['name'] for person in details['cast']] == ['Ann', 'Bob', 'Cid']
+    assert query("SELECT url FROM art WHERE media_type = 'movie' AND type = 'silocast'") == [('Ann, Bob, Cid',)]
