@@ -465,4 +465,6 @@ class SiloClient(object):
         return self.post('/playback/%s/progress' % session_id, body, timeout=8)
 
     def playback_stop(self, session_id, body):
-        return self.request('DELETE', '/playback/%s' % session_id, body=body)
+        # As progress reports: a stop Silo doesn't answer soon isn't waited on
+        # (playback.py keeps the session, and the next start ends it).
+        return self.request('DELETE', '/playback/%s' % session_id, body=body, timeout=8)

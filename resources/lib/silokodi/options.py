@@ -300,9 +300,12 @@ def open_for(name, start=None, recent='', now=None):
     when = 'past' if show['end'] <= now else 'now' if show['start'] <= now else 'future'
     bbc = iplayer.on_iplayer(name) and iplayer.installed()
     startable = fromstart.startable(channel)
-    reminded = when == 'future' and str(int(show['start'])) in tvrows.load_reminders()
-    found = actions(when, bool(channel.get('hasarchive')), startable, bbc, reminded, recent.isdigit())
     title = tvrows.without_marks(show.get('title') or show.get('label') or '')
+    # Set here or on the match's fixture (its kick-off, not the channel's start):
+    # the same match (tvrows.same_match), not just the same second.
+    reminded = when == 'future' and tvrows.reminded_near(int(show['start']), tvrows.load_reminders(),
+                                                         [str(channel['channelid'])], title)
+    found = actions(when, bool(channel.get('hasarchive')), startable, bbc, reminded, recent.isdigit())
     today = time.localtime(now)[:3]
     values = {'channel': name, 'title': title, 'plot': show.get('plot') or '',
               # The programme's picture (the guide's), else none; the channel's logo on it.
