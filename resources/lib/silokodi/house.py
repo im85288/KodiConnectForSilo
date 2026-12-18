@@ -14,6 +14,7 @@ import time
 from . import kodi
 
 PANEL = 1178
+CAMERAS_PAGE = 1185  # its strip shows the weather and the front door's lock: asked as often while it shows
 ACTIVE, IDLE = 30, 600
 TIMEOUT = 5
 FIELDS = ('battery', 'battery.sub', 'battery.level', 'now', 'now.sub', 'today', 'today.sub', 'water', 'water.sub',
@@ -23,7 +24,7 @@ FIELDS = ('battery', 'battery.sub', 'battery.level', 'now', 'now.sub', 'today', 
           'plan.on', 'power', 'power.sub', 'power.sub2', 'power.sub3', 'energy', 'energy.sub', 'energy.sub2',
           'energy.sub3', 'energy.sub4', 'heating', 'heating.sub', 'heating.sub2', 'heating.sub3', 'heating.sub4',
           'alerts', 'outside.icon', 'sky', 'solar', 'solar.sub', 'solar.sub2', 'home', 'home.sub', 'home.sub2',
-          'outside.line', 'grid', 'grid.sub', 'grid.sub2', 'flow.solar', 'flow.battery', 'flow.grid', 'flow.heat', 'flow.car') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
+          'outside.line', 'door', 'door.ok', 'grid', 'grid.sub', 'grid.sub2', 'flow.solar', 'flow.battery', 'flow.grid', 'flow.heat', 'flow.car') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
 CHART_DIR = 'house'
 # Home Assistant's conditions as the skin's weather icons (Kodi's weather codes: media/weather/small/N.png),
 # (day, night) where they differ.
@@ -214,6 +215,18 @@ def car_line(car, now):
     return ' · '.join(p for p in (distance, state) if p)
 
 
+DOOR_STATES = {'locked': 'locked', 'unlocked': 'unlocked', 'open': 'open', 'opening': 'opening',
+               'locking': 'locking', 'unlocking': 'unlocking', 'jammed': 'jammed'}
+
+
+def door_line(door):
+    """The front door's lock for the Cameras page's strip: 'Front door locked', '... · battery low'."""
+    state = DOOR_STATES.get(((door or {}).get('lock') or '').lower())
+    if not state:
+        return ''
+    return 'Front door %s%s' % (state, ' · battery low' if door.get('battery_low') else '')
+
+
 def flows(out, values):
     """The house picture's tiles and moving lines: solar, the home, the grid, and which way power flows now
     ('in' is into the house: from the panels, the battery or the grid; to the heat pump or the car, its only
@@ -355,6 +368,9 @@ def texts(values, server='', now=None):
     if values.get('plan'):
         plan_texts(out, values['plan'], now, weather)
     flows(out, values)
+    out['door'] = door_line(values.get('door'))
+    door = values.get('door') or {}
+    out['door.ok'] = '1' if door.get('lock') == 'locked' and not door.get('battery_low') else ''
     out['alerts'] = '  ·  '.join(values.get('alerts') or [])
     out['updated'] = at(values.get('updated') or now)
     return out
@@ -379,7 +395,7 @@ class House(object):
         now = now or time.time()
         if self.asking or not self.server():
             return
-        active = xbmc.getCondVisibility('Window.IsVisible(%d)' % PANEL)
+        active = xbmc.getCondVisibility('Window.IsVisible(%d) | Window.IsVisible(%d)' % (PANEL, CAMERAS_PAGE))
         if now - self.asked_at >= (ACTIVE if active else IDLE):
             self.asked_at, self.asking = now, True
             kodi.background('house', self.ask)

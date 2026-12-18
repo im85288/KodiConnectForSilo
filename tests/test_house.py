@@ -157,3 +157,12 @@ def test_flows_the_other_way(monkeypatch):
     assert [out['flow.' + k] for k in ('solar', 'battery', 'grid', 'heat', 'car')] == ['in', 'out', 'out', '', 'in']
     values['house'] = dict(VALUES['house'], grid=2.0)
     assert house.texts(values, '', NOW)['grid.sub'] == 'Importing at 34.9p'
+
+
+def test_the_front_door_s_lock():
+    assert house.door_line({'lock': 'locked', 'battery_low': False}) == 'Front door locked'
+    assert house.door_line({'lock': 'unlocked', 'battery_low': True}) == 'Front door unlocked · battery low'
+    assert house.door_line({'lock': None}) == house.door_line(None) == house.door_line({'lock': 'gone'}) == ''
+    out = house.texts(dict(VALUES, door={'lock': 'jammed'}), '', NOW)
+    assert (out['door'], out['door.ok']) == ('Front door jammed', '')
+    assert house.texts(dict(VALUES, door={'lock': 'locked', 'battery_low': False}), '', NOW)['door.ok'] == '1'
