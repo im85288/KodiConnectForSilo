@@ -498,3 +498,23 @@ def test_the_relay_asks_silo_for_media_as_is(tmp_path):
     finally:
         server.stop()
         upstream.shutdown()
+
+
+# ----- a row's log line: its own time in Kodi's JSON-RPC -----
+
+def test_a_rows_log_line_counts_only_its_own_json_rpc_time(monkeypatch):
+    """The plugin's Python is reused for the next row; kodi's total runs on."""
+    logged = []
+    answer = {'title': 'Continue Watching', 'items': [{'type': 'movie', 'kodi_id': 1}]}
+
+    def library_item(kind, kodi_id, shows, cached):
+        kodi.JSONRPC_SECONDS[0] += 0.25  # this row's library lookups
+        return 'url', Item(), False
+    monkeypatch.setattr(kodi, 'JSONRPC_SECONDS', [40.0])  # earlier rows'
+    monkeypatch.setattr(kodi, 'log', logged.append)
+    monkeypatch.setattr(plugin, 'ask_service', lambda path, **query: answer)
+    monkeypatch.setattr(plugin, 'library_item', library_item)
+    monkeypatch.setattr(plugin.xbmcplugin, 'addDirectoryItem', lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(plugin.xbmcplugin, 'setContent', lambda *a: None, raising=False)
+    plugin.run(['plugin://x/', '1', '?mode=widget&section=1'])
+    assert logged[-1].startswith('Row 1: 1 items') and logged[-1].endswith('(0.25 s in JSON-RPC)')

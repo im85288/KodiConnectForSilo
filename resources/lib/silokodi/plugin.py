@@ -708,6 +708,9 @@ def widget(handle, section, library=None, collection=None, title=None, exclude_s
     if title:
         xbmcplugin.setPluginCategory(handle, title)
     started = time.time()
+    # kodi's running total: the plugin's Python is reused for the next row,
+    # so this row's share is what it adds from here.
+    rpc_before = kodi.JSONRPC_SECONDS[0]
     answer = ask_service('command/widget', timeout=20, **query)
     asked = time.time()
     if answer.get('title'):
@@ -742,7 +745,7 @@ def widget(handle, section, library=None, collection=None, title=None, exclude_s
     # How long a row takes, and where: the service (Silo) or Kodi's library.
     kodi.log('Row %s%s: %d items, %.2f s from the service, %.2f s from Kodi\'s library (%.2f s in JSON-RPC)'
              % (section, '/' + library if library else '', len(answer.get('items') or []), asked - started,
-                time.time() - asked, kodi.JSONRPC_SECONDS[0]))
+                time.time() - asked, kodi.JSONRPC_SECONDS[0] - rpc_before))
 
 
 def request_row(base, handle, row):
