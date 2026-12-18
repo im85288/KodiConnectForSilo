@@ -1130,8 +1130,15 @@ def mark(kind, dbid, action):
         return kodi.jsonrpc('Player.Open', item={key: dbid}, options={'resume': False})
     count = 0 if action == 'unwatched' else 1
     if kind == 'tvshow':
-        for episode in (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=dbid) or {}).get('episodes') or []:
-            kodi.jsonrpc('VideoLibrary.SetEpisodeDetails', episodeid=episode['episodeid'], playcount=count)
+        # Its episodes lose their resume points too, as a film or an episode does
+        # below. Only those that change are written: each write is a library
+        # update the service acts on (Home's rows, Silo's watched state).
+        episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=dbid, properties=['playcount', 'resume'])
+                    or {}).get('episodes') or []
+        for episode in episodes:
+            if bool(episode.get('playcount')) != bool(count) or (episode.get('resume') or {}).get('position'):
+                kodi.jsonrpc('VideoLibrary.SetEpisodeDetails', episodeid=episode['episodeid'], playcount=count,
+                             resume={'position': 0, 'total': 0})
     else:
         kodi.jsonrpc('VideoLibrary.Set%sDetails' % method, playcount=count,
                      resume={'position': 0, 'total': 0}, **{key: dbid})

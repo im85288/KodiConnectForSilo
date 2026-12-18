@@ -88,3 +88,24 @@ def test_the_restart_row_reads_a_channels_guide_once_per_programme(monkeypatch):
     assert 'minutes' not in cards[0]  # Skyline no longer shows it
     assert [card['title'] for card in plugin.restart_cards(now=start + plugin.RESTART_AFTER + 1)] == ['Now']
     assert plugin._ended == {}  # past the programme's first minutes: forgotten
+
+
+def test_marking_a_show_writes_only_the_episodes_that_change_and_clears_resume_points(monkeypatch):
+    episodes = [{'episodeid': 1, 'playcount': 2, 'resume': {'position': 0}},
+                {'episodeid': 2, 'playcount': 0, 'resume': {'position': 600}},
+                {'episodeid': 3, 'playcount': 0, 'resume': {'position': 0}},
+                {'episodeid': 4, 'playcount': 1, 'resume': {'position': 120}}]
+    written = []
+
+    def jsonrpc(method, **params):
+        if method == 'VideoLibrary.GetEpisodes':
+            assert params == {'tvshowid': 5, 'properties': ['playcount', 'resume']}
+            return {'episodes': episodes}
+        written.append((params['episodeid'], params['playcount'], params['resume']))
+    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
+    plugin.mark('tvshow', '5', 'watched')
+    assert written == [(2, 1, {'position': 0, 'total': 0}), (3, 1, {'position': 0, 'total': 0}),
+                       (4, 1, {'position': 0, 'total': 0})]  # the first was watched already: its count stays
+    del written[:]
+    plugin.mark('tvshow', '5', 'unwatched')
+    assert [w[:2] for w in written] == [(1, 0), (2, 0), (4, 0)]
