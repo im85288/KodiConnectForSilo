@@ -1703,7 +1703,8 @@ class Service(object):
             playing_id, found = None, None
             if channel:
                 try:
-                    playing_id, found = tvrows.playing_channel(), tvrows.live_channels()
+                    playing_id = tvrows.playing_channel()
+                    found = tvrows.live_channels()
                 except Exception as error:  # each part below reads what it needs itself
                     kodi.log_warning('TV page: channels: %s' % error)
             # Its Kodi id: Skyline plays it in its Recent channels card (as Sky Stream's).
