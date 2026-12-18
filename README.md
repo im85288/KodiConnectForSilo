@@ -251,6 +251,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.66.0 (2026-12-18)
+- **Multiview:** Spotlight follows the focus as the sound does: resting 1.5 s on a small tile makes it the big
+  one, with its sound and the focus; moving through the tiles quicker changes nothing. OK on any tile, big or
+  small, plays that channel full screen, as in Side by side (before, OK on a small tile made it big).
+- **Multiview:** when the playlist server doesn't answer (restarting, its host rebooting) the add-on asks again a
+  minute later, so the TV page's Multiview button comes back then instead of up to 30 minutes later.
+
 ### v0.65.0 (2026-12-18)
 - **Multiview, a tile's menu:** Menu or a long OK on a tile opens a list for that tile: Full screen, Remove this
   channel (with more than 2) and every channel with what's on now, its own ticked. Another channel changes only
