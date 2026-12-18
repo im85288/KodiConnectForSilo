@@ -22,7 +22,8 @@ FIELDS = ('battery', 'battery.sub', 'battery.level', 'now', 'now.sub', 'today', 
           'plan.next.sub', 'plan.next.sub2', 'bill', 'bill.sub', 'bill.sub2', 'plan.lowest', 'plan.steps',
           'plan.on', 'power', 'power.sub', 'power.sub2', 'power.sub3', 'energy', 'energy.sub', 'energy.sub2',
           'energy.sub3', 'energy.sub4', 'heating', 'heating.sub', 'heating.sub2', 'heating.sub3', 'heating.sub4',
-          'alerts', 'outside.icon', 'sky') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
+          'alerts', 'outside.icon', 'sky', 'solar', 'solar.sub', 'solar.sub2', 'home', 'home.sub', 'home.sub2',
+          'grid', 'grid.sub', 'grid.sub2', 'flow.solar', 'flow.battery', 'flow.grid', 'flow.heat', 'flow.car') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
 CHART_DIR = 'house'
 # Home Assistant's conditions as the skin's weather icons (Kodi's weather codes: media/weather/small/N.png),
 # (day, night) where they differ.
@@ -38,6 +39,7 @@ SKIES = {'sunny': 'clear', 'clear-night': 'clear', 'partlycloudy': 'partly', 'wi
 # Predbat's plan kinds (dmb home.py's kind_of), in Predbat's words.
 KINDS = {'charge': 'Charge', 'hold': 'Hold', 'export': 'Export', 'demand': 'Demand'}
 SMALL = 0.05  # kW below which a flow counts as none
+HEAT_PUMP_ON = 50  # W the heat pump draws when it's running
 # Home Assistant's weather conditions, in words.
 CONDITIONS = {'clear-night': 'Clear', 'cloudy': 'Cloudy', 'fog': 'Fog', 'hail': 'Hail', 'lightning': 'Thunder',
               'lightning-rainy': 'Thunderstorms', 'partlycloudy': 'Partly cloudy', 'pouring': 'Heavy rain',
@@ -212,6 +214,50 @@ def car_line(car, now):
     return ' · '.join(p for p in (distance, state) if p)
 
 
+def flows(out, values):
+    """The house picture's tiles and moving lines: solar, the home, the grid, and which way power flows now
+    ('in' is into the house: from the panels, the battery or the grid; to the heat pump or the car, its only
+    way, also 'in')."""
+    battery, house = values.get('battery') or {}, values.get('house') or {}
+    energy, heating, car = values.get('energy') or {}, values.get('heating') or {}, values.get('car') or {}
+    if house.get('solar') is not None:
+        out['solar'] = kw(house['solar'])
+        out['flow.solar'] = 'in' if house['solar'] > SMALL else ''
+    if energy.get('solar') is not None:
+        out['solar.sub'] = ('Today %.1f of %.1f kWh' % (energy['solar'], energy['solar_forecast'])
+                            if energy.get('solar_forecast') else 'Today %.1f kWh' % energy['solar'])
+    if energy.get('solar_tomorrow') is not None:
+        out['solar.sub2'] = 'Tomorrow %.1f kWh' % energy['solar_tomorrow']
+    if house.get('load') is not None:
+        out['home'] = kw(house['load'])
+    if energy.get('home') is not None:
+        out['home.sub'] = 'Today %.1f kWh' % energy['home']
+    if energy.get('self_powered') is not None:
+        out['home.sub2'] = '%d%% self-powered' % energy['self_powered']
+    grid = house.get('grid')
+    if grid is not None:
+        out['grid'] = kw(abs(grid))
+        out['flow.grid'] = 'in' if grid > SMALL else 'out' if grid < -SMALL else ''
+        rate_in = pence(house['rate']) if house.get('rate') is not None else ''
+        rate_out = pence(energy['export_rate']) if energy.get('export_rate') is not None else ''
+        if out['flow.grid'] == 'in' and rate_in:
+            out['grid.sub'] = 'Importing at %s' % rate_in
+        elif out['flow.grid'] == 'out' and rate_out:
+            out['grid.sub'] = 'Exporting at %s' % rate_out
+        else:
+            out['grid.sub'] = ' · '.join(p for p in ('%s in' % rate_in if rate_in else '',
+                                                      '%s out' % rate_out if rate_out else '') if p)
+    if house.get('cost_today') is not None:
+        out['grid.sub2'] = ' · '.join(p for p in ('Today £%.2f' % (house['cost_today'] / 100.0),
+                                                   '%.1f kWh in' % energy['imported']
+                                                   if energy.get('imported') is not None else '') if p)
+    power = battery.get('power') or 0
+    out['flow.battery'] = 'in' if power > SMALL else 'out' if power < -SMALL else ''
+    out['flow.heat'] = 'in' if (heating.get('heat_pump') or 0) > HEAT_PUMP_ON else ''
+    out['flow.car'] = 'in' if ((car.get('charging') or '').lower() == 'charging'
+                               or (car.get('power') or 0) > SMALL) else ''
+
+
 def texts(values, server='', now=None):
     """{field: text} for the panel and the screensaver's line (FIELDS); '' for what isn't known."""
     now = now or time.time()
@@ -307,6 +353,7 @@ def texts(values, server='', now=None):
             out['car.picture'] = server + car['picture']
     if values.get('plan'):
         plan_texts(out, values['plan'], now, weather)
+    flows(out, values)
     out['alerts'] = '  ·  '.join(values.get('alerts') or [])
     out['updated'] = at(values.get('updated') or now)
     return out

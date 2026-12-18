@@ -129,3 +129,30 @@ def test_the_sky_behind_the_page():
     assert house.sky('lightning-rainy', noon + 8 * 3600, weather) == 'storm-night'
     assert house.sky('something-new', noon, weather) == 'cloudy-day'
     assert house.sky('', noon, weather) == ''
+
+
+def test_the_house_picture_s_tiles_and_flows(monkeypatch):
+    clock(monkeypatch)
+    values = dict(VALUES, energy={'solar': 1.9, 'solar_forecast': 3.1, 'solar_tomorrow': 1.3, 'home': 19.3,
+                                  'self_powered': 55.0, 'imported': 30.7, 'export_rate': 15.84},
+                  heating={'heat_pump': 474.0, 'heat': 1991.0})
+    out = house.texts(values, '', NOW)
+    assert (out['solar'], out['solar.sub'], out['solar.sub2']) == ('0.0 kW', 'Today 1.9 of 3.1 kWh', 'Tomorrow 1.3 kWh')
+    assert (out['home'], out['home.sub'], out['home.sub2']) == ('1.3 kW', 'Today 19.3 kWh', '55% self-powered')
+    assert (out['grid'], out['grid.sub'], out['grid.sub2']) == ('0.0 kW', '34.9p in · 15.84p out',
+                                                                 'Today £2.95 · 30.7 kWh in')
+    # The battery runs the house and the heat pump is on; no sun, no grid, the car isn't charging.
+    assert [out['flow.' + k] for k in ('solar', 'battery', 'grid', 'heat', 'car')] == ['', 'in', '', 'in', '']
+
+
+def test_flows_the_other_way(monkeypatch):
+    clock(monkeypatch)
+    values = dict(VALUES, battery={'percent': 40, 'power': -2.5},
+                  house=dict(VALUES['house'], solar=3.2, grid=-1.4),
+                  energy={'export_rate': 15.84}, heating={'heat_pump': 10.0},
+                  car=dict(VALUES['car'], charging='charging', power=7.2))
+    out = house.texts(values, '', NOW)
+    assert (out['grid'], out['grid.sub']) == ('1.4 kW', 'Exporting at 15.84p')
+    assert [out['flow.' + k] for k in ('solar', 'battery', 'grid', 'heat', 'car')] == ['in', 'out', 'out', '', 'in']
+    values['house'] = dict(VALUES['house'], grid=2.0)
+    assert house.texts(values, '', NOW)['grid.sub'] == 'Importing at 34.9p'
