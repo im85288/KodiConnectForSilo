@@ -2,6 +2,7 @@
 """The review's fixes to the TV page's rows, Live TV's banner, the theme tune
 and playback (December 2026)."""
 import datetime
+import time
 
 from resources.lib.silokodi import banner, kodi, tvrows
 
@@ -111,3 +112,43 @@ def test_the_banner_hint_knows_a_fixtures_reminder_on_its_channels_programme(mon
     assert home.values['banner.hint'] == 'Reminder set  ·  OK to remove'
     banner.step(1, now=epoch(14, 10))  # another match, near in time
     assert home.values['banner.title'] == 'Fulham v Brentford' and home.values['banner.hint'] == 'OK  Remind me'
+
+
+# ----- guide times without strptime (Kodi's embedded Python can lose it) -----
+
+def strptime_guide_time(value):
+    """guide_time as it was, with strptime."""
+    try:
+        moment = datetime.datetime.strptime(value[:14], '%Y%m%d%H%M%S')
+        offset = value[14:].strip() or '+0000'
+        sign = -1 if offset.startswith('-') else 1
+        delta = datetime.timedelta(hours=int(offset[1:3]), minutes=int(offset[3:5]))
+        return moment.replace(tzinfo=datetime.timezone(sign * delta))
+    except (ValueError, IndexError, TypeError):
+        return None
+
+
+def test_guide_times_are_read_by_hand_as_strptime_read_them():
+    import random
+    rng = random.Random(7)
+    values = ['20261107150000 +0000', '20261107150000 +0100', '20261231233000 -0500', '20261107150000',
+              '20260230120000 +0000', '20261107250000 +0000', '2026110715000 +0000', '202611071500 +0000',
+              '20261107150000 +01', '', 'nonsense', None]
+    for _ in range(500):
+        moment = datetime.datetime(2026, 1, 1) + datetime.timedelta(seconds=rng.randrange(366 * 86400))
+        values.append(moment.strftime('%Y%m%d%H%M%S') + rng.choice(('', ' +0000', ' +0100', ' -0330')))
+    for value in values:
+        assert tvrows.guide_time(value) == strptime_guide_time(value), value
+
+
+def test_kodis_broadcast_times_are_read_without_strptime(monkeypatch):
+    def strptime_failing(*args):
+        raise TypeError("'NoneType' object is not callable")  # as Kodi's Python can after a first use
+    monkeypatch.setattr(tvrows.datetime, 'datetime', type('Lost', (datetime.datetime,), {
+        'strptime': staticmethod(strptime_failing)}))
+    on = {'starttime': '2026-11-26 19:30:00', 'endtime': '2026-11-26 21:15:00'}
+    assert tvrows.broadcast_stop(on) == utc(21, 15).replace(year=2026, month=11, day=26)
+    assert tvrows.broadcast_stop({'endtime': ''}) is None and tvrows.broadcast_stop({}) is None
+    assert tvrows.times(on) == '%s – %s' % (time.strftime('%H:%M', time.localtime(1795721400)),
+                                            time.strftime('%H:%M', time.localtime(1795727700)))
+    assert tvrows.guide_time('20261126211500 +0000') == utc(21, 15).replace(year=2026, month=11, day=26)

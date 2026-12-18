@@ -221,14 +221,29 @@ def playlist_groups(text):
     return groups
 
 
+# The guide's zone offsets ("+0000", "+0100"), each made once (guide_time).
+_ZONES = {}
+
+
 def guide_time(value):
-    """An XMLTV time ("20261107150000 +0000") as an aware datetime, or None."""
+    """An XMLTV time ("20261107150000 +0000") as an aware datetime, or None.
+    Read by hand, not with strptime: Kodi's embedded Python can lose
+    _strptime after its first use (channels.utc_seconds), and the TypeError
+    that gives, caught here, dropped every programme from the TV page with
+    nothing logged. By hand it's also five times quicker (0.5 against 2.7 µs;
+    a guide has two times for each of tens of thousands of programmes)."""
     try:
-        moment = datetime.datetime.strptime(value[:14], '%Y%m%d%H%M%S')
+        digits = value[:14]
+        if len(digits) != 14 or not digits.isdigit():
+            return None
         offset = value[14:].strip() or '+0000'
-        sign = -1 if offset.startswith('-') else 1
-        delta = datetime.timedelta(hours=int(offset[1:3]), minutes=int(offset[3:5]))
-        return moment.replace(tzinfo=datetime.timezone(sign * delta))
+        zone = _ZONES.get(offset)
+        if zone is None:
+            sign = -1 if offset.startswith('-') else 1
+            zone = datetime.timezone(sign * datetime.timedelta(hours=int(offset[1:3]), minutes=int(offset[3:5])))
+            _ZONES[offset] = zone
+        return datetime.datetime(int(digits[:4]), int(digits[4:6]), int(digits[6:8]), int(digits[8:10]),
+                                 int(digits[10:12]), int(digits[12:]), tzinfo=zone)
     except (ValueError, IndexError, TypeError):
         return None
 
@@ -248,8 +263,10 @@ def programmes(data, names, now, pictures=None, ended=None):
     live (whether it was shown as it happened), for the Catch up row and My
     teams' catch-up."""
     out = []
-    for _, element in ET.iterparse(io.BytesIO(data), events=('end',)):
-        if element.tag != 'programme':
+    events = ET.iterparse(io.BytesIO(data), events=('start', 'end'))
+    _, root = next(events)  # the guide's <tv>, which every element read so far hangs on
+    for event, element in events:
+        if event != 'end' or element.tag != 'programme':
             continue
         name = names.get(element.get('channel'))
         start, stop = guide_time(element.get('start') or ''), guide_time(element.get('stop') or '')
@@ -269,7 +286,10 @@ def programmes(data, names, now, pictures=None, ended=None):
             icon = element.find('icon')
             out.append({'name': name, 'title': title, 'desc': element.findtext('desc') or '',
                         'start': start, 'stop': stop, 'icon': icon.get('src') if icon is not None else ''})
+        # Off the root too: a cleared programme stayed on it as an empty
+        # element until the parse ended (4 MB of a 52,000-programme guide).
         element.clear()
+        root.clear()
     return out
 
 
@@ -508,10 +528,12 @@ def starts_in(start, now):
 
 
 def broadcast_stop(on):
-    """When a Kodi broadcast (broadcastnow) ends, as an aware datetime, or None."""
+    """When a Kodi broadcast (broadcastnow) ends, as an aware datetime, or
+    None. Not strptime (guide_time): channels.utc_seconds."""
+    from .channels import utc_seconds
     try:
-        return datetime.datetime.strptime(on['endtime'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc)
-    except (KeyError, TypeError, ValueError):
+        return datetime.datetime.fromtimestamp(utc_seconds(on['endtime']), datetime.timezone.utc)
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return None
 
 
@@ -607,13 +629,14 @@ def guide_match_card(match, channels, now, reminded=()):
 
 
 def times(on):
-    """'17:30 – 20:15' from a Kodi broadcast's start and end (UTC), or ''."""
+    """'17:30 – 20:15' from a Kodi broadcast's start and end (UTC), or ''.
+    Not strptime (guide_time): channels.utc_seconds."""
+    from .channels import utc_seconds
     try:
-        start, stop = (datetime.datetime.strptime(on[key], '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc)
-                       for key in ('starttime', 'endtime'))
+        start, stop = (utc_seconds(on[key]) for key in ('starttime', 'endtime'))
     except (KeyError, TypeError, ValueError):
         return ''
-    return '%s – %s' % (kodi.clock(start.astimezone()), kodi.clock(stop.astimezone()))
+    return '%s – %s' % (kodi.clock(start), kodi.clock(stop))
 
 
 def channel_card(channel, now, picture='', known=(), leagues=()):
