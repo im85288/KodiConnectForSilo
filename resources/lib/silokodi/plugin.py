@@ -1156,7 +1156,8 @@ def info(kind, dbid, how='fresh', restore=None):
         return
     if kind == 'set':
         return box_set_info(int(dbid), how, restore)
-    details, show = details_of(kind, int(dbid))
+    # With the Details section's writers and countries (MORE_DETAILS), in the same call.
+    details, show = details_of(kind, int(dbid), extra=MORE_DETAILS.get(kind, ()))
     if not details:
         return
     item = library_item(kind, int(dbid), cached={'details': details, 'show': show})
@@ -1196,9 +1197,8 @@ def info(kind, dbid, how='fresh', restore=None):
             # Its box set (Silo's, as Kodi's movie set), for the page's row of the set's films.
             listitem.setProperty('silo.set_id', str(details['setid']))
             listitem.setProperty('silo.set_title', details.get('set') or '')
-        # Its Details section: what Kodi knows of it, with the writers and countries
-        # the page's lookup leaves out (one more call, for this page only).
-        listitem.setProperties(pagefacts.properties(kind, dict(details, **more_details(kind, int(dbid)))))
+        # Its Details section: what Kodi knows of it, writers and countries too.
+        listitem.setProperties(pagefacts.properties(kind, details))
         info_lists(listitem, home_cards.cast_entries(details.get('cast')), home_cards.video_entries(videos),
                    None if also is None else home_cards.also_in_entries(also))
         xbmcgui.Window(12003).clearProperty('silo.marked')
@@ -1207,21 +1207,10 @@ def info(kind, dbid, how='fresh', restore=None):
         xbmcgui.Dialog().info(listitem)
 
 
-MORE_DETAILS = {'movie': ('VideoLibrary.GetMovieDetails', 'movieid', 'moviedetails', ['writer', 'country']),
-                'episode': ('VideoLibrary.GetEpisodeDetails', 'episodeid', 'episodedetails', ['writer'])}
-
-
-def more_details(kind, dbid):
-    """A film's writers and countries, an episode's writers ({} if Kodi has none;
-    Kodi keeps no country for a show)."""
-    if kind not in MORE_DETAILS:
-        return {}
-    method, key, answer, fields = MORE_DETAILS[kind]
-    try:
-        return (kodi.jsonrpc(method, properties=fields, **{key: dbid}) or {}).get(answer) or {}
-    except Exception as error:  # a page without them is still a page
-        kodi.log_warning('Details for %s %s: %s' % (kind, dbid, error))
-        return {}
+# The info page's Details section reads more than library.details_of does for
+# a card: a film's writers and countries, an episode's writers (Kodi keeps no
+# country for a show).
+MORE_DETAILS = {'movie': ('writer', 'country'), 'episode': ('writer',)}
 
 
 def info_lists(listitem, cast, videos, also=None):

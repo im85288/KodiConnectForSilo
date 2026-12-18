@@ -34,7 +34,10 @@ class Window(object):
 def test_the_page_carries_its_details_box_set_and_trail(monkeypatch):
     shown, trail = [], []
     item = Item()
-    monkeypatch.setattr(plugin, 'details_of', lambda kind, dbid: (dict(FILM), None))
+    # The Details section's writers and countries come in the same call (extra).
+    monkeypatch.setattr(plugin, 'details_of', lambda kind, dbid, extra=(): (
+        dict(FILM, writer=['Krysty Wilson-Cairns'], country=['GB']) if set(extra) == {'writer', 'country'} else dict(FILM),
+        None))
     monkeypatch.setattr(plugin, 'library_item', lambda kind, dbid, cached=None: ('plugin://x/?content_id=movie-1', item, False))
     monkeypatch.setattr(plugin.mapping, 'content_id_from_path', lambda path: 'movie-1')
     # The stored track choices come back for both kinds: the loop over them
@@ -42,8 +45,6 @@ def test_the_page_carries_its_details_box_set_and_trail(monkeypatch):
     monkeypatch.setattr(plugin, 'ask_service', lambda path, **query: {
         'tint': 'FF443534', 'tracks': {'audio': '', 'subtitles': 'Off'},
         'page_colours': {'silo.tint.base': '6B443534', 'silo.tint.accent': '4D4B3428', 'silo.tint.shadow': '8C161111'}})
-    monkeypatch.setattr(plugin.kodi, 'jsonrpc', lambda method, **params: {
-        'moviedetails': {'writer': ['Krysty Wilson-Cairns'], 'country': ['GB']}})
     monkeypatch.setattr(plugin, 'info_lists', lambda *args: None)
     monkeypatch.setattr(plugin.xbmcgui, 'Window', Window)
     monkeypatch.setattr(infotrail, 'shown', lambda listitem, params, how, restore: trail.append(params))

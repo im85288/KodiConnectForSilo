@@ -131,7 +131,7 @@ def test_a_shows_page_finds_its_silo_id_in_the_details_it_already_has(monkeypatc
     show = {'tvshowid': 268, 'title': 'Slow Horses', 'cast': [], 'episode': 24, 'watchedepisodes': 6,
             'file': 'plugin://plugin.video.kodiconnectforsilo/tvshows/series-9/'}
     item, asked, calls = Item(), [], []
-    monkeypatch.setattr(plugin, 'details_of', lambda kind, dbid: (dict(show), None))
+    monkeypatch.setattr(plugin, 'details_of', lambda kind, dbid, extra=(): (dict(show), None))
     monkeypatch.setattr(plugin, 'library_item', lambda kind, dbid, cached=None: (
         'videodb://tvshows/titles/268/', item, True))
     monkeypatch.setattr(plugin, 'ask_service', lambda path, **query: asked.append(query['id']) or {})
