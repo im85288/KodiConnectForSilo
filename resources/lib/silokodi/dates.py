@@ -8,10 +8,52 @@ are compared as dates: a difference of the year's day numbers made 1 January
 364 days after 31 December. A day's number is written as a number: strftime's
 %-d, which iPlayer's rows had, raises ValueError on Windows. A time of day is
 Kodi's (kodi.clock: 21:05 or 9:05 PM, as its Regional settings have it).
+
+Dates in text are read by hand, not with strptime: Kodi's embedded Python can
+lose _strptime after its first use ("'NoneType' object is not callable",
+channels.utc_seconds), and %b and %p read Kodi's language, not the English
+the BBC and Kodi's guide labels write.
 """
 import datetime
+import re
+import time
 
 from . import kodi
+
+MONTHS = ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec')
+DAY_MONTH_YEAR = re.compile(r'(\d{1,2})\s+([a-z]{3})[a-z]*\.?\s+(\d{4})$', re.I)
+DAY_FIRST_TIME = re.compile(r'(\d{1,2})([/-])(\d{1,2})\2(\d{4})\s+(\d{1,2}):(\d{2})(?:\s*([ap])\.?m\.?)?$', re.I)
+
+
+def read_day(text):
+    """'21 Nov 2026' (or '21 November 2026') as a date, or None."""
+    found = DAY_MONTH_YEAR.match((text or '').strip())
+    month = found and found.group(2).lower()
+    if month not in MONTHS:
+        return None
+    try:
+        return datetime.date(int(found.group(3)), MONTHS.index(month) + 1, int(found.group(1)))
+    except ValueError:
+        return None
+
+
+def read_day_first(label):
+    """A day-first date and time ('27/11/2026 22:40', '27/11/2026 10:40 PM',
+    '27-11-2026 22:40') as epoch seconds, in local time, or None."""
+    found = DAY_FIRST_TIME.match((label or '').strip())
+    if not found:
+        return None
+    day, _, month, year, hour, minute, half = found.groups()
+    hour = int(hour)
+    if half:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if half.lower() == 'p' else 0)
+    try:
+        datetime.datetime(int(year), int(month), int(day), hour, int(minute))  # a real day and time
+    except ValueError:
+        return None
+    return int(time.mktime((int(year), int(month), int(day), hour, int(minute), 0, 0, 0, -1)))
 
 
 def day_of(moment):

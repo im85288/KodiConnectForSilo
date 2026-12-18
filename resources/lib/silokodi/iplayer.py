@@ -151,11 +151,8 @@ def play_command(path):
 
 
 def released(value):
-    """ibl's "21 Nov 2026" as a date, or None."""
-    try:
-        return datetime.datetime.strptime(value or '', '%d %b %Y').date()
-    except ValueError:
-        return None
+    """ibl's "21 Nov 2026" as a date, or None (dates.read_day: not strptime)."""
+    return dates.read_day(value)
 
 
 def episodes():
@@ -606,10 +603,5 @@ def play(path):
 
 def guide_start(date_label):
     """The guide's ListItem.Date ("27/11/2026 22:40", day first) as epoch
-    seconds, or None."""
-    for fmt in ('%d/%m/%Y %H:%M', '%d/%m/%Y %I:%M %p', '%d-%m-%Y %H:%M'):
-        try:
-            return int(time.mktime(time.strptime(date_label.strip(), fmt)))
-        except ValueError:
-            continue
-    return None
+    seconds, or None (dates.read_day_first: not strptime)."""
+    return dates.read_day_first(date_label)

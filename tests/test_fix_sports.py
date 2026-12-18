@@ -752,3 +752,30 @@ def test_the_match_centre_publishes_only_what_the_skin_reads(monkeypatch):
     answer['rosters'].append({'team': {'id': 'A'}, 'roster': [{'starter': True}]})
     values = matchcentre.summary_values(answer)
     assert (values['home_lineup'], values['lineups_out']) == ('1', '1')
+
+
+# ----- dates read by hand, not with strptime -----
+
+@pytest.mark.parametrize('text, day', [
+    ('21 Nov 2026', (2026, 11, 21)), ('1 november 2026', (2026, 11, 1)), (' 29 Feb 2028 ', (2028, 2, 29)),
+    ('29 Feb 2027', None), ('21 Noz 2026', None), ('21/11/2026', None), ('', None), (None, None)])
+def test_iplayers_release_days(text, day):
+    import datetime
+    assert iplayer.released(text) == (datetime.date(*day) if day else None)
+
+
+@pytest.mark.parametrize('label, moment', [
+    ('27/11/2026 22:40', (2026, 11, 27, 22, 40)), ('27/11/2026 10:40 PM', (2026, 11, 27, 22, 40)),
+    ('27/11/2026 12:05 am', (2026, 11, 27, 0, 5)), ('1/12/2026 12:30 p.m.', (2026, 12, 1, 12, 30)),
+    ('27-11-2026 22:40', (2026, 11, 27, 22, 40)), ('27/11-2026 22:40', None), ('27/11/2026 24:00', None),
+    ('27/11/2026 13:00 PM', None), ('31/11/2026 10:00', None), ('27/11/2026', None), ('', None)])
+def test_the_guides_day_first_labels(label, moment):
+    import time
+    assert iplayer.guide_start(label) == (int(time.mktime(moment + (0, 0, 0, -1))) if moment else None)
+
+
+def test_no_strptime_in_the_sports_and_iplayer_modules():
+    import inspect
+    from resources.lib.silokodi import catchup, dates, matchcentre, multiview, sportsdb
+    for module in (iplayer, dates, sportshub, matchcentre, sportsdb, cameras, house, multiview, catchup):
+        assert 'strptime(' not in inspect.getsource(module), module.__name__
