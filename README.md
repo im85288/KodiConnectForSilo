@@ -251,6 +251,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.64.0 (2026-12-18)
+- **Multiview:** Skyline's TV page shows its Multiview button only when the IPTV playlist server has Multiview:
+  the add-on asks it (`/multiview.json`) at start, every 30 minutes and as the page opens, and sets
+  `silokodi.mv.on`. Only a playlist that is the server's own `live.m3u` is asked; a provider's address never is.
+
 ### v0.63.0 (2026-12-18)
 - **Multiview:** OK on one of Spotlight's small tiles makes it the big one, with its sound and the focus; OK on
   the big tile (or any tile in Side by side) still plays that channel full screen. Before, a small tile became big

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.63.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.64.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,7 +36,9 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.63.0: Multiview: OK on a small Spotlight tile makes it the big one, its sound with it (OK on the big tile still plays it full screen). With the playlist server's update, the sound and Side by side's order switch at once and a layout or a new big tile shows in under a second.
+    <news>0.64.0: Skyline's Multiview button shows only when Live TV comes from the IPTV playlist server that has Multiview; a provider's own address is never asked about it.
+
+0.63.0: Multiview: OK on a small Spotlight tile makes it the big one, its sound with it (OK on the big tile still plays it full screen). With the playlist server's update, the sound and Side by side's order switch at once and a layout or a new big tile shows in under a second.
 
 0.62.0: Multiview (Skyline 0.60.0): a Multiview button after Sports on the TV page shows 2 to 4 of your TV channels at once, side by side (a grid of 4) or one big with the rest down the side. Channels picks them, up to the IPTV account's connections; the sound follows the tile you're on and OK plays that channel full screen. Needs the IPTV playlist server's Multiview.
 
