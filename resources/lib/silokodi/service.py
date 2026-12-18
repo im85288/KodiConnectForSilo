@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 import requests
 import xbmc
 import xbmcgui
+from urllib3.exceptions import HTTPError as Urllib3Error
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
 from . import bigart, cameras, channels, commands, customrows, house, display, errors, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
@@ -60,6 +61,22 @@ COMING_DAYS = 14
 
 # Tasks the worker takes before the others queued (see Service.tasks).
 URGENT_TASKS = ('homecards',)
+# Silo's routes for a playback session's media, which the relay's /media
+# passes on with this device's sign-in: the session's id is the whole path
+# segment after one of them (media_allowed).
+MEDIA_ROUTES = ('/api/v2/stream/', '/api/v2/playback/transcode/')
+# Errors from asking over the network, logged by their kind alone (described).
+UPSTREAM_ERRORS = (Urllib3Error, requests.RequestException, OSError)
+
+
+def described(error):
+    """An error for the log, as the relay's: one from asking over the network
+    by its kind alone. Its text holds the address asked for, whose query can
+    be a signed token (an avatar's link) or an IPTV login (a playlist's), and
+    Kodi's log gets pasted in public."""
+    if isinstance(error, UPSTREAM_ERRORS):
+        return type(error).__name__
+    return str(error)
 
 
 def kind_of(task):
@@ -857,7 +874,7 @@ class Service(object):
             except SignedOut:
                 self.signed_out()
             except (ApiError, requests.RequestException) as error:
-                kodi.log_warning('Task %s failed: %s' % (task, error))
+                kodi.log_warning('Task %s failed: %s' % (task, described(error)))
                 self.sync_failed(task, error)
             except Exception as error:
                 kodi.log_error('Task %s crashed: %s' % (task, error))
@@ -1165,7 +1182,7 @@ class Service(object):
             self.db.set_state(content_id, '1' if watched else '0')
             kodi.log('Marked %s %s on Silo' % (content_id, 'watched' if watched else 'unwatched'))
         except (ApiError, requests.RequestException) as error:
-            kodi.log_warning('Could not update watched state on Silo: %s' % error)
+            kodi.log_warning('Could not update watched state on Silo: %s' % described(error))
 
     # ----- relay callbacks -----
 
@@ -1196,7 +1213,7 @@ class Service(object):
             self.signed_out()
             return {'error': kodi.string(30122)}
         except (ApiError, requests.RequestException) as error:
-            kodi.log_warning('Playback start failed: %s' % error)
+            kodi.log_warning('Playback start failed: %s' % described(error))
             return {'error': kodi.string(30124)}
 
     def command(self, name, query):
@@ -1423,11 +1440,11 @@ class Service(object):
         try:
             self.publish_layout()
         except (ApiError, requests.RequestException) as error:
-            kodi.log_warning('Could not read Silo\'s home layout: %s' % error)
+            kodi.log_warning('Could not read Silo\'s home layout: %s' % described(error))
         try:
             self.publish_avatar()
         except (ApiError, requests.RequestException, IOError) as error:
-            kodi.log_warning('Could not read the profile\'s avatar: %s' % error)
+            kodi.log_warning('Could not read the profile\'s avatar: %s' % described(error))
 
     def publish_avatar(self):
         """The profile's name, initial and picture for a Silo-style skin's menu
@@ -1674,7 +1691,7 @@ class Service(object):
                     kodi.set_property('tv.uhd', uhd)
                 self.publish_sport_flag()
         except Exception as error:  # the screens keep what they had
-            kodi.log_warning('Live TV playlist: %s' % error)
+            kodi.log_warning('Live TV playlist: %s' % described(error))
         finally:
             self.playlist_read_at = time.time()
             self.playlist_reading = False
@@ -1722,7 +1739,7 @@ class Service(object):
                 ', '.join('%s %d' % (key, len(cards.get(key) or [])) for key, _ in tvrows.ROWS), changed,
                 time.time() - started))
         except Exception as error:  # never let it stop the service
-            kodi.log_warning('TV page rows: %s' % error)
+            kodi.log_warning('TV page rows: %s' % described(error))
         finally:
             self.tv_publishing = False
 
@@ -2003,7 +2020,7 @@ class Service(object):
             try:
                 cards = self.page_cards(page, row_id, library_id, keep=job in keep, reused=reused)
             except (ApiError, requests.RequestException) as error:
-                kodi.log_warning('%s row %s: %s' % (page, row_id, error))
+                kodi.log_warning('%s row %s: %s' % (page, row_id, described(error)))
                 return None
             took[job] = time.time() - row_started
             if discover_row(page, row_id):
@@ -2272,7 +2289,7 @@ class Service(object):
             page = self.client.discover_page()
             mine = self.client.my_requests()
         except (ApiError, requests.RequestException) as error:
-            kodi.log('No Requests page: %s' % error)
+            kodi.log('No Requests page: %s' % described(error))
             return None
         kodi.set_property('requests_mine', str(len(mine)))
         filled = {item.get('key') for item in page.get('items') or [] if item.get('results')}
@@ -2342,7 +2359,12 @@ class Service(object):
         return {'state': mapping.REQUEST_STATES.get(answer.get('state'), 'Requested'), 'title': detail.get('title')}
 
     def media_allowed(self, path):
-        return any(session_id in path for session_id in self.playback.session_ids())
+        """Whether a relay /media path is one of Silo's media routes for a
+        playback session this add-on started (MEDIA_ROUTES). The id anywhere
+        in the path let any of Silo's routes through, asked with this
+        device's sign-in; the relay refuses '.' and '..' segments first."""
+        route = next((route for route in MEDIA_ROUTES if path.startswith(route)), None)
+        return bool(route) and path[len(route):].split('/', 1)[0] in self.playback.session_ids()
 
     def check_big_art(self):
         try:

@@ -695,3 +695,46 @@ def test_the_playing_titles_own_state_changes_wait_for_it_to_stop():
     service.playback.active = None  # stopped: Silo's change after the stop goes through
     service.on_event('user_state', 'user_state.changed', {'profile_id': 'profile-1', 'content_id': 'movie-1'})
     assert service.tasks.get()[2] == ('state', 'movie-1')
+
+
+# ----- the relay's media, and what the log keeps -----
+
+def test_media_passes_only_silos_media_routes_for_a_session_of_ours():
+    # The session's id anywhere in the path let any of Silo's routes through
+    # the relay, asked with this device's sign-in.
+    service = bare_service(playback=type('Playback', (), {'session_ids': lambda self: ['sess-1']})())
+    for path in ('/api/v2/stream/sess-1', '/api/v2/stream/sess-1/subtitles/0.srt',
+                 '/api/v2/stream/sess-1/subtitles/2/fonts', '/api/v2/playback/transcode/sess-1/master.m3u8',
+                 '/api/v2/playback/transcode/sess-1/segment/3.ts'):
+        assert service.media_allowed(path), path
+    for path in ('/api/v2/stream/other', '/api/v2/stream/sess-10', '/api/v2/stream/xsess-1',
+                 '/api/v2/users/sess-1', '/api/v2/admin/sess-1/stream', '/api/v2/stream/', '/stream/sess-1',
+                 '/api/v2/library/sess-1/items', '/api/v2/playback/sess-1/progress', ''):
+        assert not service.media_allowed(path), path
+
+
+def test_errors_from_asking_over_the_network_are_logged_by_their_kind():
+    import requests
+    from urllib3.exceptions import ProtocolError
+    from resources.lib.silokodi.api import ApiError
+    signed = requests.HTTPError('403 Client Error: Forbidden for url: https://silo.test/avatar.png?sig=secret')
+    assert service_module.described(signed) == 'HTTPError'
+    assert service_module.described(requests.ConnectionError('http://provider.test/get.php?password=x')) == \
+        'ConnectionError'
+    assert service_module.described(ProtocolError('Connection broken')) == 'ProtocolError'
+    assert service_module.described(ApiError(404, 'not_found', 'No such title')) == 'HTTP 404 not_found: No such title'
+    assert service_module.described(ValueError('bad layout')) == 'bad layout'
+
+
+def test_a_signed_avatar_link_stays_out_of_the_log(monkeypatch):
+    import requests
+    logged = []
+    monkeypatch.setattr(kodi, 'log_warning', logged.append)
+    service = bare_service()
+    service.publish_layout = lambda: None
+
+    def publish_avatar():
+        raise requests.HTTPError('403 Client Error: Forbidden for url: https://silo.test/avatar.png?sig=secret')
+    service.publish_avatar = publish_avatar
+    service.publish_layout_safely()
+    assert logged == ["Could not read the profile's avatar: HTTPError"]
