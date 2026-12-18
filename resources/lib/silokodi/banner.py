@@ -164,7 +164,10 @@ def step(direction, now=None):
     from_start = when != 'future' and fromstart.startable(channel)
     today = time.localtime(now)[:3]
     title = tvrows.without_marks(show.get('title') or show.get('label') or '')
-    reminded = when == 'future' and str(int(show['start'])) in tvrows.load_reminders()
+    # As the TV page's cards tell it (tvrows.same_match): a reminder set on the
+    # fixture's kick-off shows on its channel's programme, another match's doesn't.
+    reminded = when == 'future' and tvrows.reminded_near(int(show['start']), tvrows.load_reminders(),
+                                                         [str(channel['channelid'])], title)
     values = {'title': title, 'times': '%s – %s' % (at(show['start'], today), at(show['end'], today)),
               'plot': show.get('plot') or '', 'picture': show.get('thumbnail') or '',
               'live': '1' if channels.is_live(show.get('genre')) else '', 'when': when,
@@ -190,7 +193,7 @@ def play():
         kodi.jsonrpc('Player.Open', item={'channelid': int(shown['channelid'])})
         return True
     if shown['when'] == 'future' and shown['start']:
-        on = tvrows.toggle_reminder(shown['start'], shown['channelid'], shown['title'])
+        on = tvrows.toggle_reminder(shown['start'], [shown['channelid']], shown['title'])
         kodi.set_property('banner.hint', hint('future', False, on))
         kodi.set_property('tv.refresh', '1')  # the TV page's cards say so
         return False

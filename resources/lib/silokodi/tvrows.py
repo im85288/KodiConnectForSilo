@@ -430,15 +430,51 @@ def backdrop(card, title, known=(), leagues=()):
     return card
 
 
-def reminded_near(start, reminded):
-    """Whether a reminder is set for a match kicking off at start (seconds):
-    a fixture's kick-off and its channel's start may differ a little."""
+def reminder_ids(ids):
+    """A reminder's channels as Kodi ids (strings of digits). The banner and
+    the options panel saved one channel's id as a bare string ("123"), which
+    watch() then took for channels 1, 2 and 3: such a string is one id."""
+    if isinstance(ids, (str, int)):
+        ids = [ids]
+    return [str(i) for i in ids or () if str(i).isdigit()]
+
+
+def same_match(start, ids, title, other_start, other_ids, other_title):
+    """Whether two kick-offs (a reminder's and a card's, or two reminders')
+    are one match: near in time (a fixture's kick-off and its channel's start
+    differ a little), and on a channel in common or between the same sides
+    (sides(); a title naming fewer of them counts, "PSG v Inter" for "PSG v
+    Inter Milan"). By time alone, any match near another was it: setting the
+    15:30 match's reminder removed the 15:00 one's and set nothing, and every
+    card near a reminder said it had one. A side with neither channels nor
+    title (an older caller's reminder times) can't be told apart: near in
+    time is enough for it, as before."""
+    try:
+        if abs(int(start) - int(other_start)) > MATCH_WINDOW.total_seconds():
+            return False
+    except (TypeError, ValueError):
+        return False
+    ids, other_ids = set(reminder_ids(ids)), set(reminder_ids(other_ids))
+    words, other_words = sides(title), sides(other_title)
+    if not (ids or words) or not (other_ids or other_words):
+        return True
+    if ids & other_ids:
+        return True
+    shared = words & other_words
+    return bool(shared) and (len(shared) >= 2 or shared == words or shared == other_words)
+
+
+def reminded_near(start, reminded, ids=None, title=None):
+    """Whether a reminder is set for this match (kicking off at start,
+    seconds; on channels ids, called title): one of reminded, the reminders
+    ({start: {'title', 'ids'}}, load_reminders()), for the same match
+    (same_match). Given only the reminders' times, or no ids or title, any
+    reminder near in time counts."""
     for key in reminded:
-        try:
-            if abs(int(key) - start) <= MATCH_WINDOW.total_seconds():
-                return True
-        except (TypeError, ValueError):
-            continue
+        reminder = reminded[key] if isinstance(reminded, dict) else None
+        reminder = reminder if isinstance(reminder, dict) else {}
+        if same_match(key, reminder.get('ids'), reminder.get('title'), start, ids, title):
+            return True
     return False
 
 
@@ -549,7 +585,7 @@ def guide_match_card(match, channels, now, reminded=()):
         # The time alone, as Sky OS 2.0's UPCOMING cards (the channels came after it and
         # pushed it to "Today 17:45 · 1 ch..." on a card).
         sub = when(match['start'], now)
-        if key in reminded or reminded_near(int(key), reminded):
+        if reminded_near(int(key), reminded, ids, match['title']):
             sub += ' · reminder set'
         action = '%s?mode=tv_remind&start=%s&ids=%s&title=%s' % (PLUGIN, key, ','.join(ids), quote(match['title']))
     logo = channels[match['channels'][0]].get('icon', '') if match['channels'][0] in channels else ''
@@ -591,7 +627,7 @@ def fixture_card(fixture, team, now, reminded=(), unknown='channel not known yet
     (no channels to offer: when it's due, the guide opens)."""
     start = datetime.datetime.fromtimestamp(fixture['start'], datetime.timezone.utc)
     sub = '%s · %s' % (when(start, now), unknown)
-    if reminded_near(fixture['start'], reminded):
+    if reminded_near(fixture['start'], reminded, (), fixture['title']):
         sub += ' · reminder set'
     facts = '  ·  '.join(part for part in (when(start, now), fixture.get('league'), fixture.get('venue')) if part)
     card = {'type': 'tv', 'label': fixture['title'], 'card.title': fixture['title'], 'card.sub': sub,
@@ -940,21 +976,23 @@ def gather(teams, reminded=(), now=None):
 
 def fill_reminders(cards, path=None):
     """A reminder set on a fixture before the guide listed it has no
-    channels: given them once a My teams card for it has some."""
+    channels: given them once a My teams card for the same match
+    (same_match: another team's match near it is not) has some."""
     from urllib.parse import parse_qs, urlparse
     reminders = load_reminders(path)
-    missing = [start for start, reminder in reminders.items() if not [i for i in reminder.get('ids') or [] if i]]
+    missing = [start for start, reminder in reminders.items() if not reminder_ids(reminder.get('ids'))]
     if not missing:
         return
     changed = False
     for card in cards.get(TEAMS_ROW) or []:
         query = parse_qs(urlparse(card.get('tv.play') or '').query)
-        ids = [i for i in (query.get('ids') or [''])[0].split(',') if i]
+        ids = reminder_ids((query.get('ids') or [''])[0].split(','))
         start = (query.get('start') or [''])[0]
         if (query.get('mode') or [''])[0] != 'tv_remind' or not ids or not start.isdigit():
             continue
+        title = (query.get('title') or [''])[0] or card.get('card.title') or ''
         for key in missing:
-            if key.isdigit() and abs(int(key) - int(start)) <= MATCH_WINDOW.total_seconds():
+            if same_match(key, (), reminders[key].get('title'), start, ids, title):
                 reminders[key]['ids'] = ids
                 changed = True
     if changed:
@@ -987,18 +1025,26 @@ def save_reminders(reminders, path=None):
 
 
 def toggle_reminder(start, ids, title, path=None):
-    """Set a match's reminder, or remove it if set; whether it's set now."""
+    """Set a match's reminder, or remove it if set; whether it's set now.
+    ids: the match's channels (a list; one id as a string is taken whole)."""
     reminders = load_reminders(path)
+    ids = reminder_ids(ids)
     # Set on the fixture (TheSportsDB's kick-off), removed from the guide's
-    # card (its channel's start), or the other way round: the same match.
-    near = [key for key in reminders if key == start or (key.isdigit() and start.isdigit() and
-                                                         abs(int(key) - int(start)) <= MATCH_WINDOW.total_seconds())]
-    if near:
-        for key in near:
+    # card (its channel's start), or the other way round: the same match
+    # (same_match). Another match near it in time keeps its reminder.
+    same = [key for key, reminder in reminders.items() if isinstance(reminder, dict)
+            and same_match(key, reminder.get('ids'), reminder.get('title'), start, ids, title)]
+    if same:
+        for key in same:
             del reminders[key]
         save_reminders(reminders, path)
         return False
-    reminders[start] = {'title': title, 'ids': ids}
+    # The file is keyed by kick-off: another match at the same time takes the
+    # next free second (its reminder still comes at kick-off).
+    key = str(start)
+    while key in reminders and key.isdigit():
+        key = str(int(key) + 1)
+    reminders[key] = {'title': title, 'ids': ids}
     save_reminders(reminders, path)
     return True
 
@@ -1011,7 +1057,8 @@ def due_reminders(now_seconds, path=None):
     for start, reminder in reminders.items():
         offset = now_seconds - int(start)
         if offset >= -REMIND_EARLY and offset <= REMIND_LATE:
-            due.append(dict(reminder, start=start))
+            # Its channels as a list, even one saved as a bare string (reminder_ids).
+            due.append(dict(reminder, start=start, ids=reminder_ids(reminder.get('ids'))))
         elif offset < -REMIND_EARLY:
             keep[start] = reminder
     if keep != reminders:
@@ -1030,7 +1077,7 @@ def channel_names(ids):
 def watch(ids):
     """Choose one of a match's channels (English and UHD first) and play it."""
     import xbmcgui
-    ids = [i for i in ids if i.isdigit()]
+    ids = reminder_ids(ids)
     if not ids:
         return
     choice = 0 if len(ids) == 1 else xbmcgui.Dialog().select(kodi.string(30227), channel_names(ids))
