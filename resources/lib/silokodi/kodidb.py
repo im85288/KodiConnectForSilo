@@ -60,6 +60,17 @@ def _ignore_duplicate(exc):
 # (Kodi groups sets only in its own Videos window, not in a skin's lists).
 BOX_SET_MEMBER = 'Silo box set member'
 
+# Cast names a title's hero extras show: the first three by order (mapping.skyline_properties' silo.cast).
+HERO_CAST = 3
+
+_ASCII_LOWER = dict((code, code + 32) for code in range(ord('A'), ord('Z') + 1))
+
+
+def _nocase(title):
+    """A sort key ordering titles as SQLite's COLLATE NOCASE does (only
+    ASCII letters folded), None first."""
+    return (title is not None, (title or '').translate(_ASCII_LOWER))
+
 
 class KodiVideoDB(object):
     def __init__(self, cursor, version):
@@ -126,7 +137,9 @@ class KodiVideoDB(object):
 
     # ----- link tables: genres, studios, countries, tags -----
 
-    def _set_links(self, kodi_id, kodi_type, names, link_table, table, key):
+    def _set_links(self, kodi_id, kodi_type, names, link_table, table, key, keep=()):
+        """Link a title to exactly these names (of genres, tags...), but
+        leave its links to the entries in keep (ids) as they are."""
         wanted = []
         for name in names or []:
             if not name:
@@ -142,7 +155,7 @@ class KodiVideoDB(object):
                 wanted.append(entry_id)
         self.cursor.execute('SELECT %s FROM %s WHERE media_id = ? AND media_type = ?' % (key, link_table),
                             (kodi_id, kodi_type))
-        current = [row[0] for row in self.cursor.fetchall()]
+        current = [row[0] for row in self.cursor.fetchall() if row[0] not in keep]
         for entry_id in wanted:
             if entry_id not in current:
                 self.cursor.execute('INSERT INTO %s(%s, media_id, media_type) VALUES (?, ?, ?)' % (link_table, key),
@@ -165,7 +178,10 @@ class KodiVideoDB(object):
         self._set_links(kodi_id, kodi_type, names, 'country_link', 'country', 'country_id')
 
     def set_tags(self, kodi_id, kodi_type, names):
-        self._set_links(kodi_id, kodi_type, names, 'tag_link', 'tag', 'tag_id')
+        # A box set's member tag stays: the sets (put_in_sets) decide it.
+        self.cursor.execute('SELECT tag_id FROM tag WHERE name = ?', (BOX_SET_MEMBER,))
+        self._set_links(kodi_id, kodi_type, names, 'tag_link', 'tag', 'tag_id',
+                        keep=[row[0] for row in self.cursor.fetchall()])
 
     # ----- people -----
 
@@ -281,8 +297,8 @@ class KodiVideoDB(object):
 
     def hero_details(self, kodi_type):
         """{kodi id: details} for every movie or tvshow: its genres, ratings,
-        cast and stream details as Kodi's JSON-RPC gives them, and under 'extras' the
-        hero extras it has now."""
+        first cast names (HERO_CAST) and stream details as Kodi's JSON-RPC
+        gives them, and under 'extras' the hero extras it has now."""
         if kodi_type == 'movie':
             self.cursor.execute('SELECT idMovie, c14, idFile FROM movie')
         else:
@@ -302,9 +318,12 @@ class KodiVideoDB(object):
             JOIN actor ON actor.actor_id = actor_link.actor_id
             WHERE actor_link.media_type = ? ORDER BY actor_link.media_id, actor_link.cast_order
         ''', (kodi_type,))
-        for kodi_id, name, order in self.cursor.fetchall():
-            if kodi_id in details:
-                details[kodi_id]['cast'].append({'name': name, 'order': order})
+        # A row at a time, keeping only the names shown: 3,000 films' whole
+        # cast (40 each) held at once peaked at 40 MB, this at 13 MB.
+        for kodi_id, name, order in self.cursor:
+            cast = details[kodi_id]['cast'] if kodi_id in details else None
+            if cast is not None and len(cast) < HERO_CAST:
+                cast.append({'name': name, 'order': order})
         if files:
             self.cursor.execute('''
                 SELECT idFile, iStreamType, strVideoCodec, iVideoWidth, iVideoHeight, strHdrType, strAudioCodec,
@@ -321,9 +340,6 @@ class KodiVideoDB(object):
                                              'hdrtype': hdr or ''})
                 else:
                     streams['audio'].append({'codec': acodec or '', 'channels': channels or 0})
-        # A test build kept them as unique ids, which Kodi's lists don't load.
-        self.cursor.execute('DELETE FROM uniqueid WHERE media_type = ? AND type IN (%s)'
-                            % ','.join('?' * len(mapping.HERO_EXTRAS)), (kodi_type,) + mapping.HERO_EXTRAS)
         self.cursor.execute('SELECT media_id, type, url FROM art WHERE media_type = ? AND type IN (%s)'
                             % ','.join('?' * len(mapping.HERO_EXTRAS)), (kodi_type,) + mapping.HERO_EXTRAS)
         for kodi_id, kind, value in self.cursor.fetchall():
@@ -467,52 +483,68 @@ class KodiVideoDB(object):
         self.cursor.execute('INSERT INTO sets(strSet, strOverview) VALUES (?, ?)', (name, overview))
         return self.cursor.lastrowid
 
-    def set_movies_of_set(self, set_id, movie_ids):
-        """Put exactly these movies in the set; returns how many changed."""
-        movie_ids = list(movie_ids)
-        marks = ','.join('?' * len(movie_ids)) or 'NULL'
-        self.cursor.execute('UPDATE movie SET idSet = NULL WHERE idSet = ? AND idMovie NOT IN (%s)' % marks,
-                            [set_id] + movie_ids)
-        changed = self.cursor.rowcount
-        self.cursor.execute('UPDATE movie SET idSet = ? WHERE idMovie IN (%s) AND idSet IS NOT ?' % marks,
-                            [set_id] + movie_ids + [set_id])
-        return changed + self.cursor.rowcount
+    def sets(self):
+        """{set id: (name, overview)} of every movie set."""
+        self.cursor.execute('SELECT idSet, strSet, strOverview FROM sets')
+        return {row[0]: (row[1], row[2]) for row in self.cursor.fetchall()}
 
-    def _member_tag(self):
+    def put_in_sets(self, wanted, ours):
+        """Movies into their sets: wanted is {movie id: set id} for the
+        movies of this add-on's sets (ours, set ids); a movie in one of ours
+        but not wanted there leaves it, others' sets keep theirs. Then every
+        set's movies but its first by title get the member tag
+        (BOX_SET_MEMBER), and no other movie keeps it. One read of the movie
+        table (a set at a time scanned it twice a set, as nothing indexes
+        idSet), then only what differs is written. Returns how many movies
+        moved."""
+        self.cursor.execute("SELECT idMovie, idSet, COALESCE(NULLIF(c10, ''), c00) FROM movie")
+        movies = self.cursor.fetchall()
+        sets = self.sets()
+        moves, members = [], {}
+        for movie_id, set_id, title in movies:
+            target = wanted.get(movie_id, None if set_id in ours else set_id)
+            if target != set_id:
+                moves.append((target, movie_id))
+            if target in sets:
+                members.setdefault(target, []).append((_nocase(title), movie_id))
+        self.cursor.executemany('UPDATE movie SET idSet = ? WHERE idMovie = ?', moves)
+        tagged = set(movie_id for films in members.values() for _, movie_id in sorted(films)[1:])
+        self._tag_members(tagged)
+        return len(moves)
+
+    def mark_set_members(self, set_id):
+        """Tag one set's movies but its first by title (BOX_SET_MEMBER), the
+        first untagged: after a member's title changed."""
+        self.cursor.execute("SELECT idMovie FROM movie WHERE idSet = ? "
+                            "ORDER BY COALESCE(NULLIF(c10, ''), c00) COLLATE NOCASE, idMovie", (set_id,))
+        movies = [row[0] for row in self.cursor.fetchall()]
+        self._tag_members(set(movies[1:]), within=movies)
+
+    def _tag_members(self, tagged, within=None):
+        """Give exactly these movies the member tag (of within, only those
+        movies' tags change). Tags are added before others go: Kodi deletes
+        a tag whose last link goes (its delete_tag trigger)."""
         self.cursor.execute('SELECT tag_id FROM tag WHERE name = ?', (BOX_SET_MEMBER,))
         row = self.cursor.fetchone()
-        if row:
-            return row[0]
-        self.cursor.execute('INSERT INTO tag(name) VALUES (?)', (BOX_SET_MEMBER,))
-        return self.cursor.lastrowid
+        tag_id, have = (row[0] if row else None), set()
+        if tag_id is not None:
+            self.cursor.execute("SELECT media_id FROM tag_link WHERE tag_id = ? AND media_type = 'movie'", (tag_id,))
+            have = set(link[0] for link in self.cursor.fetchall())
+        if within is not None:
+            have &= set(within)
+        if tagged - have:
+            if tag_id is None:
+                self.cursor.execute('INSERT INTO tag(name) VALUES (?)', (BOX_SET_MEMBER,))
+                tag_id = self.cursor.lastrowid
+            self.cursor.executemany("INSERT OR IGNORE INTO tag_link(tag_id, media_id, media_type) VALUES (?, ?, 'movie')",
+                                    [(tag_id, movie_id) for movie_id in tagged - have])
+        self.cursor.executemany("DELETE FROM tag_link WHERE tag_id = ? AND media_id = ? AND media_type = 'movie'",
+                                [(tag_id, movie_id) for movie_id in have - tagged])
 
-    def mark_set_members(self, set_id=None):
-        """Tag each set's movies but its first by title (BOX_SET_MEMBER), one
-        set or every set, and untag movies in none."""
-        tag_id = self._member_tag()
-        self.cursor.execute("DELETE FROM tag_link WHERE tag_id = ? AND media_type = 'movie' AND media_id IN "
-                            "(SELECT idMovie FROM movie WHERE idSet IS NULL)", (tag_id,))
-        if set_id is None:
-            self.cursor.execute('SELECT idSet FROM sets')
-            sets = [row[0] for row in self.cursor.fetchall()]
-        else:
-            sets = [set_id]
-        for one in sets:
-            self.cursor.execute("SELECT idMovie FROM movie WHERE idSet = ? "
-                                "ORDER BY COALESCE(NULLIF(c10, ''), c00) COLLATE NOCASE, idMovie", (one,))
-            movies = [row[0] for row in self.cursor.fetchall()]
-            for index, movie_id in enumerate(movies):
-                if index:
-                    self.cursor.execute("INSERT OR IGNORE INTO tag_link(tag_id, media_id, media_type) "
-                                        "VALUES (?, ?, 'movie')", (tag_id, movie_id))
-                else:
-                    self.cursor.execute("DELETE FROM tag_link WHERE tag_id = ? AND media_id = ? AND media_type = 'movie'",
-                                        (tag_id, movie_id))
-
-    def set_of_movie(self, movie_id):
-        self.cursor.execute('SELECT idSet FROM movie WHERE idMovie = ?', (movie_id,))
-        row = self.cursor.fetchone()
-        return row[0] if row else None
+    def set_and_title(self, movie_id):
+        """(set id, the title it sorts by in its set) of a movie, or None."""
+        self.cursor.execute("SELECT idSet, COALESCE(NULLIF(c10, ''), c00) FROM movie WHERE idMovie = ?", (movie_id,))
+        return self.cursor.fetchone()
 
     def remove_set(self, set_id):
         self.cursor.execute('UPDATE movie SET idSet = NULL WHERE idSet = ?', (set_id,))
@@ -543,20 +575,51 @@ class KodiVideoDB(object):
             self.remove_path_if_unused(path_id)
 
     def write_season(self, season_id, show_id, number, name):
-        if season_id is None:
-            self.cursor.execute('SELECT idSeason FROM seasons WHERE idShow = ? AND season = ?', (show_id, number))
-            row = self.cursor.fetchone()
-            season_id = row[0] if row else None
-        if season_id is None:
-            self.cursor.execute('INSERT INTO seasons(idShow, season, name) VALUES (?, ?, ?)', (show_id, number, name))
-            return self.cursor.lastrowid
-        self.cursor.execute('UPDATE seasons SET idShow = ?, season = ?, name = ? WHERE idSeason = ?',
-                            (show_id, number, name, season_id))
+        """A show's season row, named; returns its id. season_id (the one
+        recorded) is only a hint: a row since deleted, or now another show's
+        or season's (Kodi reuses freed ids), is left alone, not taken over."""
+        if season_id is not None:
+            self.cursor.execute('UPDATE seasons SET name = ? WHERE idSeason = ? AND idShow = ? AND season IS ?',
+                                (name, season_id, show_id, number))
+            if self.cursor.rowcount:
+                return season_id
+        season_id = self.season_of(show_id, number, name)
+        self.cursor.execute('UPDATE seasons SET name = ? WHERE idSeason = ?', (name, season_id))
         return season_id
+
+    def season_of(self, show_id, number, name):
+        """The id of a show's season row, made (named name) if it has none;
+        an existing row keeps its name."""
+        self.cursor.execute('SELECT idSeason FROM seasons WHERE idShow = ? AND season IS ? ORDER BY idSeason LIMIT 1',
+                            (show_id, number))
+        row = self.cursor.fetchone()
+        if row:
+            return row[0]
+        self.cursor.execute('INSERT INTO seasons(idShow, season, name) VALUES (?, ?, ?)', (show_id, number, name))
+        return self.cursor.lastrowid
 
     def remove_season(self, season_id):
         self.cursor.execute('DELETE FROM seasons WHERE idSeason = ?', (season_id,))
         self.cursor.execute("DELETE FROM art WHERE media_id = ? AND media_type = 'season'", (season_id,))
+
+    def remove_show_season(self, show_id, number, keep=()):
+        """Delete a show's season row(s) of that number, but any whose id is in
+        keep (still recorded for a season that stays)."""
+        self.cursor.execute('SELECT idSeason FROM seasons WHERE idShow = ? AND season IS ?', (show_id, number))
+        for season_id in [row[0] for row in self.cursor.fetchall() if row[0] not in keep]:
+            self.remove_season(season_id)
+
+    def misplaced_episode_shows(self):
+        """Kodi ids of shows with an episode whose season row is gone, or is
+        another show's or season's: Kodi lists such an episode nowhere, or
+        in the wrong place (an old season bookkeeping bug, 0.67.0 and before)."""
+        self.cursor.execute('''
+            SELECT DISTINCT episode.idShow FROM episode
+            LEFT JOIN seasons ON seasons.idSeason = episode.idSeason
+            WHERE seasons.idSeason IS NULL OR seasons.idShow IS NOT episode.idShow
+               OR seasons.season IS NOT CAST(episode.c12 AS INTEGER)
+        ''')
+        return [row[0] for row in self.cursor.fetchall()]
 
     def write_episode(self, kodi_id, file_id, fields, rating_id, unique_id, people, show_id, season_id,
                       filename, path_id):

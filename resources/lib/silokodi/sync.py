@@ -25,6 +25,8 @@ DETAILS_KEY = 'details:'
 DV_BACKFILL = 'dv_profile_v3:'
 # meta key: Dolby Vision episodes whose details name no profile (fill_episode_profiles)
 DV_NONE = 'dv_none'
+# meta key: what the season bookkeeping of 0.67.0 and before left was repaired, once (repair_seasons)
+SEASONS_REPAIRED = 'seasons_repaired'
 EPISODE_DV_BATCH = 100  # episodes' details fetched and written per transaction
 EPISODE_DV_PAUSE = 2  # seconds between batches: about 3,800 details at once met Silo's rate limit
 
@@ -298,8 +300,9 @@ class Syncer(object):
         # a library update then, which skin helpers answer with a full rescan.
         self.added_or_removed = False
         # For the service's cache of library details: whether titles were
-        # removed (rewrote: forget them all), and the (kind, kodi id) titles
-        # written or whose play state moved (forget just those).
+        # removed (rewrote: forget them all), and the titles written or whose
+        # play state moved (forget just those): (kind, kodi id), an episode's
+        # with its show's kodi id, (kind, kodi id, show kodi id).
         self.rewrote = False
         self.touched = set()
         # On a household profile (not the account's primary one) Silo lists
@@ -374,6 +377,9 @@ class Syncer(object):
                 # Episodes written before their date art: from Kodi's own air dates, once.
                 self.log('Episode dates: %d' % kodi.write_episode_dates(mapping.short_date))
                 self.db.set_meta('episode_dates_written', True)
+            if not self.db.meta(SEASONS_REPAIRED):
+                self.repair_seasons(kodi)
+                self.db.set_meta(SEASONS_REPAIRED, True)
         try:
             libraries = self.libraries(excluded)
             self.household = False
@@ -468,8 +474,18 @@ class Syncer(object):
         if kind in SHOW_LIBRARY_TYPES:
             self.sync_shows(library)
 
-    def library_by_id(self, library_id):
-        for library in self.client.libraries():
+    def library_by_id(self, library_id, excluded=()):
+        """The library an event's title is written for, if the sync writes
+        it: enabled and not excluded. A household profile can't list every
+        library (Silo answers 403): its own list then, as sync() does."""
+        try:
+            libraries = self.libraries(excluded, primary=not self.household)
+        except ApiError as error:
+            if error.status != 403:
+                raise
+            libraries = self.libraries(excluded, primary=False)
+            self.household = True
+        for library in libraries:
             if str(library['id']) == str(library_id):
                 return library
         return None
@@ -526,10 +542,10 @@ class Syncer(object):
         self.relabelled(library_id, 'movie')
         self.db.set_meta(DV_BACKFILL + library_id, True)  # every film now has its profile
         gone = [] if self.household else \
-            [row for row in self.db.items('movie', library_id) if row['content_id'] not in seen]
+            [content_id for content_id in self.db.content_ids('movie', library_id) if content_id not in seen]
         for batch in chunks(gone, BATCH):
             with self.writing() as kodi:
-                for row in batch:
+                for row in filter(None, map(self.db.get, batch)):
                     self._remove_movie(kodi, row)
 
     def _repair_movies(self, library_id):
@@ -556,20 +572,21 @@ class Syncer(object):
         file_id = kodi.add_file(filename, path_id, fields['date_added'])
         if row.get('kodi_file_id') and row['kodi_file_id'] != file_id:
             kodi.remove_file(row['kodi_file_id'])
-        kodi_id = row.get('kodi_id') or self._existing(kodi, 'movie', 'idMovie', file_id) \
-            or kodi.new_id('movie', 'idMovie')
-        self.added_or_removed |= not row.get('kodi_id')
+        kodi_id = self._own(kodi, 'movie', row.get('kodi_id'), (file_id, row.get('kodi_file_id'))) \
+            or self._existing(kodi, 'movie', 'idMovie', file_id) or kodi.new_id('movie', 'idMovie')
+        self.added_or_removed |= kodi_id != row.get('kodi_id')
         people = mapping.people(item, self.port)
         rating_id = kodi.set_rating(kodi_id, 'movie', mapping.ratings(item, self.rating_order))
         unique_id = kodi.set_unique_ids(kodi_id, 'movie', mapping.unique_ids(item))
+        before = kodi.set_and_title(kodi_id)  # (box set, title it sorts by there) as Kodi has them
         kodi.write_movie(kodi_id, file_id, fields, rating_id, unique_id, people, path_id)
         kodi.set_people(kodi_id, 'movie', people)
         kodi.set_genres(kodi_id, 'movie', fields['genres'])
         kodi.set_studios(kodi_id, 'movie', fields['studios'])
         kodi.set_countries(kodi_id, 'movie', fields['countries'])
         kodi.set_tags(kodi_id, 'movie', [library.get('name')])
-        if kodi.set_of_movie(kodi_id):
-            kodi.mark_set_members(kodi.set_of_movie(kodi_id))  # set_tags took its box set tag
+        if before and before[0] is not None and before[1] != (fields['sorttitle'] or fields['title']):
+            kodi.mark_set_members(before[0])  # a new title can change the film that stands for its set
         local_art, remote_art = mapping.artwork(item, mapping.MOVIE_ART, self.port)
         kodi.set_art(kodi_id, 'movie', local_art)
         version = mapping.default_version(item)
@@ -578,8 +595,11 @@ class Syncer(object):
         # The item's details carry the resume position; catalog cards don't.
         count, resume, total, last = mapping.play_state(item)
         kodi.set_play_state(file_id, count, resume, total or fields['runtime'] or 0, last)
+        # A realtime event's write has no card: the stored fingerprint stays,
+        # so the next sync doesn't fetch and write the title once more.
         self.db.put(content_id=content_id, kind='movie', library_id=str(library['id']), kodi_id=kodi_id,
-                    kodi_file_id=file_id, kodi_path_id=path_id, fingerprint=fingerprint,
+                    kodi_file_id=file_id, kodi_path_id=path_id,
+                    fingerprint=row.get('fingerprint') if fingerprint is None else fingerprint,
                     state=mapping.state_fingerprint(item))
         self._save_art(content_id, remote_art)
         self._save_person_art(item)
@@ -591,7 +611,10 @@ class Syncer(object):
 
     def _remove_movie(self, kodi, row):
         if row.get('kodi_id'):
-            kodi.remove_movie(row['kodi_id'], row['kodi_file_id'])
+            if self._own(kodi, 'movie', row['kodi_id'], (row['kodi_file_id'],)):
+                kodi.remove_movie(row['kodi_id'], row['kodi_file_id'])
+            else:  # its Kodi row is another title's now: only its own file goes
+                kodi.remove_file(row['kodi_file_id'])
         self.db.remove(row['content_id'])
         self.changed = self.added_or_removed = self.rewrote = True
 
@@ -610,11 +633,16 @@ class Syncer(object):
         current = self._box_sets_of(library_id, known) if library.get('box_sets_enabled') else {}
         changed = 0
         with self.writing() as kodi:
+            sets = kodi.sets() if current else {}
+            wanted = {}  # Kodi movie id: Kodi set id
             for box_id, entry in current.items():
-                fresh = entry.get('kodi_id') is None or entry.get('art_version') != art_version or \
+                # Written when new or changed, or when Kodi's row isn't as written
+                # (gone, or changed in Kodi): not every set every sync.
+                fresh = sets.get(entry.get('kodi_id')) != (entry['title'], entry['overview']) or \
+                    entry.get('art_version') != art_version or \
                     known.get(box_id, {}).get('fingerprint') != entry['fingerprint']
-                entry['kodi_id'] = kodi.write_set(entry.get('kodi_id'), entry['title'], entry['overview'])
                 if fresh:
+                    entry['kodi_id'] = kodi.write_set(entry.get('kodi_id'), entry['title'], entry['overview'])
                     key = 'box_set:' + box_id
                     art = {kind: mapping.art_url(self.port, key, kind) for kind in self.db.art_kinds(key)}
                     # Text for a skin's lists, whose film items carry their set's art (set.*).
@@ -622,15 +650,15 @@ class Syncer(object):
                     kodi.set_art(entry['kodi_id'], 'set', {k: v for k, v in art.items() if v})
                     entry['art_version'] = art_version
                     changed += 1
-                movie_ids = [row['kodi_id'] for row in (self.db.get(c) for c in entry['members'])
-                             if row and row.get('kodi_id') is not None]
-                changed += kodi.set_movies_of_set(entry['kodi_id'], movie_ids)
+                for row in (self.db.get(c) for c in entry['members']):
+                    if row and row.get('kodi_id') is not None:
+                        wanted[row['kodi_id']] = entry['kodi_id']
             for box_id, entry in known.items():
                 if box_id not in current and entry.get('kodi_id'):
                     kodi.remove_set(entry['kodi_id'])
                     changed += 1
             if current or known:
-                kodi.mark_set_members()
+                changed += kodi.put_in_sets(wanted, set(entry['kodi_id'] for entry in current.values()))
         if current or known:
             stored[library_id] = current
             self.db.set_meta('box_sets', stored)
@@ -646,12 +674,13 @@ class Syncer(object):
         A set stays until none of its movies is still in it. A request that
         fails leaves the rest for the next sync: box sets never stop a sync."""
         stored = self.db.meta('box_set_movies') or {}
-        movies = [row['content_id'] for row in self.db.items('movie', library_id)]
+        movies = self.db.content_ids('movie', library_id)
+        present = set(movies)
         checked = {content_id: when for content_id, when in (stored.get(library_id) or {}).items()
-                   if content_id in movies}  # content id -> [box set id or None, when asked]
+                   if content_id in present}  # content id -> [box set id or None, when asked]
         for box_id, entry in known.items():
             for content_id in entry.get('members') or []:
-                if content_id in movies:
+                if content_id in present:
                     checked.setdefault(content_id, [box_id, 0])
         boxes = dict(known)
         now = int(time.time())
@@ -773,9 +802,11 @@ class Syncer(object):
         # Remove what left Silo (not what a household profile can't see).
         if self.household:
             return
-        with self.writing() as kodi:
-            for row in self.db.items('episode', library_id):
-                if row['content_id'] not in seen_episodes:
+        gone = [content_id for content_id in self.db.content_ids('episode', library_id)
+                if content_id not in seen_episodes]
+        if gone:
+            with self.writing() as kodi:
+                for row in filter(None, map(self.db.get, gone)):
                     self._remove_episode(kodi, row)
         for row in self.db.items('tvshow', library_id):
             if row['content_id'] not in seen_series:
@@ -858,8 +889,9 @@ class Syncer(object):
         fields = mapping.show_fields(item)
         path = mapping.show_path(series_id)
         path_id = kodi.add_path(path, date_added=fields['date_added'])
-        kodi_id = row.get('kodi_id') or self._show_for_path(kodi, path_id) or kodi.new_id('tvshow', 'idShow')
-        self.added_or_removed |= not row.get('kodi_id')
+        kodi_id = self._show_for_path(kodi, path_id) or self._own(kodi, 'tvshow', row.get('kodi_id'), path_id=path_id) \
+            or kodi.new_id('tvshow', 'idShow')
+        self.added_or_removed |= kodi_id != row.get('kodi_id')
         people = mapping.people(item, self.port)
         rating_id = kodi.set_rating(kodi_id, 'tvshow', mapping.ratings(item, self.rating_order))
         unique_id = kodi.set_unique_ids(kodi_id, 'tvshow', mapping.unique_ids(item))
@@ -871,17 +903,18 @@ class Syncer(object):
         local_art, remote_art = mapping.artwork(item, mapping.SHOW_ART, self.port)
         kodi.set_art(kodi_id, 'tvshow', local_art)
         self.db.put(content_id=series_id, kind='tvshow', library_id=library_id, kodi_id=kodi_id,
-                    kodi_path_id=path_id, fingerprint=mapping.fingerprint(card) if card else None,
+                    kodi_path_id=path_id, fingerprint=mapping.fingerprint(card) if card else row.get('fingerprint'),
                     state=None)
         self._save_art(series_id, remote_art)
         self._save_person_art(item)
-        wanted = set()
+        wanted, numbers = set(), set()
         for season in seasons:
             number = season.get('season_number')
             if number is None:
                 continue
             key = season.get('content_id') or season_key(series_id, number)
             wanted.add(key)
+            numbers.add(number)
             season_row = self.db.get(key) or {}
             season_id = kodi.write_season(season_row.get('kodi_id'), kodi_id, number, mapping.season_name(season))
             local_art, remote_art = mapping.artwork(season, mapping.SEASON_ART, self.port, key)
@@ -889,29 +922,57 @@ class Syncer(object):
             self.db.put(content_id=key, kind='season', library_id=library_id, parent_id=series_id,
                         season_number=number, kodi_id=season_id)
             self._save_art(key, remote_art)
-        for season_row in self.db.children(series_id, 'season'):
-            if season_row['content_id'] not in wanted and not self._season_has_episodes(season_row):
-                kodi.remove_season(season_row['kodi_id'])
-                self.db.remove(season_row['content_id'])
+        # Records of seasons Silo no longer lists go. One whose number it still
+        # lists is a second record of that season (_season_id makes one when
+        # an episode comes before its show lists the season): Kodi's row
+        # stays. One with no episodes takes its season out of Kodi, but never
+        # a row a kept record names.
+        records = self.db.children(series_id, 'season')
+        gone = [row for row in records if row['content_id'] not in wanted
+                and (row['season_number'] in numbers or not self._season_has_episodes(row))]
+        dropped = set(row['content_id'] for row in gone)
+        kept = set(row['kodi_id'] for row in records if row['content_id'] not in dropped)
+        for row in gone:
+            if row['season_number'] not in numbers:
+                kodi.remove_show_season(kodi_id, row['season_number'], keep=kept)
+            self.db.remove(row['content_id'])
         self.changed = True
         self.touched.add(('tvshow', kodi_id))
+
+    def repair_seasons(self, kodi):
+        """Once, what the season bookkeeping of 0.67.0 and before left: a
+        season recorded twice (by Silo's id, and as season:<series>:<n> by an
+        episode that came first) keeps only Silo's record, Kodi's row
+        untouched; a show with an episode whose season row was lost (or taken
+        by another show or season) is written again by this sync, its
+        episodes too, which puts them back in their season."""
+        dropped = self.db.drop_duplicate_seasons()
+        shows = [row['content_id'] for row in (self.db.by_kodi('tvshow', kodi_id)
+                                               for kodi_id in kodi.misplaced_episode_shows()) if row]
+        self.db.forget_shows(shows)
+        self.log('Seasons: %d duplicate records dropped, %d shows to write again' % (dropped, len(shows)))
 
     def _season_has_episodes(self, season_row):
         return any(row['season_number'] == season_row['season_number']
                    for row in self.db.children(season_row['parent_id'], 'episode'))
 
     def _season_id(self, kodi, series_id, number):
-        for row in self.db.children(series_id, 'season'):
-            if row['season_number'] == number:
-                return row['kodi_id']
+        """Kodi's row for a show's season, for its episodes: found by show and
+        number, never taken on trust from a record (a row since deleted, or
+        now another's, hid the episodes or moved them). Made if missing, as
+        when an episode comes before its show lists the season; the season's
+        records are pointed at it."""
         show = self.db.get(series_id)
         if not show:
             return None
-        key = season_key(series_id, number)
-        season_id = kodi.write_season(None, show['kodi_id'], number,
-                                      mapping.season_name({'season_number': number}))
-        self.db.put(content_id=key, kind='season', library_id=show['library_id'], parent_id=series_id,
-                    season_number=number, kodi_id=season_id)
+        season_id = kodi.season_of(show['kodi_id'], number, mapping.season_name({'season_number': number}))
+        records = [row for row in self.db.children(series_id, 'season') if row['season_number'] == number]
+        for row in records:
+            if row['kodi_id'] != season_id:
+                self.db.put(**dict(row, kodi_id=season_id))
+        if not records:
+            self.db.put(content_id=season_key(series_id, number), kind='season', library_id=show['library_id'],
+                        parent_id=series_id, season_number=number, kodi_id=season_id)
         return season_id
 
     def write_episodes(self, kodi, series_id, season_number, episodes, cards=None):
@@ -919,6 +980,15 @@ class Syncer(object):
         'fingerprint'}}) limits it to those changed."""
         show = self.db.get(series_id)
         if not show:
+            return
+        kodi.cursor.execute('SELECT 1 FROM tvshowlinkpath WHERE idShow = ? AND idPath = ?',
+                            (show['kodi_id'], show['kodi_path_id']))
+        if kodi.cursor.fetchone() is None:
+            # The show's Kodi row is gone, or another show's now (Kodi hands a
+            # freed id on): the episodes would be hidden, or join that show.
+            # The next sync writes the show again, then its episodes.
+            self.log('Season %s of %s waits: its show has no Kodi row of its own' % (season_number, series_id))
+            self.db.forget_shows([series_id])
             return
         path = mapping.show_path(series_id)
         season_id = self._season_id(kodi, series_id, season_number)
@@ -933,9 +1003,9 @@ class Syncer(object):
             file_id = kodi.add_file(filename, show['kodi_path_id'], fields['date_added'])
             if row.get('kodi_file_id') and row['kodi_file_id'] != file_id:
                 kodi.remove_file(row['kodi_file_id'])
-            kodi_id = row.get('kodi_id') or self._existing(kodi, 'episode', 'idEpisode', file_id) \
-                or kodi.new_id('episode', 'idEpisode')
-            self.added_or_removed |= not row.get('kodi_id')
+            kodi_id = self._own(kodi, 'episode', row.get('kodi_id'), (file_id, row.get('kodi_file_id'))) \
+                or self._existing(kodi, 'episode', 'idEpisode', file_id) or kodi.new_id('episode', 'idEpisode')
+            self.added_or_removed |= kodi_id != row.get('kodi_id')
             people = mapping.people(episode, self.port)
             rating_id = kodi.set_rating(kodi_id, 'episode', mapping.ratings(episode, self.rating_order))
             unique_id = kodi.set_unique_ids(kodi_id, 'episode', mapping.unique_ids(episode))
@@ -953,25 +1023,34 @@ class Syncer(object):
             self.db.put(content_id=content_id, kind='episode', library_id=show['library_id'], parent_id=series_id,
                         season_number=season_number, kodi_id=kodi_id, kodi_file_id=file_id,
                         kodi_path_id=show['kodi_path_id'],
-                        fingerprint=card['fingerprint'] if card else None,
+                        fingerprint=card['fingerprint'] if card else row.get('fingerprint'),
                         state=mapping.state_fingerprint(episode))
             self._save_art(content_id, remote_art)
-            self.touched.add(('episode', kodi_id))
+            self.touched.add(('episode', kodi_id, show['kodi_id']))
         self.changed = True
 
     def _remove_episode(self, kodi, row):
-        if row.get('kodi_id'):
-            kodi.remove_episode(row['kodi_id'], row['kodi_file_id'])
+        self._remove_episode_row(kodi, row)
         self.db.remove(row['content_id'])
         self.changed = self.added_or_removed = self.rewrote = True
 
+    def _remove_episode_row(self, kodi, row):
+        if row.get('kodi_id'):
+            if self._own(kodi, 'episode', row['kodi_id'], (row['kodi_file_id'],)):
+                kodi.remove_episode(row['kodi_id'], row['kodi_file_id'])
+            else:  # its Kodi row is another title's now: only its own file goes
+                kodi.remove_file(row['kodi_file_id'])
+
     def _remove_show(self, kodi, row):
         for child in self.db.children(row['content_id']):
-            if child['kind'] == 'episode' and child.get('kodi_id'):
-                kodi.remove_episode(child['kodi_id'], child['kodi_file_id'])
+            if child['kind'] == 'episode':
+                self._remove_episode_row(kodi, child)
             self.db.remove(child['content_id'])
         if row.get('kodi_id'):
-            kodi.remove_show(row['kodi_id'], row.get('kodi_path_id'))
+            if self._own(kodi, 'tvshow', row['kodi_id'], path_id=row.get('kodi_path_id')):
+                kodi.remove_show(row['kodi_id'], row.get('kodi_path_id'))
+            elif row.get('kodi_path_id'):  # its Kodi row is another show's now
+                kodi.remove_path_if_unused(row['kodi_path_id'])
         self.db.remove(row['content_id'])
         self.changed = self.added_or_removed = self.rewrote = True
 
@@ -991,8 +1070,9 @@ class Syncer(object):
         if previous == signature and self.added_or_removed == structural:
             self.changed = changed
 
-    def resync_item(self, content_id, library_id=None):
-        """Rewrite one title after Silo reports it changed."""
+    def resync_item(self, content_id, library_id=None, excluded=()):
+        """Rewrite one title after Silo reports it changed (not one of a
+        library the sync leaves out: excluded, as for sync)."""
         try:
             item = self.client.item(content_id)
         except ApiError as error:
@@ -1004,13 +1084,13 @@ class Syncer(object):
         kind = item.get('type')
         row = self.db.get(content_id) or {}
         if kind == 'movie':
-            library = self.library_by_id(library_id or row.get('library_id'))
+            library = self.library_by_id(library_id or row.get('library_id'), excluded)
             if library:
                 with self.quiet_unless_shown_changed(content_id, mapping.details_fingerprint(item)):
                     with self.writing() as kodi:
                         self.write_movie(kodi, item, library)
         elif kind == 'series':
-            library = self.library_by_id(library_id or row.get('library_id'))
+            library = self.library_by_id(library_id or row.get('library_id'), excluded)
             if library:
                 seasons = self.client.seasons(content_id)
                 numbers = [s['season_number'] for s in seasons if s.get('season_number') is not None]
@@ -1024,7 +1104,7 @@ class Syncer(object):
                         self.resync_season(content_id, number, episodes[number])
         elif kind == 'episode' and item.get('series_id'):
             if not self.db.get(item['series_id']):
-                self.resync_item(item['series_id'], library_id)
+                self.resync_item(item['series_id'], library_id, excluded)
             else:
                 self.resync_season(item['series_id'], item.get('season_number'))
 
@@ -1055,6 +1135,7 @@ class Syncer(object):
 
     def apply_states(self, pairs):
         """pairs: [(sync row, card or item)] whose watch state changed."""
+        shows = {}
         for batch in chunks(pairs, 100):
             with self.writing() as kodi:
                 for row, source in batch:
@@ -1068,7 +1149,7 @@ class Syncer(object):
                         continue
                     kodi.set_play_state(row['kodi_file_id'], count, resume, total, last)
                     self.changed = True
-                    self.touched.add((row['kind'], row.get('kodi_id')))
+                    self.touched.add(self._title(row, shows))
 
     def refresh_state(self, content_id):
         """Re-read one title's watch state after Silo reports a change."""
@@ -1123,11 +1204,11 @@ class Syncer(object):
             newest = newest or stamp
             content_id = watch.get('media_item_id') or entry.get('content_id')
             latest.setdefault(content_id, stamp)  # the first one seen is the latest
-        pairs = []
+        pairs, shows = [], {}
         for content_id, stamp in latest.items():
             row = self.db.get(content_id)
             if row and row['kind'] in ('movie', 'episode') and row.get('kodi_file_id'):
-                pairs.append((row['kodi_file_id'], mapping.kodi_datetime(stamp), (row['kind'], row.get('kodi_id'))))
+                pairs.append((row['kodi_file_id'], mapping.kodi_datetime(stamp), self._title(row, shows)))
         updated = 0
         for batch in chunks(pairs, 200):
             with self.writing() as kodi:
@@ -1147,6 +1228,36 @@ class Syncer(object):
         kodi.cursor.execute('SELECT %s FROM %s WHERE idFile = ?' % (column, table), (file_id,))
         found = kodi.cursor.fetchone()
         return found[0] if found else None
+
+    def _own(self, kodi, kind, kodi_id, files=(), path_id=None):
+        """kodi_id, the Kodi id recorded for a title, while Kodi's row with it
+        is still the title's (a film's or episode's holds one of its files, a
+        show's is linked to its folder) or is gone (written again with it);
+        None once another title has it, as Kodi hands a freed id to the next
+        title added: writing it would overwrite that title, deleting it
+        would take it out of Kodi."""
+        if not kodi_id:
+            return None
+        if kind == 'tvshow':
+            kodi.cursor.execute('SELECT EXISTS (SELECT 1 FROM tvshow WHERE idShow = ?), '
+                                'EXISTS (SELECT 1 FROM tvshowlinkpath WHERE idShow = ? AND idPath = ?)',
+                                (kodi_id, kodi_id, path_id))
+            exists, linked = kodi.cursor.fetchone()
+            return kodi_id if linked or not exists else None
+        table, column = ('movie', 'idMovie') if kind == 'movie' else ('episode', 'idEpisode')
+        kodi.cursor.execute('SELECT idFile FROM %s WHERE %s = ?' % (table, column), (kodi_id,))
+        found = kodi.cursor.fetchone()
+        return kodi_id if found is None or found[0] in files else None
+
+    def _title(self, row, shows):
+        """A title as the service's details cache knows it (touched): an
+        episode with its show's Kodi id, so only that show is forgotten with
+        it. shows ({series id: Kodi id}) saves looking a show up twice."""
+        if row['kind'] != 'episode':
+            return row['kind'], row.get('kodi_id')
+        if row['parent_id'] not in shows:
+            shows[row['parent_id']] = (self.db.get(row['parent_id']) or {}).get('kodi_id')
+        return 'episode', row.get('kodi_id'), shows[row['parent_id']]
 
     def _show_for_path(self, kodi, path_id):
         kodi.cursor.execute('SELECT idShow FROM tvshowlinkpath WHERE idPath = ?', (path_id,))

@@ -42,12 +42,16 @@ COLUMNS = ('content_id', 'kind', 'library_id', 'parent_id', 'season_number', 'ko
 class SyncDB(object):
     """Thread-safe: one connection, one lock. Writes commit immediately,
     except inside batch(): a sync writes a batch of titles and commits them
-    once (each commit, even in WAL mode, cost the SHIELD's storage time)."""
+    once (each commit, even in WAL mode, cost the SHIELD's storage time).
+    Other threads' writes while a batch is open share its transaction, so
+    they commit with it; if it fails they're made again after its rollback."""
 
     def __init__(self, folder):
         self.path = os.path.join(folder, 'silokodi.db')
         self._lock = threading.RLock()
-        self._batching = 0
+        self._batching = 0  # batches open, on any thread
+        self._thread = threading.local()  # .batches: this thread's open batches
+        self._others = []  # (many, sql, args) other threads wrote while a batch was open
         self.damaged = None  # why a damaged database was set aside at start, if one was
         try:
             self._conn = self._connect(check=True)
@@ -103,6 +107,7 @@ class SyncDB(object):
         hand their Kodi ids to the next titles, which then overwrite each other."""
         with self._lock:
             self._batching += 1
+            self._thread.batches = getattr(self._thread, 'batches', 0) + 1
         failed = False
         try:
             yield self
@@ -112,11 +117,34 @@ class SyncDB(object):
         finally:
             with self._lock:
                 self._batching -= 1
+                self._thread.batches -= 1
                 if not self._batching:
+                    others, self._others = self._others, []
                     if failed:
                         self._conn.rollback()
+                        self._replay(others)
                     else:
                         self._conn.commit()
+
+    def _replay(self, others):
+        """Make again the writes other threads made while a batch that failed
+        was open (the art the relay fetched, the service's saved values): its
+        rollback undid them too."""
+        try:
+            for many, sql, args in others:
+                (self._conn.executemany if many else self._conn.execute)(sql, args)
+            self._conn.commit()
+        except sqlite3.Error:
+            self._conn.rollback()
+
+    def _run(self, sql, args=(), many=False):
+        """Run a write, with the lock held. Inside another thread's open
+        batch it is noted, to be made again if that batch fails."""
+        if many:
+            args = list(args)
+        (self._conn.executemany if many else self._conn.execute)(sql, args)
+        if self._batching and not getattr(self._thread, 'batches', 0):
+            self._others.append((many, sql, args))
 
     def close(self):
         with self._lock:
@@ -128,7 +156,7 @@ class SyncDB(object):
 
     def _write(self, sql, args=()):
         with self._lock:
-            self._conn.execute(sql, args)
+            self._run(sql, args)
             self._commit()
 
     # ----- items -----
@@ -141,10 +169,24 @@ class SyncDB(object):
         rows = self._query('SELECT * FROM items WHERE kind = ? AND kodi_id = ?', (kind, kodi_id))
         return rows[0] if rows else None
 
+    def show_of(self, episode_kodi_id):
+        """The Kodi id of the show of the episode with this Kodi id, or None."""
+        rows = self._query("SELECT s.kodi_id FROM items AS e JOIN items AS s ON s.content_id = e.parent_id "
+                           "WHERE e.kind = 'episode' AND e.kodi_id = ? LIMIT 1", (episode_kodi_id,))
+        return rows[0]['kodi_id'] if rows else None
+
     def items(self, kind, library_id=None):
         if library_id is None:
             return self._query('SELECT * FROM items WHERE kind = ?', (kind,))
         return self._query('SELECT * FROM items WHERE kind = ? AND library_id = ?', (kind, library_id))
+
+    def content_ids(self, kind, library_id):
+        """Just the content ids of a library's items of a kind: finding the
+        ones gone from Silo needs no more. 30,000 episodes' full records
+        held 18.6 MB; their ids, 2.1 MB."""
+        with self._lock:
+            return [row[0] for row in self._conn.execute(
+                'SELECT content_id FROM items WHERE kind = ? AND library_id = ?', (kind, library_id))]
 
     def counts(self):
         """{kind: how many} for every kind of item synced."""
@@ -170,8 +212,8 @@ class SyncDB(object):
     def set_fingerprints(self, pairs):
         """[(content_id, fingerprint)], in one commit."""
         with self._lock:
-            self._conn.executemany('UPDATE items SET fingerprint = ? WHERE content_id = ?',
-                                   [(fingerprint, content_id) for content_id, fingerprint in pairs])
+            self._run('UPDATE items SET fingerprint = ? WHERE content_id = ?',
+                      [(fingerprint, content_id) for content_id, fingerprint in pairs], many=True)
             self._commit()
 
     def forget_fingerprints(self):
@@ -180,15 +222,15 @@ class SyncDB(object):
 
     def remove(self, content_id):
         with self._lock:
-            self._conn.execute('DELETE FROM items WHERE content_id = ?', (content_id,))
-            self._conn.execute('DELETE FROM art WHERE content_id = ?', (content_id,))
+            self._run('DELETE FROM items WHERE content_id = ?', (content_id,))
+            self._run('DELETE FROM art WHERE content_id = ?', (content_id,))
             self._commit()
 
     def clear(self):
         with self._lock:
-            self._conn.execute('DELETE FROM items')
-            self._conn.execute('DELETE FROM art')
-            self._conn.execute('DELETE FROM meta')
+            self._run('DELETE FROM items')
+            self._run('DELETE FROM art')
+            self._run('DELETE FROM meta')
             self._commit()
 
     # ----- artwork -----
@@ -199,10 +241,9 @@ class SyncDB(object):
         shows it (Relay.fetch_art)."""
         with self._lock:
             if keep_prefix:
-                self._conn.execute('DELETE FROM art WHERE substr(content_id, 1, ?) != ?',
-                                   (len(keep_prefix), keep_prefix))
+                self._run('DELETE FROM art WHERE substr(content_id, 1, ?) != ?', (len(keep_prefix), keep_prefix))
             else:
-                self._conn.execute('DELETE FROM art')
+                self._run('DELETE FROM art')
             self._commit()
 
     def set_art(self, content_id, urls):
@@ -211,9 +252,9 @@ class SyncDB(object):
         holds the old one in its cache under the same local address."""
         with self._lock:
             before = dict(self._conn.execute('SELECT kind, url FROM art WHERE content_id = ?', (content_id,)))
-            self._conn.execute('DELETE FROM art WHERE content_id = ?', (content_id,))
-            self._conn.executemany('INSERT INTO art(content_id, kind, url) VALUES (?, ?, ?)',
-                                   [(content_id, kind, url) for kind, url in urls.items()])
+            self._run('DELETE FROM art WHERE content_id = ?', (content_id,))
+            self._run('INSERT INTO art(content_id, kind, url) VALUES (?, ?, ?)',
+                      [(content_id, kind, url) for kind, url in urls.items()], many=True)
             self._commit()
         return [kind for kind, url in urls.items()
                 if before.get(kind) and unsigned(before[kind]) != unsigned(url)]
@@ -221,6 +262,29 @@ class SyncDB(object):
     def forget_kodi_row(self, content_id):
         """A title with no Kodi row of its own: the next sync writes it, with a new one."""
         self._write('UPDATE items SET kodi_id = NULL, fingerprint = NULL WHERE content_id = ?', (content_id,))
+
+    def drop_duplicate_seasons(self):
+        """Delete each season:<series>:<n> record of a season also recorded
+        under Silo's id (same show and number), and returns how many: the
+        same Kodi row recorded twice, which let a show's write delete the
+        row through one record while the other still named it."""
+        with self._lock:
+            ids = [row[0] for row in self._conn.execute(
+                "SELECT content_id FROM items AS dup WHERE kind = 'season' AND substr(content_id, 1, 7) = 'season:' "
+                "AND EXISTS (SELECT 1 FROM items AS own WHERE own.kind = 'season' AND own.parent_id = dup.parent_id "
+                "AND own.season_number IS dup.season_number AND substr(own.content_id, 1, 7) != 'season:')")]
+            self._run('DELETE FROM items WHERE content_id = ?', [(i,) for i in ids], many=True)
+            self._run('DELETE FROM art WHERE content_id = ?', [(i,) for i in ids], many=True)
+            self._commit()
+        return len(ids)
+
+    def forget_shows(self, series_ids):
+        """Clear these shows' fingerprints and their episodes', so the next
+        sync writes them all again."""
+        with self._lock:
+            self._run('UPDATE items SET fingerprint = NULL WHERE content_id = ? OR parent_id = ?',
+                      [(series_id, series_id) for series_id in series_ids], many=True)
+            self._commit()
 
     def forget_titles(self):
         """Clear films' and shows' fingerprints (not episodes'), so the next

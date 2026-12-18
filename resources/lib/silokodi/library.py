@@ -19,17 +19,21 @@ SHOW_FIELDS = ['title', 'plot', 'year', 'rating', 'ratings', 'genre', 'mpaa', 'a
                'studio', 'episode', 'watchedepisodes', 'cast']
 
 
-def details_of(kind, kodi_id, shows=None):
+def details_of(kind, kodi_id, shows=None, extra=()):
     """(details, show) for a movie, episode or show in Kodi's library; show is
-    an episode's show (mpaa, genre, ratings), read once per `shows` dict."""
+    an episode's show (mpaa, genre, ratings), read once per `shows` dict.
+    extra: more of Kodi's fields for the title, read in the same call (an
+    info page's writers and countries) rather than in a second one."""
+    def fields(usual):
+        return usual + [field for field in extra if field not in usual]
     if kind == 'movie':
-        details = (kodi.jsonrpc('VideoLibrary.GetMovieDetails', movieid=kodi_id, properties=MOVIE_FIELDS)
+        details = (kodi.jsonrpc('VideoLibrary.GetMovieDetails', movieid=kodi_id, properties=fields(MOVIE_FIELDS))
                    or {}).get('moviedetails')
     elif kind == 'episode':
-        details = (kodi.jsonrpc('VideoLibrary.GetEpisodeDetails', episodeid=kodi_id, properties=EPISODE_FIELDS)
-                   or {}).get('episodedetails')
+        details = (kodi.jsonrpc('VideoLibrary.GetEpisodeDetails', episodeid=kodi_id,
+                                properties=fields(EPISODE_FIELDS)) or {}).get('episodedetails')
     else:
-        details = (kodi.jsonrpc('VideoLibrary.GetTVShowDetails', tvshowid=kodi_id, properties=SHOW_FIELDS)
+        details = (kodi.jsonrpc('VideoLibrary.GetTVShowDetails', tvshowid=kodi_id, properties=fields(SHOW_FIELDS))
                    or {}).get('tvshowdetails')
     if not details:
         return None, None
@@ -91,16 +95,26 @@ class DetailsCache(object):
                 self.dirty = True
         return found
 
-    def forget(self, kind, kodi_id):
+    def forget(self, kind, kodi_id, show_id=None):
+        """Drop a title's details. A show's watched count follows its
+        episodes: an episode's show goes too, show_id (from the add-on's
+        records) or the cached episode's, or every show when neither is
+        known. Only a change marks the cache for saving."""
         with self.lock:
-            gone = self.titles.pop((kind, kodi_id), None)
-            # A show's watched count follows its episodes: forget the episode's
-            # show (any show, if the episode wasn't cached).
-            show_id = ((gone or {}).get('details') or {}).get('tvshowid') if kind == 'episode' else None
-            for key in [key for key in self.titles if key[0] == 'tvshow']:
-                if kind == 'episode' and (show_id is None or key[1] == show_id):
+            entry = self.titles.pop((kind, kodi_id), None)
+            dropped = entry is not None
+            if kind == 'episode':
+                ids = set(i for i in (show_id, ((entry or {}).get('details') or {}).get('tvshowid'))
+                          if i is not None)
+                if ids:
+                    shows = [('tvshow', i) for i in ids if ('tvshow', i) in self.titles]
+                else:
+                    shows = [key for key in self.titles if key[0] == 'tvshow']
+                for key in shows:
                     del self.titles[key]
-            self.dirty = True
+                dropped = dropped or bool(shows)
+            if dropped:
+                self.dirty = True
 
     def clear(self):
         with self.lock:
