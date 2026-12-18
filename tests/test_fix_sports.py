@@ -5,6 +5,8 @@ import pytest
 
 from resources.lib.silokodi import cameras, house, iplayer, kodi, sportshub
 
+TV_CHANNELS = sportshub.tv_channels  # the real one: the hub fixture stands in for it
+
 GRID = 'http://cams:8098/grid.ts'
 
 
@@ -98,7 +100,7 @@ def test_the_panel_fetches_one_still_at_a_time(monkeypatch):
     monkeypatch.setattr(kodi, 'setting', lambda key: '')
     started, release = [], threading.Event()
 
-    def slow(prefix, camera, cached=False):  # the server holding a first still
+    def slow(prefix, camera, cached=False, with_age=True):  # the server holding a first still
         started.append(prefix)
         release.wait(5)
     cams = cameras.Cameras(monitor=Monitor(12, clock))  # three seconds of looks
@@ -423,14 +425,14 @@ def test_one_gather_at_a_time(monkeypatch):
 def hub(monkeypatch, tmp_path):
     """gather()'s surroundings: no channels on, no teams; the playlist's reads counted."""
     import xbmc
-    from resources.lib.silokodi import plugin, tvrows
+    from resources.lib.silokodi import tvrows
     monkeypatch.setattr(kodi, 'profile_dir', lambda: str(tmp_path))
     monkeypatch.setattr(kodi, 'setting', lambda key: '')
     monkeypatch.setattr(kodi, 'addon_data_dir', lambda: str(tmp_path))
     monkeypatch.setattr(kodi, 'clock', lambda moment: '15:00')
     monkeypatch.setattr(xbmc, 'getInfoLabel', lambda label: '', raising=False)
-    monkeypatch.setattr(plugin, 'playing_channel', lambda: None)
-    monkeypatch.setattr(plugin, 'tv_channels', lambda fields=None: [])
+    monkeypatch.setattr(tvrows, 'playing_channel', lambda: None)
+    monkeypatch.setattr(sportshub, 'tv_channels', lambda: [])
     monkeypatch.setattr(tvrows, 'load_reminders', lambda path=None: [])
     monkeypatch.setattr(tvrows, 'sources', lambda folder: ('http://playlist/live.m3u', 'http://playlist/epg.xml'))
     reads, guides = [], []
@@ -606,7 +608,7 @@ def test_the_camera_list_again_sets_nothing(writes, monkeypatch):
     listed['cameras'] = listed['cameras'][:1]  # the garage's camera gone
     cams.refresh_list(force=True)
     assert props['cam.count'] == '1' and 'cam.2.name' not in props
-    assert {key for key, _ in made[first:]} == {'cam.count', 'cam.2.id', 'cam.2.name', 'cam.2.kind'}
+    assert {key for key, _ in made[first:]} == {'cam.count', 'cam.2.id', 'cam.2.name'}
 
 
 def test_multiviews_poll_sets_nothing_while_nothing_changes(writes, monkeypatch):
@@ -704,3 +706,49 @@ def test_the_next_matchs_day_in_full(monkeypatch):
             'home_big': '', 'away_big': '', 'competition': 'Premier League', 'venue': "St James' Park",
             'channel': '', 'reminded': '', 'live': '', 'watch': '', 'remind': ''}
     assert sportshub.next_match(card, start - 86400)['next.when'] == 'Saturday 5 December  ·  15:00'
+
+
+def test_the_sports_pass_reads_kodis_channels_without_the_plugin(hub, monkeypatch):
+    import sys
+    import resources.lib.silokodi as package
+    asked = []
+    monkeypatch.setattr(kodi, 'jsonrpc', lambda method, **params: asked.append((method, params)) or {})
+    monkeypatch.setattr(sportshub, 'tv_channels', TV_CHANNELS)  # not the fixture's stand-in
+    # As if nothing had loaded the plugin yet (a from-import finds the package's attribute too).
+    monkeypatch.delitem(sys.modules, 'resources.lib.silokodi.plugin', raising=False)
+    monkeypatch.delattr(package, 'plugin', raising=False)
+    sportshub.gather()
+    assert 'resources.lib.silokodi.plugin' not in sys.modules
+    assert ('PVR.GetChannels', {'channelgroupid': 'alltv', 'properties': sportshub.CHANNEL_FIELDS}) in asked
+    assert 'broadcastnext' in sportshub.CHANNEL_FIELDS
+
+
+# ----- values nothing reads -----
+
+def test_the_lists_counts_go_to_the_log_not_the_skin(writes, monkeypatch):
+    props, made = writes
+    found = sportshub.values({'title': ''}, [], [], 'Premier League', [{'rank': '1', 'name': 'Arsenal'}], [])
+    monkeypatch.setattr(sportshub, 'gather', lambda online=True: dict(found))
+    logged = []
+    monkeypatch.setattr(kodi, 'log', logged.append)
+    sportshub.publish()
+    assert props['hub.table.1.name'] == 'Arsenal' and not [key for key, _ in made if key.endswith('.count')]
+    assert logged[-1].startswith('Sports Hub: on TV 0, fixtures 0, results 0, table 1, highlights 0')
+
+
+def test_the_match_centre_publishes_only_what_the_skin_reads(monkeypatch):
+    from resources.lib.silokodi import matchcentre
+    values = matchcentre.summary_values({})
+    assert (values['home_lineup'], values['lineups_out']) == ('', '')
+    assert not {'away_lineup', 'ev.count', 'stat.count', 'stat.1.home_share'} & set(values)
+    # The lineups: the home side's first, then both.
+    monkeypatch.setattr(matchcentre, 'lines', lambda roster, formation: [[{'no': '1', 'name': 'G', 'off': ''}]]
+                        if roster else [])
+    sides = [{'homeAway': 'home', 'team': {'id': 'H'}}, {'homeAway': 'away', 'team': {'id': 'A'}}]
+    answer = {'header': {'competitions': [{'competitors': sides}]},
+              'rosters': [{'team': {'id': 'H'}, 'roster': [{'starter': True}]}]}
+    values = matchcentre.summary_values(answer)
+    assert (values['home_lineup'], values['lineups_out']) == ('1', '')
+    answer['rosters'].append({'team': {'id': 'A'}, 'roster': [{'starter': True}]})
+    values = matchcentre.summary_values(answer)
+    assert (values['home_lineup'], values['lineups_out']) == ('1', '1')

@@ -179,16 +179,6 @@ def episodes():
     return found
 
 
-def highlights():
-    """Each match's highlights, newest first."""
-    return [i for i in episodes() if i['match']]
-
-
-def programmes():
-    """The full Match of the Day programmes, newest first."""
-    return [i for i in episodes() if not i['match']]
-
-
 def day_name(day, today=None):
     """'Today', 'Yesterday', 'Sat 22 Nov'; '' for no day."""
     return '' if day is None else dates.recent_day(day, today or datetime.date.today(), dates.short_day)

@@ -10,14 +10,14 @@ Sports button (open_hub(full)), the viewer's next match beside it. Its tabs:
 - Fixtures: the viewer's teams' next matches (ESPN), each's channel once the
   guide lists it; OK sets or removes its reminder, or watches it when on.
 - Results: the viewer's teams' last matches (the add-on's TV teams setting),
-  newest first; the score stays hidden until OK on it (the skin's).
+  newest first, with their scores.
 - Table: the league of the viewer's first team that has one, theirs marked.
 - Highlights: my teams' only: the TV page's BBC iPlayer highlights (the
-  service's) and the club's own YouTube highlights (CLUB_YOUTUBE).
+  service's) and the club's own YouTube highlights (club_highlights).
 
 ESPN's public site API (no key) gives the scores, results and tables. Its
 answers are kept in the profile (CACHE) for the TTLs below, so the panel
-opens with what was known and catches up after. open() publishes the
+opens with what was known and catches up after. open_hub() publishes the
 panel's values (silokodi.hub.*) and opens it; the service republishes them
 every REFRESH seconds while it's open (publish)."""
 import json
@@ -565,7 +565,7 @@ def fixture_cards(found, shows, by_name, reminded, now):
         on = fixture['start'] <= now and bool(ids)
         reminder = tvrows.reminded_near(fixture['start'], reminded)
         cards.append({
-            'title': title, 'start': fixture['start'], 'date': day_text(fixture['when']),
+            'title': title, 'start': fixture['start'],
             'time': kodi.clock(fixture['start']),
             'competition': fixture['competition'], 'venue': fixture['venue'], 'channel': names[0] if names else '',
             'home': fixture['home']['name'], 'away': fixture['away']['name'],
@@ -651,7 +651,6 @@ def next_match(card, now, match=None):
     playing = match.get('state') in ('in', 'post')
     facts = [card['venue'], countdown(card['start'], now), 'Lineups are in' if match.get('lineups') else '']
     return {'next.title': ('%s %s %s' % (card['home'], match['score'], card['away'])) if playing else card['title'],
-            'next.home': card['home'], 'next.away': card['away'],
             'next.home_badge': card['home_big'], 'next.away_badge': card['away_big'],
             'next.competition': card['competition'],
             'next.heading': ('Full time' if match['state'] == 'post' else 'Live now') if playing else 'Next match',
@@ -666,8 +665,8 @@ def next_match(card, now, match=None):
             'next.centre_label': 'Match centre' if playing else 'Match preview'}
 
 
-NEXT_FIELDS = ('title', 'home', 'away', 'home_badge', 'away_badge', 'competition', 'heading', 'state', 'versus', 'when',
-               'facts', 'channel', 'reminded', 'live', 'watch', 'remind', 'centre', 'centre_label')
+NEXT_FIELDS = ('title', 'home_badge', 'away_badge', 'competition', 'heading', 'state', 'versus', 'when', 'facts',
+               'channel', 'reminded', 'live', 'watch', 'remind', 'centre', 'centre_label')
 NEAR = 90 * 60  # the next match's summary is asked for this long before kick-off (lineups), and while it's on
 MATCH_TTL = 30  # while it's on: its score, clock and scorers (and from kick-off, till ESPN says it's on)
 MATCH_TTL_BEFORE = 300  # before kick-off: whether the lineups are in
@@ -950,9 +949,11 @@ def highlights():
     return found
 
 
-LIVE_FIELDS = ('title', 'sub', 'channel', 'logo', 'picture', 'tag', 'progress', 'score', 'clock', 'reminded', 'play')
-FIXTURE_FIELDS = ('title', 'date', 'time', 'competition', 'home', 'away', 'home_badge', 'away_badge', 'line',
-                  'reminded', 'live', 'play', 'centre', 'start')
+# The cards' values Skyline reads (its build_hub.py and build_sports.py); a fixture's play, live,
+# reminded and start are the match centre's too (matchcentre.open_match).
+LIVE_FIELDS = ('title', 'sub', 'logo', 'picture', 'tag', 'progress', 'score', 'clock', 'reminded', 'play')
+FIXTURE_FIELDS = ('time', 'home', 'away', 'home_badge', 'away_badge', 'line', 'reminded', 'live', 'play', 'centre',
+                  'start')
 RESULT_FIELDS = ('date', 'competition', 'line', 'home', 'away', 'home_badge', 'away_badge', 'score', 'outcome',
                  'centre')
 TABLE_FIELDS = ('rank', 'name', 'badge', 'played', 'gd', 'points', 'mine')
@@ -961,7 +962,8 @@ HIGHLIGHT_FIELDS = ('title', 'sub', 'picture', 'play', 'percent')
 
 def values(header, live, done, league, rows, clips, coming=(), upcoming=None, photo='', badge=''):
     """Every silokodi.hub.* value: each list's places, empty past its cards;
-    upcoming: the next match's (next_match())."""
+    upcoming: the next match's (next_match()). And each list's count, for the
+    log only: publish_gathered takes them out (the skin reads none)."""
     out = dict(header)
     out.update(upcoming or next_match(None, 0))
     for name, cards, fields, most in (('live', live, LIVE_FIELDS, LIVE), ('fx', coming, FIXTURE_FIELDS, FIXTURES),
@@ -1073,12 +1075,23 @@ def main_team(named):
     return next(((name, team) for name, team in named if team.get('league')), ('', None))
 
 
+# What gather asks Kodi of each TV channel. Asked here, as the plugin's tv_channels
+# does, so the service's pass doesn't load the plugin module for it.
+CHANNEL_FIELDS = ['channelnumber', 'icon', 'broadcastnow', 'hidden', 'broadcastnext']
+
+
+def tv_channels():
+    """Kodi's TV channels, with what's on now and next."""
+    return (kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=CHANNEL_FIELDS)
+            or {}).get('channels') or []
+
+
 def gather(online=True):
     """The panel's values (values()), from Kodi's guide, the playlist's
     groups and ESPN (kept answers only, offline)."""
     import os
     import xbmc
-    from . import channels, plugin, tvrows
+    from . import channels, tvrows
     now = int(time.time())
     store = Store(os.path.join(kodi.profile_dir(), CACHE), now, online=online)
     teams = with_chosen(load_team(os.path.join(kodi.profile_dir(), TEAM_FILE)),
@@ -1086,8 +1099,8 @@ def gather(online=True):
     scores = Scores(store)
     # The match playing.
     title = tvrows.clean(tvrows.without_marks(xbmc.getInfoLabel('VideoPlayer.Title')))
-    playing = plugin.playing_channel()
-    found = plugin.tv_channels(plugin.CHANNEL_FIELDS + ['broadcastnext'])
+    playing = tvrows.playing_channel()
+    found = tv_channels()
     on = next(((c.get('broadcastnow') or {}) for c in found if c.get('channelid') == playing), {})
     start = channels.utc_seconds(on['starttime']) if on.get('starttime') else 0
     stop = channels.utc_seconds(on['endtime']) if on.get('endtime') else 0
@@ -1180,14 +1193,14 @@ def publish_gathered(online):
     except Exception as error:  # the panel keeps what it had
         kodi.log_warning('Sports Hub: %s' % error)
         return
+    counts = tuple(found.pop(name + '.count') for name in ('live', 'fx', 'result', 'table', 'hl'))  # the log's
     changed = 0
     for key, value in found.items():
         if kodi.get_property('hub.' + key) != value:
             kodi.set_property('hub.' + key, value)
             changed += 1
     kodi.log('Sports Hub: on TV %s, fixtures %s, results %s, table %s, highlights %s (%d values changed%s) in %.1f s' % (
-        found['live.count'], found['fx.count'], found['result.count'], found['table.count'], found['hl.count'], changed,
-        '' if online else ', kept only', time.time() - started))
+        counts + (changed, '' if online else ', kept only', time.time() - started)))
 
 
 def open_hub(full=False):

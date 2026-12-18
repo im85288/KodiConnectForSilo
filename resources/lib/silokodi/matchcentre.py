@@ -134,8 +134,9 @@ def stat_values(team):
 
 
 def stats(boxscore, home_id, away_id):
-    """[{'label', 'home', 'away', 'home_share', 'away_share'}]: the shares as
-    percentages of the two together (the skin's bars)."""
+    """[{'label', 'home', 'away', 'away_share', 'home_rest'}]: the away side's
+    share as a percentage of the two together, and the rest of the home
+    side's bar (the skin's bars)."""
     teams = {str((t.get('team') or {}).get('id')): stat_values(t) for t in (boxscore or {}).get('teams') or []}
     home, away = teams.get(home_id), teams.get(away_id)
     if not home or not away:
@@ -150,7 +151,6 @@ def stats(boxscore, home_id, away_id):
             continue
         total = a + b
         found.append({'label': label, 'home': home[name] + unit, 'away': away[name] + unit,
-                      'home_share': str(round(100 * a / total)) if total else '0',
                       'away_share': str(round(100 * b / total)) if total else '0',
                       # The home bar fills from the middle: the skin draws its rest from the left.
                       'home_rest': str(100 - round(100 * a / total)) if total else '100'})
@@ -365,6 +365,7 @@ def summary_values(answer):
                       (status.get('displayClock') or (status.get('type') or {}).get('shortDetail') or '') if state == 'in'
                       else 'Kick-off ' + kick_off(competition.get('date')).split('·')[-1].strip()),
            'score': '%s – %s' % (home.get('score') or '0', away.get('score') or '0') if state != 'pre' else ''}
+    has_lineup = {}
     for side, record, team_id in (('home', home, home_id), ('away', away, away_id)):
         team = record.get('team') or {}
         roster = rosters.get(team_id) or {}
@@ -372,7 +373,7 @@ def summary_values(answer):
         out[side + '_badge'] = logo(((team.get('logos') or [{}])[0]).get('href'))
         out[side + '_formation'] = roster.get('formation') or ''
         found = lines(roster.get('roster'), roster.get('formation'))
-        out[side + '_lineup'] = '1' if found else ''
+        has_lineup[side] = bool(found)
         out[side + '_lines'] = str(len(found) - 1) if found else ''  # the outfield lines: the skin spaces them
         for line in range(LINES + 1):
             players = found[line] if line < len(found) else []
@@ -388,15 +389,13 @@ def summary_values(answer):
     rows = stats(answer.get('boxscore'), home_id, away_id)
     for n in range(1, len(STATS) + 1):
         row = rows[n - 1] if n <= len(rows) else {}
-        for field in ('label', 'home', 'away', 'home_share', 'away_share', 'home_rest'):
+        for field in ('label', 'home', 'away', 'away_share', 'home_rest'):
             out['stat.%d.%s' % (n, field)] = row.get(field, '')
     events = timeline(key_events, home_id)
     for n in range(1, EVENTS + 1):
         event = events[n - 1] if n <= len(events) else {}
         for field in ('minute', 'side', 'kind', 'text'):
             out['ev.%d.%s' % (n, field)] = event.get(field, '')
-    out['ev.count'] = str(len(events))
-    out['stat.count'] = str(len(rows))
     for side, team_id in (('home', home_id), ('away', away_id)):
         rows = form(answer.get('lastFiveGames'), team_id)
         for n in range(1, FORM + 1):
@@ -408,7 +407,9 @@ def summary_values(answer):
         row = rows[n - 1] if n <= len(rows) else {}
         for field in ('line', 'home', 'away', 'home_badge', 'away_badge', 'score'):
             out['h2h.%d.%s' % (n, field)] = row.get(field, '')
-    out['lineups_out'] = '1' if out['home_lineup'] and out['away_lineup'] else ''
+    # The Lineups tab shows its pitch on the home side's (the away side's comes with it).
+    out['home_lineup'] = '1' if has_lineup['home'] else ''
+    out['lineups_out'] = '1' if has_lineup['home'] and has_lineup['away'] else ''
     out['tbl'], rows = table(answer.get('standings'), (home_id, away_id))
     for n in range(1, TABLE + 1):
         row = rows[n - 1] if n <= len(rows) else {}
@@ -469,13 +470,12 @@ def fpl_news():
 
 
 def open_match(event_id, card=''):
-    """The match centre for ESPN's event: its values, scores hidden, then the
-    window. card: the Sports page's fixture card it's opened from ('fx.2',
+    """The match centre for ESPN's event: its values, then the window.
+    card: the Sports page's fixture card it's opened from ('fx.2',
     the hub's values), whose OK (watch, or set or remove the reminder) the
     centre's button runs."""
     import xbmc
     kodi.set_property('mc.event', event_id)
-    kodi.set_property('mc.shown', '')
     for field in ('play', 'live', 'reminded', 'start'):
         kodi.set_property('mc.' + field, kodi.get_property('hub.%s.%s' % (card, field)) if card else '')
     started = time.time()

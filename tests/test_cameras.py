@@ -148,12 +148,12 @@ def test_a_grid_playing_without_its_page_is_stopped(cams, monkeypatch):
 
 def test_the_stop_of_what_a_camera_replaced_is_not_its_own(cams):
     cams.play('garage')
-    assert cams.played[-1] == ('rtsp://garage', False) and cams.props['cam.playing'] == 'garage'
+    assert cams.played[-1] == ('rtsp://garage', False) and cams.ours['id'] == 'garage'
     cams.stopped()  # the grid it replaced stopping
     assert cams.ours and cams.ours['id'] == 'garage'
     cams.av_started('rtsp://garage')
     cams.stopped()  # Back: its own
-    assert cams.ours is None and 'cam.playing' not in cams.props
+    assert cams.ours is None
 
 
 def test_doorbell_from_the_panel_puts_back_what_was_playing(cams, monkeypatch):

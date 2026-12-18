@@ -22,9 +22,9 @@ its file (.../live.m3u), so there's no setting.
 - Home properties for the skin: silokodi.mv.on (the server has Multiview, so the
   TV page's button shows; asked at start and every CHECK_EVERY), .count (2-4,
   else empty), .shape
-  (side2..side4, spot2..spot4), .layout (side or spotlight), .most, .sound
+  (side2..side4, spot2..spot4), .layout (side or spotlight), .sound
   (the tile heard, from 1), .live (the picture is up), .note (what's happening,
-  or why there's no picture), and silokodi.mv.<n>.name / .now / .logo.
+  or why there's no picture), and silokodi.mv.<n>.name / .logo / .down.
 
 The picture plays through inputstream.ffmpegdirect in timeshift mode, as the
 playlist's channels do: a change of channels, layout or Spotlight's big tile
@@ -336,12 +336,10 @@ class Multiview(object):
         count = len(self.tiles) if len(self.tiles) >= 2 else 0
         layout = status.get('layout') if status.get('layout') in LAYOUTS else 'side'
         values = {'mv.count': str(count) if count else '', 'mv.shape': shape(layout, count), 'mv.layout': layout,
-                  'mv.most': str(status.get('tiles') or ''),
                   'mv.sound': str(int(status.get('audio') or 0) + 1) if count else ''}
         for n in range(1, MOST + 1):
             tile = self.tiles[n - 1] if n <= count else {}
             values['mv.%d.name' % n] = tile.get('name', '')
-            values['mv.%d.now' % n] = tile.get('now', '')
             values['mv.%d.logo' % n] = tile.get('logo', '')
         self.shown.update(values)
         self.publish_down(status)

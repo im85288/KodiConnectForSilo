@@ -7,7 +7,7 @@ makes a live grid of them all as one video (/grid.ts: Kodi plays one video at
 a time), keeps a still of each, and passes on the doorbell's rings.
 
 - The cameras are Home properties for the skin: silokodi.cam.count, and
-  silokodi.cam.<n>.id / .name / .kind / .image for n = 1, 2...
+  silokodi.cam.<n>.id / .name / .image / .age for n = 1, 2...
 - The Cameras page (Skyline's window PAGE) plays the grid in its video window,
   not full screen: the page draws each camera's name and the focus over its
   tile. Until the grid's picture comes (silokodi.cam.grid_live), the tiles
@@ -161,7 +161,6 @@ class Cameras(object):
             camera = cameras[n - 1] if n <= len(cameras) else None
             values['cam.%d.id' % n] = camera['id'] if camera else ''
             values['cam.%d.name' % n] = camera['name'] if camera else ''
-            values['cam.%d.kind' % n] = camera.get('kind', '') if camera else ''
         values['cam.count'] = str(len(cameras)) if cameras else ''
         if recent is not None or not cameras:
             for slot, text in recent_texts(recent, time.time()).items():
@@ -218,7 +217,8 @@ class Cameras(object):
                 pass
         return path, age
 
-    def show_still(self, prefix, camera, cached=False):
+    def show_still(self, prefix, camera, cached=False, with_age=True):
+        """with_age: its age too (the page's tiles show it; the panel doesn't)."""
         path, age = self.fetch_still(camera, cached)
         if path is None:
             return
@@ -226,7 +226,8 @@ class Cameras(object):
         if shown and shown != path:
             kodi.set_property(prefix + '.prev', shown)
         kodi.set_property(prefix + '.image', path)
-        kodi.set_property(prefix + '.age', age_text(age))
+        if with_age:
+            kodi.set_property(prefix + '.age', age_text(age))
 
     # ----- the service's threads -----
 
@@ -269,7 +270,7 @@ class Cameras(object):
 
     def door_still(self, door):
         try:
-            self.show_still('cam.door', door)
+            self.show_still('cam.door', door, with_age=False)
         finally:
             self.door_fetching = False
 
@@ -354,7 +355,6 @@ class Cameras(object):
         item.setPath(self.grid_address())
         item.getVideoInfoTag().setTitle(kodi.string(30289))
         kodi.clear_property('cam.grid_live')
-        kodi.clear_property('cam.playing')
         self.ours = {'kind': 'grid', 'id': '', 'file': self.grid_address(), 'at': time.time(), 'started': False}
         kodi.log('Cameras: the grid')
         xbmc.Player().play(self.grid_address(), item, windowed=True)
@@ -418,7 +418,6 @@ class Cameras(object):
         item.setPath(camera['live'])
         tag = item.getVideoInfoTag()
         tag.setTitle(camera['name'])
-        kodi.set_property('cam.playing', camera['id'])
         kodi.clear_property('cam.grid_live')
         self.ours = {'kind': 'camera', 'id': camera['id'], 'file': camera['live'], 'at': time.time(), 'started': False}
         kodi.log('Cameras: %s live%s' % (camera['name'], ', then back to %s' % self.came_back['label']
@@ -449,7 +448,6 @@ class Cameras(object):
 
     def done(self, put_back):
         self.ours = None
-        kodi.clear_property('cam.playing')
         kodi.clear_property('cam.grid_live')
         was, self.came_back = self.came_back, None
         if was and put_back:
