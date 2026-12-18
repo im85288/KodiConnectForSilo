@@ -586,13 +586,24 @@ def restart_choices(found, watched, now, earlier=None):
     return out[:RESTART_CARDS]
 
 
+# ended_before's answers by (channel id, start). The row is rebuilt each
+# minute, and for a programme's first RESTART_AFTER the answer never changes:
+# reading the channel's whole guide each time meant, around the hour, every
+# catch-up channel's guide each minute for five minutes.
+_ended = {}
+
+
 def ended_before(channel, start):
     """The channel's programme that ended as the one on now started (Kodi's
-    guide), for restart_choices; None if the guide has a gap there."""
-    return next((b for b in channels.channel_broadcasts(channel) if abs(b['end'] - start) <= 60), None)
+    guide), for restart_choices; None if the guide has a gap there. Read
+    once per programme (_ended)."""
+    key = (channel['channelid'], start)
+    if key not in _ended:
+        _ended[key] = next((b for b in channels.channel_broadcasts(channel) if abs(b['end'] - start) <= 60), None)
+    return _ended[key]
 
 
-RESTART_FIELDS = ('title', 'started', 'thumb', 'logo', 'plot', 'minutes', 'length', 'quality', 'live', 'channelid', 'start')
+RESTART_FIELDS = ('title', 'started', 'thumb', 'logo', 'plot', 'length', 'quality', 'live', 'channelid', 'start')
 
 
 def restart_cards(now=None):
@@ -601,6 +612,8 @@ def restart_cards(now=None):
     once, where a plugin listing took about 5 s to arrive."""
     from . import tvrows
     now = now or time.time()
+    for key in [key for key in list(_ended) if now - key[1] >= RESTART_AFTER]:
+        _ended.pop(key, None)  # past the programme's first minutes: never asked again
     uhd = kodi.get_property('tv.uhd')  # tvrows.playlist_uhd's "|name|name|"
     cards = []
     for channel, on, start, end in restart_choices(tv_channels(CHANNEL_FIELDS + ['hasarchive']),
@@ -608,8 +621,7 @@ def restart_cards(now=None):
         cards.append({'title': tvrows.without_marks(on.get('title') or ''),
                       'started': 'Started at %s' % kodi.clock(start),
                       'thumb': on.get('thumbnail') or '', 'logo': channel.get('icon') or '',
-                      'plot': on.get('plot') or '', 'minutes': str(int((end - start) // 60)),
-                      'length': tvrows.length(end - start),
+                      'plot': on.get('plot') or '', 'length': tvrows.length(end - start),
                       'quality': 'UHD' if '|%s|' % (channel.get('label') or '') in uhd else 'HD',
                       'live': '1' if channels.is_live(on.get('genre')) else '',
                       'channelid': str(channel['channelid']), 'start': str(int(start))})

@@ -46,6 +46,7 @@ def test_the_playing_channel_is_tvrows_own(monkeypatch):
 
 def test_the_programme_just_ended_comes_from_the_channels_guide(monkeypatch):
     start = 1_800_000_000
+    monkeypatch.setattr(plugin, '_ended', {})
     guide = [{'title': 'Earlier', 'starttime': guide_time(start - 7200), 'endtime': guide_time(start - 3600)},
              {'title': 'Just ended', 'starttime': guide_time(start - 3600), 'endtime': guide_time(start + 30)},
              {'title': 'On now', 'starttime': guide_time(start), 'endtime': guide_time(start + 3600)}]
@@ -58,3 +59,32 @@ def test_the_programme_just_ended_comes_from_the_channels_guide(monkeypatch):
     assert plugin.ended_before({'channelid': 9}, start)['title'] == 'Just ended'
     assert asked == [('PVR.GetBroadcasts', 9)]
     assert plugin.ended_before({'channelid': 9}, start + 600) is None  # a gap in the guide
+
+
+def test_the_restart_row_reads_a_channels_guide_once_per_programme(monkeypatch):
+    """The service rebuilds the row each minute; the programme that ended as
+    the one on now started can't change, so its guide is read once."""
+    start = 1_800_000_000
+    monkeypatch.setattr(plugin, '_ended', {})
+    reads = []
+
+    def jsonrpc(method, **params):
+        if method == 'PVR.GetBroadcasts':
+            reads.append(params['channelid'])
+            return {'broadcasts': [{'title': 'Before', 'starttime': guide_time(start - 3600),
+                                    'endtime': guide_time(start)}]}
+        if method == 'PVR.GetChannels':
+            return {'channels': [{'channelid': 9, 'label': 'Sky Sports', 'hasarchive': True, 'channelnumber': 1,
+                                  'broadcastnow': {'title': 'Now', 'starttime': guide_time(start),
+                                                   'endtime': guide_time(start + 3600)}}]}
+        return {}
+    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
+    monkeypatch.setattr(kodi, 'get_property', lambda key: '')
+    monkeypatch.setattr(plugin.channels, 'last_watched', lambda: {})
+    for minute in range(5):
+        cards = plugin.restart_cards(now=start + 60 * minute + 1)
+        assert [card['title'] for card in cards] == ['Before']
+    assert reads == [9]
+    assert 'minutes' not in cards[0]  # Skyline no longer shows it
+    assert [card['title'] for card in plugin.restart_cards(now=start + plugin.RESTART_AFTER + 1)] == ['Now']
+    assert plugin._ended == {}  # past the programme's first minutes: forgotten
