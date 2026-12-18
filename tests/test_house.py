@@ -25,8 +25,7 @@ def test_the_panel_s_text(monkeypatch):
     clock(monkeypatch)
     out = house.texts(VALUES, 'http://192.168.1.49:8098', NOW)
     assert (out['battery'], out['battery.sub']) == ('59%', 'Discharging 1.3 kW')
-    assert (out['now'], out['now.sub']) == ('1.3 kW', 'Battery · 34.9p/kWh')
-    assert (out['today'], out['water'], out['water.sub']) == ('£2.95', '43°', 'Running low')
+    assert out['heating.sub2'] == 'Hot water 43° · low'
     assert (out['outside'], out['outside.sub']) == ('7°', 'Cloudy · 7° / 6°')
     assert out['outside.line'] == '7° Cloudy'  # the Cameras page's strip
     assert (out['car'], out['car.sub']) == ('93%', '201 mi · Not plugged in')
@@ -41,7 +40,7 @@ def test_charging_the_car_and_the_battery(monkeypatch):
                   house=dict(VALUES['house'], grid=3.1),
                   car=dict(VALUES['car'], charging='charging', ends=NOW + 3600 * 14 - 16 * 60, plug='EV Connected'))
     out = house.texts(values, '', NOW)
-    assert out['battery.sub'] == 'Charging 2.5 kW' and out['now.sub'].startswith('Grid')
+    assert out['battery.sub'] == 'Charging 2.5 kW' and out['flow.grid'] == 'in'
     assert out['car.sub'] == 'Charging to 100% · done 05:30' and out['car.picture'] == ''
 
 
@@ -49,7 +48,7 @@ def test_a_free_session_on_now_or_later(monkeypatch):
     clock(monkeypatch)
     later = dict(VALUES, free_session={'start': NOW + 2 * 86400 - 2 * 3600 - 46 * 60, 'end': NOW + 2 * 86400 - 3600 - 46 * 60})
     out = house.texts(later, '', NOW)
-    assert (out['free'], out['free.sub']) == ('Sat 13:00', 'Until 14:00')
+    assert out['free'] == 'Sat 13:00'
     on = dict(VALUES, free_session={'start': NOW - 600, 'end': NOW + 14 * 60})
     assert house.texts(on, '', NOW)['free'] == 'Now'
 
@@ -89,12 +88,8 @@ def test_predbats_plan_on_the_page(monkeypatch):
     out = house.texts(values, '', NOW)
     assert (out['plan.now'], out['plan.now.kind'], out['plan.now.sub']) == ('Demand', 'demand', 'Falling · until 23:30')
     assert (out['plan.next'], out['plan.next.sub'], out['plan.next.sub2']) == ('Charge', '23:30 → 02:00', 'To 94% at 6.6p')
-    assert out['plan.steps'] == '23:30  Charge to 94%     Fri 02:00  Hold     Fri 18:00  Export to 33%'
-    assert (out['bill'], out['bill.sub'], out['bill.sub2']) == ('£2.55', 'Tomorrow £2.80', 'Spent so far £2.95')
-    assert out['plan.lowest'] == 'Lowest 7% · Fri 23:30' and out['rates'] == '34.9p in · 13.97p out'
-    assert [out['t%d' % n] for n in (0, 3, 9)] == ['15:00', 'Fri', '18:00']
+    assert out['plan.lowest'] == 'Lowest 7% · Fri 23:30'
     assert out['battery.sub'] == 'Out 1.3 kW · 3 h left' and out['battery.level'] == '59'
-    assert (out['energy'], out['energy.sub'], out['energy.sub2']) == ('29.3 kWh', 'Solar 2.3 of 2.7 kWh', '68% self-powered')
     assert (out['heating'], out['heating.sub']) == ('2.0 kW', 'Heat pump 438 W · ×4.6')
     assert out['heating.sub2'] == 'Hot water 43° · low' and out['alerts'] == 'Freezer door open'
 
@@ -107,19 +102,13 @@ def test_the_next_step_from_a_charge(monkeypatch):
     assert (out['plan.next'], out['plan.next.kind'], out['plan.next.sub2']) == ('Hold', 'hold', 'Keep 94%')
 
 
-def test_the_weather_on_the_page_and_the_chart(monkeypatch):
+def test_the_weather_on_the_page(monkeypatch):
     clock(monkeypatch)
-    weather = dict(VALUES['weather'], condition='partlycloudy', sunrise=hour(8, 28, 1), sunset=hour(15, 39, 1),
-                   hourly=[{'at': hour(18), 'condition': 'rainy', 'temp': 6.0},
-                           {'at': hour(12, 0, 1), 'condition': 'partlycloudy', 'temp': 9.0},
-                           {'at': hour(21, 0, 1), 'condition': 'partlycloudy', 'temp': 4.0}])
+    weather = dict(VALUES['weather'], condition='partlycloudy', sunrise=hour(8, 28, 1), sunset=hour(15, 39, 1))
     out = house.texts(dict(VALUES, weather=weather, plan=PLAN), '', NOW)
     assert out['outside.icon'] == '29'  # 15:46: after sunset, the moon
     assert out['sky'] == 'partly-night'
-    assert (out['w0'], out['wt0']) == ('30', '7°')  # 15:00, gone: now's weather, before sunset
-    assert (out['w1'], out['wt1']) == ('11', '6°')  # 18:00, rain
-    assert (out['w7'], out['wt7']) == ('30', '9°')  # Fri 12:00, the sun
-    assert (out['w9'], out['w4']) == ('', '')       # no forecast within 1.5 h
+    assert out['outside.line'] == '7° Partly cloudy'
 
 
 def test_the_sky_behind_the_page():

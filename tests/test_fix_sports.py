@@ -167,3 +167,60 @@ def test_rings_go_on_after_an_answer_that_isnt_expected(monkeypatch):
     monkeypatch.setattr(cams, 'get', get)
     cams.watch_rings()
     assert len(warnings) == 1 and rings == ['front-door']
+
+
+# ----- the Home page: only what Skyline shows -----
+
+def test_the_home_page_publishes_only_what_skyline_shows(monkeypatch):
+    import time
+    monkeypatch.setattr(house.kodi, 'clock', lambda moment: time.strftime('%H:%M', time.localtime(moment)))
+    now = time.mktime((2026, 12, 17, 15, 46, 0, 0, 0, -1))
+    values = {'battery': {'percent': 59.0, 'power': 1.29}, 'house': {'load': 1.29, 'grid': 0.0, 'rate': 34.9,
+                                                                     'cost_today': 295.0},
+              'plan': {'bill': {'today': 2.55, 'tomorrow': 2.8}, 'chart': {'start': now, 'picture': '/home/plan.png'},
+                       'steps': [{'kind': 'demand', 'start': now, 'end': now + 3600}]},
+              'weather': {'temp': 7.0, 'condition': 'rainy', 'hourly': [{'at': now + 3600, 'condition': 'rainy'}]},
+              'free_session': {'start': now + 86400, 'end': now + 90000}, 'water': {'temp': 43.0}}
+    out = house.texts(values, '', now)
+    assert set(out) == set(house.FIELDS)
+    gone = {'now', 'today', 'water', 'rates', 'bill', 'plan.steps', 'plan.on', 'power', 'energy', 'free.sub',
+            'heating.sub3', 't0', 'w0', 'wt0', 'plan.picture'}
+    assert not gone & set(out)
+    assert out['free'] == 'Fri 15:46' and out['plan.now'] == 'Demand'
+
+
+def test_the_old_chart_pictures_go_once(monkeypatch, tmp_path):
+    folder = tmp_path / house.OLD_CHARTS
+    folder.mkdir()
+    (folder / 'plan-1765984500.png').write_bytes(b'png')
+    (folder / 'plan-1765984800.png.part').write_bytes(b'pn')
+    house.remove_old_charts(str(tmp_path))
+    assert not folder.exists()
+    house.remove_old_charts(str(tmp_path))  # gone already: nothing to do
+    folder.mkdir()
+    (folder / 'notes.txt').write_text('mine')
+    (folder / 'plan-1.png').write_bytes(b'png')
+    house.remove_old_charts(str(tmp_path))
+    assert [p.name for p in folder.iterdir()] == ['notes.txt']  # only the charts
+
+
+def test_the_home_page_asks_and_tidies_once(monkeypatch, tmp_path):
+    (tmp_path / house.OLD_CHARTS).mkdir()
+    monkeypatch.setattr(house.kodi, 'profile_dir', lambda: str(tmp_path))
+    monkeypatch.setattr(house.kodi, 'setting', lambda key: 'http://cams:8098' if key == 'cameras_server' else '')
+    props, asked = {}, []
+    monkeypatch.setattr(house.kodi, 'set_property', lambda key, value: props.__setitem__(key, value))
+    monkeypatch.setattr(house.kodi, 'clock', lambda moment: '15:46')
+    import requests
+
+    class Response(object):
+        status_code = 200
+
+        def json(self):
+            return {'battery': {'percent': 59.0}, 'plan': {'chart': {'picture': '/home/plan.png?v=1'}}}
+    monkeypatch.setattr(requests, 'get', lambda url, timeout=None: asked.append(url) or Response())
+    home = house.House()
+    home.ask()
+    assert asked == ['http://cams:8098/home.json']  # never the chart
+    assert props['house.battery'] == '59%' and props['house.on'] == '1' and 'house.plan.picture' not in props
+    assert not (tmp_path / house.OLD_CHARTS).exists()
