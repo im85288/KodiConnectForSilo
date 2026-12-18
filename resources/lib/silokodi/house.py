@@ -22,13 +22,19 @@ FIELDS = ('battery', 'battery.sub', 'battery.level', 'now', 'now.sub', 'today', 
           'plan.next.sub', 'plan.next.sub2', 'bill', 'bill.sub', 'bill.sub2', 'plan.lowest', 'plan.steps',
           'plan.on', 'power', 'power.sub', 'power.sub2', 'power.sub3', 'energy', 'energy.sub', 'energy.sub2',
           'energy.sub3', 'energy.sub4', 'heating', 'heating.sub', 'heating.sub2', 'heating.sub3', 'heating.sub4',
-          'alerts', 'outside.icon') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
+          'alerts', 'outside.icon', 'sky') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
 CHART_DIR = 'house'
 # Home Assistant's conditions as the skin's weather icons (Kodi's weather codes: media/weather/small/N.png),
 # (day, night) where they differ.
 ICONS = {'clear-night': '31', 'cloudy': '26', 'fog': '20', 'hail': '18', 'lightning': '4', 'lightning-rainy': '4',
          'partlycloudy': ('30', '29'), 'pouring': '12', 'rainy': '11', 'snowy': '16', 'snowy-rainy': '5',
          'sunny': ('32', '31'), 'windy': '24', 'windy-variant': '24', 'exceptional': 'na'}
+# Home Assistant's conditions as Skyline's weather backgrounds (media/silo/sky/<sky>-day|night.jpg,
+# tools/make_sky.py); anything else, cloud.
+SKIES = {'sunny': 'clear', 'clear-night': 'clear', 'partlycloudy': 'partly', 'windy': 'partly',
+         'windy-variant': 'partly', 'cloudy': 'cloudy', 'exceptional': 'cloudy', 'rainy': 'rain',
+         'pouring': 'pouring', 'lightning': 'storm', 'lightning-rainy': 'storm', 'hail': 'storm',
+         'snowy': 'snow', 'snowy-rainy': 'snow', 'fog': 'fog'}
 # Predbat's plan kinds (dmb home.py's kind_of), in Predbat's words.
 KINDS = {'charge': 'Charge', 'hold': 'Hold', 'export': 'Export', 'demand': 'Demand'}
 SMALL = 0.05  # kW below which a flow counts as none
@@ -156,6 +162,15 @@ def daytime(moment, sunrise, sunset):
     return of_day(sunrise) <= of_day(moment) < of_day(sunset)
 
 
+def sky(condition, moment, weather):
+    """The Home page's background for the weather now: its sky by day or by night
+    ("rain-day", "clear-night"); '' without a condition (the page's plain dark)."""
+    if not condition:
+        return ''
+    night = condition == 'clear-night' or not daytime(moment, weather.get('sunrise'), weather.get('sunset'))
+    return '%s-%s' % (SKIES.get(condition, 'cloudy'), 'night' if night else 'day')
+
+
 def icon(condition, moment, weather):
     found = ICONS.get(condition or '')
     if isinstance(found, tuple):
@@ -271,6 +286,7 @@ def texts(values, server='', now=None):
             if weather.get('high') is not None and weather.get('low') is not None else ''
         out['outside.sub'] = ' · '.join(p for p in (condition, span) if p)
         out['outside.icon'] = icon(weather.get('condition'), now, weather)
+        out['sky'] = sky(weather.get('condition'), now, weather)
     session = values.get('free_session')
     if session:
         if session['start'] <= now:

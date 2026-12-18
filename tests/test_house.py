@@ -114,7 +114,18 @@ def test_the_weather_on_the_page_and_the_chart(monkeypatch):
                            {'at': hour(21, 0, 1), 'condition': 'partlycloudy', 'temp': 4.0}])
     out = house.texts(dict(VALUES, weather=weather, plan=PLAN), '', NOW)
     assert out['outside.icon'] == '29'  # 15:46: after sunset, the moon
+    assert out['sky'] == 'partly-night'
     assert (out['w0'], out['wt0']) == ('30', '7°')  # 15:00, gone: now's weather, before sunset
     assert (out['w1'], out['wt1']) == ('11', '6°')  # 18:00, rain
     assert (out['w7'], out['wt7']) == ('30', '9°')  # Fri 12:00, the sun
     assert (out['w9'], out['w4']) == ('', '')       # no forecast within 1.5 h
+
+
+def test_the_sky_behind_the_page():
+    weather = {'sunrise': None, 'sunset': None}
+    noon = time.mktime((2026, 12, 18, 12, 0, 0, 0, 0, -1))
+    assert house.sky('rainy', noon, weather) == 'rain-day'
+    assert house.sky('clear-night', noon, weather) == 'clear-night'
+    assert house.sky('lightning-rainy', noon + 8 * 3600, weather) == 'storm-night'
+    assert house.sky('something-new', noon, weather) == 'cloudy-day'
+    assert house.sky('', noon, weather) == ''
