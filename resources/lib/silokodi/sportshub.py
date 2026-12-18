@@ -22,6 +22,7 @@ panel's values (silokodi.hub.*) and opens it; the service republishes them
 every REFRESH seconds while it's open (publish)."""
 import json
 import re
+import threading
 import time
 
 from . import fileio, kodi, mapping
@@ -57,6 +58,9 @@ SPACE = ' '  # between a score's numbers and its dash (en space reads well on TV
 # On TV's matches to come: a fixture's title ("Napoli v AC Milan", "Rams @
 # 49ers", "Columbus at NY Rangers"), not the live shows between ("Ref Watch").
 MATCH_TITLE = re.compile(r'\s(v\.?|vs\.?|@|at)\s', re.I)
+# A title ESPN's scoreboard (football's) could score: MATCH_TITLE's but the US "at"
+# ("Live at Five" isn't a match).
+SCORED_TITLE = re.compile(r'\s(v\.?|vs\.?|@)\s', re.I)
 
 
 def fetch(url, **params):
@@ -87,11 +91,14 @@ class Store(object):
 
     def answer(self, key, ttl, url, parse, **params):
         """What parse makes of ESPN's answer for url (kept as key: only that,
-        ESPN's answers are 100s of KB), asked again after ttl; the kept one
-        while ESPN fails, or None."""
+        ESPN's answers are 100s of KB), asked again after ttl (seconds, or
+        ttl(the kept value) for one that depends on it); the kept one while
+        ESPN fails, or None."""
         kept = self.data.setdefault('answers', {}).get(key)
         if kept and 'value' not in kept:  # kept by an earlier version: asked again
             kept = None
+        if callable(ttl):
+            ttl = ttl(kept.get('value') if kept else None)
         fresh = kept and self.now - kept.get('at', 0) < ttl
         if fresh or not self.online or self.now < self.data.get('paused_until', 0):
             return kept.get('value') if kept else None
@@ -207,7 +214,11 @@ def events(scoreboard):
 
 def event_for(title, found):
     """The scoreboard's event a programme's title is ("Newcastle United v
-    Chelsea"): both its teams' words in the title; None if none or not sure."""
+    Chelsea"): both its teams' words in the title; None if none or not sure.
+    A title that can't be a match's (SCORED_TITLE) never looks at found: a
+    Scores asks ESPN only then."""
+    if not SCORED_TITLE.search(title or ''):
+        return None
     said = words(title)
     matches = [e for e in found if said & set(e['home_words']) and said & set(e['away_words'])]
     return matches[0] if len(matches) == 1 else None
@@ -215,6 +226,20 @@ def event_for(title, found):
 
 def scoreboard_events(store):
     return store.answer('scores', SCORES_TTL, API + 'site/v2/sports/soccer/all/scoreboard', events) or []
+
+
+class Scores(object):
+    """ESPN's scoreboard (scoreboard_events), asked for the first time it's
+    looked through: only for a title that could be a match (event_for), and
+    most of the day nothing on is one."""
+
+    def __init__(self, store):
+        self.store, self.found = store, None
+
+    def __iter__(self):
+        if self.found is None:
+            self.found = scoreboard_events(self.store)
+        return iter(self.found)
 
 
 def goals(side):
@@ -638,7 +663,19 @@ def next_match(card, now, match=None):
 NEXT_FIELDS = ('title', 'home', 'away', 'home_badge', 'away_badge', 'competition', 'heading', 'state', 'versus', 'when',
                'facts', 'channel', 'reminded', 'live', 'watch', 'remind', 'centre', 'centre_label')
 NEAR = 90 * 60  # the next match's summary is asked for this long before kick-off (lineups), and while it's on
-MATCH_TTL = 30
+MATCH_TTL = 30  # while it's on: its score, clock and scorers (and from kick-off, till ESPN says it's on)
+MATCH_TTL_BEFORE = 300  # before kick-off: whether the lineups are in
+MATCH_TTL_AFTER = 3600  # once it's over: the score won't change
+
+
+def match_ttl(match, start, now):
+    """How long the next match's summary is kept, by what it said (match_state's)."""
+    state = (match or {}).get('state')
+    if state == 'post':
+        return MATCH_TTL_AFTER
+    if state == 'pre' and now < start:
+        return MATCH_TTL_BEFORE
+    return MATCH_TTL
 
 
 def near_match(store, card, now):
@@ -647,7 +684,8 @@ def near_match(store, card, now):
     from . import matchcentre
     if not card or not card.get('id') or now < card['start'] - NEAR:
         return None
-    return store.answer('match.%s' % card['id'], MATCH_TTL, matchcentre.SUMMARY, match_state, event=card['id'])
+    return store.answer('match.%s' % card['id'], lambda match: match_ttl(match, card['start'], now),
+                        matchcentre.SUMMARY, match_state, event=card['id'])
 
 
 def playing_header(title, start, stop, scores):
@@ -1044,7 +1082,7 @@ def gather(online=True):
     store = Store(os.path.join(kodi.profile_dir(), CACHE), now, online=online)
     teams = with_chosen(load_team(os.path.join(kodi.profile_dir(), TEAM_FILE)),
                         tvrows.team_names(kodi.setting('tv_teams')))
-    scores = scoreboard_events(store)
+    scores = Scores(store)
     # The match playing.
     title = tvrows.clean(tvrows.without_marks(xbmc.getInfoLabel('VideoPlayer.Title')))
     playing = plugin.playing_channel()
@@ -1054,17 +1092,25 @@ def gather(online=True):
     stop = channels.utc_seconds(on['endtime']) if on.get('endtime') else 0
     header = {'title': title, 'channel': xbmc.getInfoLabel('VideoPlayer.ChannelName'),
               'clock': playing_header(title, start, stop, scores)}
-    groups, text = {}, ''
     playlist, guide = tvrows.sources(kodi.addon_data_dir())
-    if playlist:
-        try:
-            text = tvrows.read(playlist, timeout=5).decode('utf-8', 'replace')
-            groups = tvrows.all_groups(text)
-        except Exception as error:  # On TV: fixtures' titles only, then
-            kodi.log_warning('Sports Hub: playlist: %s' % error)
+    read = []  # the playlist's text, read at most once a pass and only when needed
+
+    def playlist_text():
+        if not read:
+            read.append('')
+            if playlist:
+                try:
+                    read[0] = tvrows.read(playlist, timeout=5).decode('utf-8', 'replace')
+                except Exception as error:  # On TV: fixtures' titles only, then
+                    kodi.log_warning('Sports Hub: playlist: %s' % error)
+        return read[0]
+    # The channels' groups: the service's (the TV page's last read of the playlist), else
+    # read here (the plugin's run, or before the TV page has been shown).
+    groups = dict(tvrows.GROUPS) or tvrows.all_groups(playlist_text())
 
     def read_guide():
         try:
+            text = playlist_text() if guide else ''
             return guide_sport(now, groups, tvrows.playlist_names(text), guide) if text and guide else None
         except Exception as error:  # what's on now only, then
             kodi.log_warning('Sports Hub: guide: %s' % error)
@@ -1109,8 +1155,24 @@ def gather(online=True):
                   photo, team_badge(main))
 
 
+# One gather at a time: a slow one (the guide's read, a call failing after its timeout)
+# overlapped the service's next, both writing the profile's file.
+GATHERING = threading.Lock()
+
+
 def publish(online=True):
-    """Gather and set the panel's values, only those that changed."""
+    """Gather and set the panel's values, only those that changed; nothing
+    while another gather is on its way."""
+    if not GATHERING.acquire(False):
+        kodi.log_debug('Sports Hub: still gathering; this turn skipped')
+        return
+    try:
+        publish_gathered(online)
+    finally:
+        GATHERING.release()
+
+
+def publish_gathered(online):
     started = time.time()
     try:
         found = gather(online)

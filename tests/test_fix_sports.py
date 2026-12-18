@@ -3,7 +3,7 @@
 the Cameras page and the Home page."""
 import pytest
 
-from resources.lib.silokodi import cameras, house, iplayer, kodi
+from resources.lib.silokodi import cameras, house, iplayer, kodi, sportshub
 
 GRID = 'http://cams:8098/grid.ts'
 
@@ -337,3 +337,120 @@ def test_the_centre_publishes_its_kick_off():
     assert found['state'] == 'pre'
     assert found['kickoff'] == str(calendar.timegm((2026, 12, 20, 15, 0, 0)))
     assert matchcentre.summary_values({'header': {'competitions': [{}]}})['kickoff'] == ''
+
+
+# ----- the Sports page's 30-second pass -----
+
+
+class CountingStore(sportshub.Store):
+    """A Store in memory whose ESPN calls are counted, by address."""
+
+    def __init__(self, now, answers):
+        self.path, self.now, self.online = '', now, True
+        self.data, self.changed, self.asked = {}, False, []
+        self.answers = answers
+
+        def get(url, **params):
+            self.asked.append(url)
+            return self.answers(url, params) if callable(self.answers) else self.answers.get(url)
+        self.get = get
+
+
+def test_the_scoreboard_is_asked_for_only_for_a_match(monkeypatch):
+    monkeypatch.setattr(kodi, 'clock', lambda moment: '15:00')
+    scoreboard = {'events': []}
+    store = CountingStore(1000, {sportshub.API + 'site/v2/sports/soccer/all/scoreboard': scoreboard})
+    scores = sportshub.Scores(store)
+    assert sportshub.playing_header('Darts: World Championship', 0, 0, scores) == ''
+    assert sportshub.event_for('Live at Five', scores) is None
+    assert store.asked == []  # nothing on is a match: ESPN not asked
+    assert sportshub.event_for('Newcastle United v Chelsea', scores) is None
+    assert sportshub.event_for('Leeds v Wolves', scores) is None
+    assert len(store.asked) == 1  # once a pass
+
+
+def test_the_next_matchs_summary_is_kept_by_how_it_stands():
+    card = {'id': '401', 'start': 100000}
+    states = ['pre']
+
+    def answers(url, params):
+        return {'header': {'competitions': [{'status': {'type': {'state': states[0]}}, 'competitors': []}]}}
+    store = CountingStore(card['start'] - 3600, answers)
+    assert sportshub.near_match(store, card, store.now)['state'] == 'pre'
+    store.now += sportshub.MATCH_TTL_BEFORE - 1
+    sportshub.near_match(store, card, store.now)
+    assert len(store.asked) == 1  # before kick-off: five minutes
+    store.now += 1
+    sportshub.near_match(store, card, store.now)
+    assert len(store.asked) == 2
+    store.now = card['start'] + 5  # kick-off: ESPN asked again within 30 s, though it said pre
+    sportshub.near_match(store, card, store.now)
+    states[0] = 'in'
+    store.now += sportshub.MATCH_TTL
+    assert sportshub.near_match(store, card, store.now)['state'] == 'in' and len(store.asked) == 4
+    states[0] = 'post'
+    store.now += sportshub.MATCH_TTL
+    sportshub.near_match(store, card, store.now)
+    store.now += sportshub.MATCH_TTL_AFTER - 1
+    sportshub.near_match(store, card, store.now)
+    assert len(store.asked) == 5  # over: an hour
+
+
+def test_one_gather_at_a_time(monkeypatch):
+    import threading
+    started, release = [], threading.Event()
+
+    def gather(online=True):
+        started.append(online)
+        release.wait(5)
+        raise RuntimeError('stop here')
+    monkeypatch.setattr(sportshub, 'gather', gather)
+    monkeypatch.setattr(kodi, 'log_warning', lambda text: None)
+    monkeypatch.setattr(kodi, 'log_debug', lambda text: None)
+    first = threading.Thread(target=sportshub.publish)
+    first.start()
+    while not started:
+        pass
+    sportshub.publish()  # the service's next turn, the first still on its way
+    release.set()
+    first.join()
+    assert started == [True]
+    sportshub.publish()  # done: the next goes ahead
+    assert started == [True, True]
+
+
+@pytest.fixture
+def hub(monkeypatch, tmp_path):
+    """gather()'s surroundings: no channels on, no teams; the playlist's reads counted."""
+    import xbmc
+    from resources.lib.silokodi import plugin, tvrows
+    monkeypatch.setattr(kodi, 'profile_dir', lambda: str(tmp_path))
+    monkeypatch.setattr(kodi, 'setting', lambda key: '')
+    monkeypatch.setattr(kodi, 'addon_data_dir', lambda: str(tmp_path))
+    monkeypatch.setattr(kodi, 'clock', lambda moment: '15:00')
+    monkeypatch.setattr(xbmc, 'getInfoLabel', lambda label: '', raising=False)
+    monkeypatch.setattr(plugin, 'playing_channel', lambda: None)
+    monkeypatch.setattr(plugin, 'tv_channels', lambda fields=None: [])
+    monkeypatch.setattr(tvrows, 'load_reminders', lambda path=None: [])
+    monkeypatch.setattr(tvrows, 'sources', lambda folder: ('http://playlist/live.m3u', 'http://playlist/epg.xml'))
+    reads, guides = [], []
+    playlist = b'#EXTM3U\n#EXTINF:-1 group-title="Sky Sports",Sky Sports Main Event\nhttp://x/1.ts\n'
+    monkeypatch.setattr(tvrows, 'read', lambda location, timeout=60: reads.append(location) or playlist)
+    monkeypatch.setattr(sportshub, 'guide_sport', lambda now, groups, names, guide: guides.append(groups) or [])
+    monkeypatch.setattr(tvrows, 'GROUPS', {})
+    return reads, guides
+
+
+def test_the_pass_reads_the_playlist_only_when_the_guide_is_due(hub, monkeypatch):
+    from resources.lib.silokodi import tvrows
+    reads, guides = hub
+    monkeypatch.setattr(tvrows, 'GROUPS', {'Sky Sports Main Event': 'Sky Sports'})  # the service's
+    sportshub.gather()
+    sportshub.gather()  # 30 s on: the guide's kept GUIDE_TTL
+    assert reads == ['http://playlist/live.m3u'] and guides == [{'Sky Sports Main Event': 'Sky Sports'}]
+
+
+def test_without_the_services_groups_the_pass_reads_the_playlist_once(hub):
+    reads, guides = hub
+    sportshub.gather()  # the plugin's run: the groups from the playlist, read once for them and the guide
+    assert reads == ['http://playlist/live.m3u'] and guides == [{'Sky Sports Main Event': 'Sky Sports'}]
