@@ -13,7 +13,7 @@ the window; run() does the one chosen (OK on it: the plugin's option)."""
 import json
 import time
 
-from . import banner, fromstart, kodi
+from . import kodi
 
 WINDOW = 1181
 SLOTS = 6  # Skyline's options list holds as many
@@ -287,6 +287,9 @@ def note(when, startable, bbc):
 def open_for(name, start=None, recent='', now=None):
     """Open the panel for the channel's programme (start: when it started;
     None: the one on now). Whether it opened."""
+    # Here, not at the top: the panel opens for Silo titles too (Home's,
+    # the info page's Menu), which need neither.
+    from . import banner, fromstart
     now = now or time.time()
     channel = banner.shown_channel(name)
     show = fromstart.programme(banner.broadcasts(channel, now), start, now) if channel else None
@@ -333,6 +336,7 @@ def run(n):
         return run_silo(key, target)
     if target.get('kind') == 'request':
         return run_request(key, target)
+    from . import banner, fromstart  # a programme's actions (Live TV)
     if key == 'from_start':
         if fromstart.play(target['channel'], target['start']):
             xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)

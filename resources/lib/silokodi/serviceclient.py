@@ -12,14 +12,19 @@ except ImportError:  # pragma: no cover
     raise
 
 from . import kodi
-from .mapping import RELAY_PORT as DEFAULT_PORT
 
 
 def relay_port():
     try:
-        return kodi.setting_int('relay_port') or DEFAULT_PORT
+        port = kodi.setting_int('relay_port')
     except Exception:
-        return DEFAULT_PORT
+        port = 0
+    if port:
+        return port
+    # The setting's own default is the same port: mapping (a bigger module)
+    # loads only when it's missing.
+    from .mapping import RELAY_PORT
+    return RELAY_PORT
 
 
 def ask_service(path, timeout=75, **query):

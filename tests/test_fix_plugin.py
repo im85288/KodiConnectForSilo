@@ -336,3 +336,40 @@ def test_a_cards_menu_asks_silo_at_once_and_still_fails_as_one(monkeypatch):
     monkeypatch.setattr(commands.errors.kodi, 'string', lambda string_id: 'Silo had a problem (error %s).')
     assert commands.handle(service, 'card', {'type': 'movie', 'dbid': '3'}) == \
         {'error': 'Silo had a problem (error 503).'}
+
+
+# ----- Skyline's keys run without loading the plugin -----
+
+def run_default(monkeypatch, query):
+    """default.py as Kodi runs it, for a plugin call with this query (not
+    runpy, which puts the script's path in sys.argv[0], Kodi's plugin address)."""
+    import os
+    import sys
+    monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.kodiconnectforsilo/', '1', query])
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'default.py')
+    with open(path) as script:
+        exec(compile(script.read(), path, 'exec'), {'__name__': '__main__'})
+
+
+def test_skylines_keys_run_before_the_plugin_loads(monkeypatch):
+    from resources.lib.silokodi import context
+    ran, plugin_runs = [], []
+    monkeypatch.setitem(context.KEYS, 'homemenu', lambda: ran.append('homemenu'))
+    monkeypatch.setattr(context, 'list_info', lambda base: ran.append(('listinfo', base)))
+    monkeypatch.setattr(plugin, 'run', plugin_runs.append)
+    run_default(monkeypatch, '?mode=homemenu&key=menu')  # the keymap's own address
+    run_default(monkeypatch, '?mode=listinfo')
+    assert ran == ['homemenu', ('listinfo', 'plugin://plugin.video.kodiconnectforsilo/')] and plugin_runs == []
+    run_default(monkeypatch, '?mode=signin')
+    assert plugin_runs == [['plugin://plugin.video.kodiconnectforsilo/', '1', '?mode=signin']]
+
+
+def test_a_key_called_some_other_way_still_runs(monkeypatch):
+    from resources.lib.silokodi import context
+    assert context.key_mode(['plugin://x/', '1', '?mode=homeback']) == 'homeback'
+    assert context.key_mode(['plugin://x/', '1', '?key=menu&mode=homemenu']) == ''
+    assert context.key_mode(['plugin://x/', '1', '']) == '' and context.key_mode(['plugin://x/']) == ''
+    ran = []
+    monkeypatch.setitem(context.KEYS, 'homemenu', lambda: ran.append('homemenu'))
+    plugin.run(['plugin://plugin.video.kodiconnectforsilo/', '1', '?key=menu&mode=homemenu'])
+    assert ran == ['homemenu']

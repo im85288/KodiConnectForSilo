@@ -66,45 +66,11 @@ def run(argv):
     mode = params.get('mode')
     if mode == 'play':
         return play(handle, params, len(argv) > 3 and argv[3] == 'resume:true')
-    if mode == 'listmenu':
-        # Menu or long OK on Skyline's list pages: Browse, Search, Collection and
-        # the person page (zz_skyline_home.xml).
-        from .context import list_menu
-        return list_menu()
-    if mode == 'listinfo':
-        # Info on Skyline's Home, Movies, Series and list pages (zz_skyline_home.xml):
-        # Silo's info page, as OK opens it; Kodi's own Info opens its bare dialog
-        # for the lists filled from a path. Anything but a title: Kodi's Info.
-        from .context import focused_title
-        found = focused_title()
-        if not found:
-            xbmc.executebuiltin('Action(Info)')
-            return
-        if xbmc.getCondVisibility('Window.IsVisible(movieinformation)'):
-            # Over an info page (a person's titles): Kodi can't open a second one, so
-            # OK's own way, which closes both pages and notes the trail for Back.
-            xbmc.executebuiltin('Action(Select)')
-            return
-        what, kind, ident = found
-        if what == 'request':
-            return request_info(base, kind, ident)
-        return info(kind, ident)
-    if mode == 'homeplay':
-        # Skyline's Play/Pause key on Home, Movies and Series (zz_skyline_home.xml).
-        from .context import home_play
-        return home_play()
-    if mode == 'homeback':
-        # Back on Home (zz_skyline_home.xml): Skyline's TV page, past its preview.
-        from .context import home_back
-        return home_back()
-    if mode == 'infomenu':
-        # Menu or long OK on Skyline's info page (zz_skyline_home.xml).
-        from .context import info_menu
-        return info_menu()
-    if mode == 'homemenu':
-        # Home's context menu key (zz_skyline_home.xml).
-        from .context import home_menu
-        return home_menu()
+    from .context import run_key
+    if run_key(mode, base):
+        # Skyline's keys (Back, Play, Menu, Info): default.py runs them before
+        # loading this module; here when called otherwise.
+        return
     if mode == 'signin':
         return sign_in()
     if mode == 'display':
