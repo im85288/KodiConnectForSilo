@@ -326,8 +326,13 @@ class Cameras(object):
 
     def stray_grid(self):
         """The page has gone but the grid plays (Back as it connected: Home stops only what
-        has started): stopped, or it would play unseen, and the server make it, for good."""
-        if xbmc.getInfoLabel('Player.Filenameandpath') == self.grid_address():
+        has started): stopped, or it would play unseen, and the server make it, for good.
+        Only a grid this module started: the watch looks four times a second whenever the
+        page is closed, so nothing is read then (the setting was, each time)."""
+        ours = self.ours
+        if not ours or ours['kind'] != 'grid':
+            return
+        if xbmc.getInfoLabel('Player.Filenameandpath') == ours['file']:
             kodi.log('Cameras: the grid without its page; stopped')
             xbmc.Player().stop()
 

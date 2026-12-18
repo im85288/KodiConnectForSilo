@@ -135,6 +135,8 @@ def test_kodis_own_back_from_a_camera_brings_the_grid_back(cams):
 def test_a_grid_playing_without_its_page_is_stopped(cams, monkeypatch):
     playing = ['']
     monkeypatch.setattr(cameras.xbmc, 'getInfoLabel', lambda label: playing[0])
+    cams.keep_grid()  # started on the page, which then went (Back as it connected)
+    del cams.played[:]
     cams.stray_grid()
     playing[0] = 'rtsp://garage'  # a camera from the panel: not the grid
     cams.stray_grid()

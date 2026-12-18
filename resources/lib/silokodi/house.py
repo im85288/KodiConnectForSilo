@@ -391,14 +391,22 @@ class House(object):
         return (kodi.setting('house_server') or kodi.setting('cameras_server') or '').strip().rstrip('/')
 
     def tick(self, now=None):
+        """Each second: the settings are read only once an ask is due (each read loads the
+        add-on's settings again)."""
         import xbmc
         now = now or time.time()
-        if self.asking or not self.server():
+        if self.asking:
             return
-        active = xbmc.getCondVisibility('Window.IsVisible(%d) | Window.IsVisible(%d)' % (PANEL, CAMERAS_PAGE))
-        if now - self.asked_at >= (ACTIVE if active else IDLE):
-            self.asked_at, self.asking = now, True
-            kodi.background('house', self.ask)
+        every = ACTIVE if xbmc.getCondVisibility(
+            'Window.IsVisible(%d) | Window.IsVisible(%d)' % (PANEL, CAMERAS_PAGE)) else IDLE
+        if now - self.asked_at < every:
+            return
+        if not self.server():
+            # None set: looked for again in ACTIVE seconds, so one set now soon shows the bar's button.
+            self.asked_at = now - every + ACTIVE
+            return
+        self.asked_at, self.asking = now, True
+        kodi.background('house', self.ask)
 
     def ask(self):
         import requests

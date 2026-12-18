@@ -1,0 +1,68 @@
+# -*- coding: utf-8 -*-
+"""The review's fixes to the Sports page, the match centre, iPlayer, Multiview,
+the Cameras page and the Home page."""
+import pytest
+
+from resources.lib.silokodi import cameras, house, kodi
+
+GRID = 'http://cams:8098/grid.ts'
+
+
+@pytest.fixture
+def settings_read(monkeypatch):
+    """The settings read, in order (each one loads the add-on's settings again)."""
+    read = []
+
+    def setting(key):
+        read.append(key)
+        return 'http://cams:8098' if key == 'cameras_server' else ''
+    monkeypatch.setattr(kodi, 'setting', setting)
+    return read
+
+
+# ----- nothing read four or more times a second -----
+
+def test_the_cameras_watch_reads_nothing_while_no_grid_of_ours_plays(settings_read, monkeypatch):
+    labels = []
+    monkeypatch.setattr(cameras.xbmc, 'getInfoLabel', lambda label: labels.append(label) or GRID)
+    stops = []
+    monkeypatch.setattr(cameras.xbmc, 'Player', lambda: type('P', (), {'stop': lambda self: stops.append(1)})())
+    monkeypatch.setattr(kodi, 'log', lambda *a, **k: None)
+    cams = cameras.Cameras(monitor=None)
+    for _ in range(8):  # two seconds of the page closed
+        cams.stray_grid()
+    assert settings_read == [] and labels == [] and stops == []
+    cams.ours = {'kind': 'camera', 'id': 'garage', 'file': 'rtsp://garage', 'at': 0, 'started': True}
+    cams.stray_grid()  # a camera from the panel: not the grid
+    assert labels == [] and stops == []
+    cams.ours = {'kind': 'grid', 'id': '', 'file': GRID, 'at': 0, 'started': True}
+    cams.stray_grid()
+    assert settings_read == [] and stops == [1]
+
+
+def test_the_home_page_reads_its_settings_only_when_an_ask_is_due(settings_read, monkeypatch):
+    asks = []
+    monkeypatch.setattr(house.kodi, 'background', lambda name, target, *a: asks.append(name))
+    import xbmc
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda condition: False, raising=False)
+    home = house.House()
+    home.tick(now=1000.0)
+    assert asks == ['house'] and len(settings_read) == 2  # house_server, then the camera server
+    home.asking = False
+    for second in range(1, house.IDLE):
+        home.tick(now=1000.0 + second)
+    assert asks == ['house'] and len(settings_read) == 2
+    home.tick(now=1000.0 + house.IDLE)
+    assert asks == ['house', 'house'] and len(settings_read) == 4
+
+
+def test_the_home_page_without_a_server_looks_again_every_active_seconds(monkeypatch):
+    read = []
+    monkeypatch.setattr(kodi, 'setting', lambda key: read.append(key) or '')
+    monkeypatch.setattr(house.kodi, 'background', lambda *a: pytest.fail('asked without a server'))
+    import xbmc
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda condition: False, raising=False)
+    home = house.House()
+    for second in range(house.ACTIVE * 2):
+        home.tick(now=1000.0 + second)
+    assert len(read) == 2 * 2  # at 1000 and at 1000 + ACTIVE, two settings each time
