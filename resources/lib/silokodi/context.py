@@ -14,7 +14,7 @@ def dismiss(listitem):
         xbmc.executebuiltin('Container.Refresh')
 
 
-def home_menu(menu_key=False):
+def home_menu():
     """Home's context menu key. A card of Home's published rows is the
     skin's, not a library item, so Kodi has no menu for it: a library
     title's gets Silo's card menu; anything else Kodi's."""

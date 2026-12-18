@@ -28,18 +28,6 @@ def recent(channels, watched, playing=None, removed=None):
     return sorted(seen, key=lambda c: watched[c['channelid']], reverse=True)[:LIMIT]
 
 
-def previous(channels, watched, playing=None):
-    """The channel watched before the playing one, or None."""
-    seen = recent(channels, watched, playing)
-    return seen[0] if seen else None
-
-
-def on_now(channels, playing=None):
-    """Every channel shown in the guide but the playing one, by number."""
-    shown = [c for c in channels if not c.get('hidden') and c.get('channelid') != playing]
-    return sorted(shown, key=lambda c: (c.get('channelnumber') or 10 ** 6, c.get('label') or ''))
-
-
 def from_playing(channels, playing):
     """Every channel shown in the guide by number, starting with the playing
     one (the others after it, wrapping round), for a list that wraps."""

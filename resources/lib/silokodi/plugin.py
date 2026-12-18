@@ -66,9 +66,9 @@ def run(argv):
     mode = params.get('mode')
     if mode == 'play':
         return play(handle, params, len(argv) > 3 and argv[3] == 'resume:true')
-    if mode in ('listmenu', 'personmenu'):
+    if mode == 'listmenu':
         # Menu or long OK on Skyline's list pages: Browse, Search, Collection and
-        # the person page (zz_skyline_home.xml; personmenu, its older name).
+        # the person page (zz_skyline_home.xml).
         from .context import list_menu
         return list_menu()
     if mode == 'listinfo':
@@ -104,7 +104,7 @@ def run(argv):
     if mode == 'homemenu':
         # Home's context menu key (zz_skyline_home.xml).
         from .context import home_menu
-        return home_menu(params.get('key') == 'menu')
+        return home_menu()
     if mode == 'signin':
         return sign_in()
     if mode == 'display':
@@ -168,16 +168,8 @@ def run(argv):
                       params.get('person'), params.get('type'))
     if mode == 'recent_channels':
         return recent_channels(base, handle)
-    if mode == 'on_now_channels':
-        return on_now_channels(base, handle)
-    if mode == 'next_on':
-        return next_on(base, handle)
     if mode == 'channel_step':
         return channel_step(-1 if params.get('dir') == '-1' else 1)
-    if mode == 'last_channel':
-        # Left or Right in Live TV with no banner (Skyline's silo_live_left/right): the
-        # channel watched before this one, as the OK screen's first.
-        return last_channel()
     if mode == 'play_channel':
         return play_channel(params.get('id'))
     if mode == 'play_catchup':
@@ -443,10 +435,10 @@ def playing_channel():
     return None
 
 
-def channel_item(base, channel, menu=False):
-    """A channel as Skyline's Live TV cards show it: what's on, its picture,
-    progress, time left and LIVE. silo.* properties carry what Kodi gives
-    only to its own channel items."""
+def channel_item(base, channel):
+    """A recent channel as Skyline's Live TV cards show it: what's on, its
+    picture, progress, time left and LIVE. silo.* properties carry what Kodi
+    gives only to its own channel items; its menu leaves it out of the row."""
     import datetime
     from . import tvrows
     now = channel.get('broadcastnow') or {}
@@ -461,9 +453,8 @@ def channel_item(base, channel, menu=False):
                         'silo.picture': now.get('thumbnail') or '',
                         'silo.left': tvrows.left(stop, datetime.datetime.now(datetime.timezone.utc)) if stop else '',
                         'silo.live': '1' if channels.is_live(now.get('genre')) else ''})
-    if menu:
-        item.addContextMenuItems([(kodi.string(30168), 'RunPlugin(%s?mode=forget_channel&id=%d)'
-                                   % (base, channel['channelid']))])
+    item.addContextMenuItems([(kodi.string(30168), 'RunPlugin(%s?mode=forget_channel&id=%d)'
+                               % (base, channel['channelid']))])
     return item
 
 
@@ -471,14 +462,6 @@ def recent_channels(base, handle):
     """Live TV's recently watched channels for a Silo-style skin's row, as
     TiviMate's: newest first, not the playing one, none the viewer removed."""
     for channel in channels.recent(tv_channels(), channels.last_watched(), playing_channel(), channels.load_removed()):
-        xbmcplugin.addDirectoryItem(handle, '%s?mode=play_channel&id=%d' % (base, channel['channelid']),
-                                    channel_item(base, channel, menu=True), isFolder=False)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-
-
-def on_now_channels(base, handle):
-    """Skyline's Live TV overlay, On now: every other channel and what's on, by number."""
-    for channel in channels.on_now(tv_channels(), playing_channel()):
         xbmcplugin.addDirectoryItem(handle, '%s?mode=play_channel&id=%d' % (base, channel['channelid']),
                                     channel_item(base, channel), isFolder=False)
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
@@ -520,31 +503,6 @@ def mini_cards(found=None, playing=None, uhd=None):
     return cards
 
 
-NEXT_ON = 10  # programmes in the overlay's Next on row
-
-
-def next_on(base, handle):
-    """Skyline's Live TV overlay, Next on <channel>: the playing channel's
-    programmes after the one on now; OK sets or removes a reminder (tv_remind)."""
-    from urllib.parse import quote
-    from . import banner, tvrows
-    playing = playing_channel()
-    channel = next((c for c in tv_channels() if c.get('channelid') == playing), None)
-    if channel:
-        now = time.time()
-        for show in banner.following(banner.broadcasts(channel, now), now, NEXT_ON):
-            title = tvrows.without_marks(show.get('title') or '')
-            item = xbmcgui.ListItem(title, offscreen=True)
-            item.setArt({'icon': channel.get('icon') or '', 'thumb': show.get('thumbnail') or channel.get('icon') or ''})
-            item.setProperties({'silo.channelid': str(playing), 'silo.channel': channel.get('label') or '',
-                                'silo.now': '%s  %s' % (kodi.clock(show['start']), title),
-                                # Not LIVE: it hasn't started (the card's time says when).
-                                'silo.picture': show.get('thumbnail') or '', 'silo.progress': '0', 'silo.live': ''})
-            xbmcplugin.addDirectoryItem(handle, '%s?mode=tv_remind&start=%d&ids=%d&title=%s'
-                                        % (base, show['start'], playing, quote(title)), item, isFolder=False)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-
-
 def channel_step(step):
     """The overlay's previous / next channel buttons: the channel before or
     after the playing one by number."""
@@ -554,22 +512,10 @@ def channel_step(step):
         recent_reload(found['channelid'])
 
 
-def last_channel():
-    """The channel watched before the playing one, played (even one removed
-    from the OK screen's row: that only tidies the row)."""
-    before = channels.previous(tv_channels(), channels.last_watched(), playing_channel())
-    if not before:
-        kodi.notify('No other channel watched yet')
-        return
-    kodi.log('Live TV: back to %s' % before.get('label'))
-    kodi.jsonrpc('Player.Open', item={'channelid': before['channelid']})
-    recent_reload(before['channelid'])
-
-
 def recent_reload(channel_id):
     """Once the channel switched to is playing, have Skyline reload its recent
-    channels row (silokodi.recent_changed in its path), so the next Left/Right
-    lists the channel just left first."""
+    channels row (silokodi.recent_changed in its path), so the row lists the
+    channel just left first."""
     monitor = xbmc.Monitor()
     for _ in range(40):
         if playing_channel() == channel_id or monitor.waitForAbort(0.25):

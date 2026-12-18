@@ -236,9 +236,6 @@ class SiloClient(object):
         except (ApiError, requests.RequestException):
             pass
 
-    def me(self):
-        return self.request('GET', '/account/me', profile=False)
-
     def profiles(self):
         return self.request('GET', '/profiles', profile=False).get('items') or []
 
