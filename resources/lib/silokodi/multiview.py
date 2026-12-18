@@ -47,6 +47,8 @@ PAGE = 1179              # Skyline's Multiview page
 MOST = 4                 # tiles at most (the server's MOST)
 LAYOUTS = ('side', 'spotlight')
 LOOK_EVERY = 0.25        # seconds between looks at the page
+SWAP_AFTER = 1.5         # seconds resting on a small Spotlight tile before it becomes the big one
+                         # (moving through the tiles quicker swaps nothing; OK swaps at once)
 PLAYLIST = 'live.m3u'    # the playlist server's playlist: IPTV Simple's remote playlist's file
 CHECK_EVERY = 1800       # seconds between asks whether the server has Multiview (mv.on)
 POLL_EVERY = 3           # seconds between asks while the page is up (tiles reconnecting)
@@ -270,6 +272,8 @@ class Multiview(object):
         self.picking = False
         self.checked = 0         # when the server was last asked whether it has Multiview
         self.polled = 0          # when the page last asked the server (poll())
+        self.resting = None      # (Spotlight's small tile focused, since when): follow_spotlight()
+        self.swapping = False
 
     # ----- the playlist server -----
 
@@ -359,6 +363,7 @@ class Multiview(object):
                 if is_open:
                     self.keep_picture()
                     self.follow_focus()
+                    self.follow_spotlight()
                     if time.time() - self.polled >= POLL_EVERY:
                         self.polled = time.time() + 60  # one at a time: poll() sets it when done
                         kodi.background('multiview-poll', self.poll)
@@ -463,6 +468,24 @@ class Multiview(object):
             return
         kodi.set_property('mv.sound', focus)
         kodi.background('multiview-sound', self.tell_sound, int(focus))
+
+    def follow_spotlight(self):
+        """Spotlight follows the focus as the sound does: a small tile rested on for
+        SWAP_AFTER becomes the big one (swap_in, which moves the focus onto it), so
+        Spotlight shows big what Side by side lets you hear. Not while a list or
+        menu is up over the page, nor while a swap is on its way."""
+        focus = xbmc.getInfoLabel('Window(Home).Property(silo.mv.focus)')
+        n = int(focus) if focus.isdigit() else 0
+        if self.status.get('layout') != 'spotlight' or not 2 <= n <= len(self.tiles) \
+                or self.picking or self.swapping or xbmc.getCondVisibility('System.HasActiveModalDialog'):
+            self.resting = None
+            return
+        if not self.resting or self.resting[0] != n:
+            self.resting = (n, time.time())
+        elif time.time() - self.resting[1] >= SWAP_AFTER:
+            self.resting = None
+            self.swapping = True
+            kodi.background('multiview-swap', self.swap_in, n)
 
     def tell_sound(self, n):
         try:
@@ -652,12 +675,15 @@ class Multiview(object):
 
     def swap_in(self, n):
         """Spotlight's tile n (from 2) the big one, its sound with it, and the focus on it there."""
-        keys = spotlit([t['key'] for t in self.tiles], n)
-        kodi.log('Multiview: %s big' % self.tiles[n - 1]['name'])
-        self.choose(keys=','.join(keys), layout='spotlight', audio='0')
-        control = tile_control(kodi.get_property('mv.shape'), 1)
-        if control:
-            xbmc.executebuiltin('SetFocus(%d)' % control)
+        try:
+            keys = spotlit([t['key'] for t in self.tiles], n)
+            kodi.log('Multiview: %s big' % self.tiles[n - 1]['name'])
+            self.choose(keys=','.join(keys), layout='spotlight', audio='0')
+            control = tile_control(kodi.get_property('mv.shape'), 1)
+            if control:
+                xbmc.executebuiltin('SetFocus(%d)' % control)
+        finally:
+            self.swapping = False
 
     def release(self):
         try:

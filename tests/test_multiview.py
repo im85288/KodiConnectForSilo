@@ -506,3 +506,44 @@ def test_a_tile_whose_feed_is_down_says_reconnecting(mv):
     mv.state['status'] = dict(mv.state['status'], down=[])
     mv.poll()
     assert 'mv.2.down' not in mv.props
+
+
+def test_spotlight_follows_a_small_tile_rested_on(mv, monkeypatch):
+    mv.state['status'] = status(chosen=('sky-sports-main-event', 'sky-sports-premier-league', 'sky-news'),
+                                layout='spotlight')
+    mv.opened()
+    clock = [1000.0]
+    monkeypatch.setattr(multiview.time, 'time', lambda: clock[0])
+    focus = 'Window(Home).Property(silo.mv.focus)'
+    mv.labels[focus] = '2'
+    mv.follow_spotlight()
+    clock[0] += 1.0
+    mv.labels[focus] = '3'  # moved on before it swapped
+    mv.follow_spotlight()
+    clock[0] += 1.0
+    mv.follow_spotlight()
+    assert not [c for c in mv.calls if c[1] == '/multiview/set']
+    clock[0] += 0.6
+    mv.follow_spotlight()
+    assert ('post', '/multiview/set', {'keys': 'sky-news,sky-sports-main-event,sky-sports-premier-league',
+                                       'layout': 'spotlight', 'audio': '0'}) in mv.calls
+    assert not mv.swapping
+
+
+def test_spotlight_leaves_the_big_tile_and_side_by_side_alone(mv, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(multiview.time, 'time', lambda: clock[0])
+    focus = 'Window(Home).Property(silo.mv.focus)'
+    mv.state['status'] = status(layout='side')
+    mv.opened()
+    mv.labels[focus] = '2'
+    for _ in range(3):
+        mv.follow_spotlight()
+        clock[0] += 1.0
+    mv.state['status'] = status(layout='spotlight')
+    mv.refresh()
+    mv.labels[focus] = '1'
+    for _ in range(3):
+        mv.follow_spotlight()
+        clock[0] += 1.0
+    assert not [c for c in mv.calls if c[1] == '/multiview/set']
