@@ -37,11 +37,13 @@ def shown_name():
     return xbmcgui.Window(10000).getProperty('silo.live.for') or xbmc.getInfoLabel('VideoPlayer.ChannelName')
 
 
-def shown_channel(name):
-    """The channel by its name, from Kodi's channels."""
-    answer = kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv',
-                          properties=['hasarchive', 'icon', 'channelnumber']) or {}
-    return next((c for c in answer.get('channels') or [] if c.get('label') == name), None)
+def shown_channel(name, found=None):
+    """The channel by its name, from Kodi's channels (found: already read,
+    tvrows.live_channels)."""
+    if not found:
+        found = (kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=['hasarchive', 'icon'])
+                 or {}).get('channels') or []
+    return next((c for c in found if c.get('label') == name), None)
 
 
 def broadcasts(channel, now=None):
@@ -60,21 +62,29 @@ def following(shows, after, count=NEXT):
     return sorted((b for b in shows if b.get('start') and b['start'] > after), key=lambda b: b['start'])[:count]
 
 
+def set_changed(key, value):
+    """A property written only when it differs (as the mini guide's): the
+    service publishes the next programmes and the neighbours at each channel
+    change and every 30 s, mostly as they were."""
+    if kodi.get_property(key) != value:
+        kodi.set_property(key, value)
+
+
 def publish_next(prefix, shows, after):
     """prefix + nextN.title/time/picture for the programmes after after."""
     found = following(shows, after)
     for n in range(1, NEXT + 1):
         show = found[n - 1] if len(found) >= n else {}
-        kodi.set_property('%snext%d.title' % (prefix, n), tvrows.without_marks(show.get('title') or ''))
-        kodi.set_property('%snext%d.time' % (prefix, n),
-                          kodi.clock(show['start']) if show else '')
-        kodi.set_property('%snext%d.picture' % (prefix, n), show.get('thumbnail') or '')
+        set_changed('%snext%d.title' % (prefix, n), tvrows.without_marks(show.get('title') or ''))
+        set_changed('%snext%d.time' % (prefix, n), kodi.clock(show['start']) if show else '')
+        set_changed('%snext%d.picture' % (prefix, n), show.get('thumbnail') or '')
 
 
-def publish_playing_next(name, now=None):
+def publish_playing_next(name, now=None, found=None):
     """The banner's next programmes for the channel Kodi's banner shows (tv.nextN.*):
-    those after the one on now. The service's, as the channel or programme changes."""
-    channel = shown_channel(name) if name else None
+    those after the one on now. The service's, as the channel or programme
+    changes (found: Kodi's channels, already read)."""
+    channel = shown_channel(name, found) if name else None
     if not channel:
         publish_next('tv.', [], 0)
         return
@@ -107,7 +117,7 @@ def publish_neighbours(name, found=None, now=None):
                   'left': tvrows.left(stop, moment) if stop else '',
                   'live': '1' if channels.is_live(on.get('genre')) else ''}
         for key in NEIGHBOUR_KEYS:
-            kodi.set_property(prefix + key, values[key])
+            set_changed(prefix + key, values[key])
 
 
 def at(epoch, today):

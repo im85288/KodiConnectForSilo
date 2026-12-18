@@ -1156,24 +1156,37 @@ def playing_channel():
     return None
 
 
+# Every channel as Live TV's banner, its neighbours' cards and the mini guide
+# need it: read once as the channel or programme changes (the service's
+# publish_tv_title), where each of them read it again.
+LIVE_FIELDS = ['channelnumber', 'icon', 'broadcastnow', 'broadcastnext', 'hidden', 'hasarchive']
+
+
+def live_channels():
+    return (kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=LIVE_FIELDS)
+            or {}).get('channels') or []
+
+
 NOW_KEEP = 60  # seconds the channels' current pictures are kept (channel_now)
 _now_cache = {'at': 0, 'by_name': {}}
 
 
-def channel_now(name, now=None):
+def channel_now(name, now=None, found=None):
     """(picture, live) of what a channel shows now, by its name (the banner's
     channel, browsed or playing): the guide's picture and Live category. Every
     channel's, read from Kodi at most each NOW_KEEP seconds (or for a channel
-    not seen), so browsing channels in the banner needs no lookup."""
+    not seen), so browsing channels in the banner needs no lookup; found:
+    Kodi's channels just read (live_channels), kept instead."""
     import time
     now = now or time.time()
-    if name not in _now_cache['by_name'] or now - _now_cache['at'] >= NOW_KEEP:
+    if found or name not in _now_cache['by_name'] or now - _now_cache['at'] >= NOW_KEEP:
         from .channels import is_live
-        answer = kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=['broadcastnow', 'icon']) or {}
+        found = found or (kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv', properties=['broadcastnow', 'icon'])
+                          or {}).get('channels') or []
         _now_cache['by_name'] = {c.get('label'): ((c.get('broadcastnow') or {}).get('thumbnail') or '',
                                                   is_live((c.get('broadcastnow') or {}).get('genre')))
-                                 for c in answer.get('channels') or []}
-        _now_cache['logos'] = {c.get('label'): c.get('icon') or '' for c in answer.get('channels') or []}
+                                 for c in found}
+        _now_cache['logos'] = {c.get('label'): c.get('icon') or '' for c in found}
         _now_cache['at'] = now
     return _now_cache['by_name'].get(name, ('', False))
 
@@ -1184,15 +1197,6 @@ def channel_logo(name, now=None):
     programmes no label for (their ListItem.Icon is the picture)."""
     channel_now(name, now)
     return _now_cache.get('logos', {}).get(name, '')
-
-
-def playing_has_archive():
-    """Whether the Live TV channel playing has catch-up (its provider's archive)."""
-    channel = playing_channel()
-    if channel is None:
-        return False
-    details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=channel, properties=['hasarchive']) or {})
-    return bool((details.get('channeldetails') or {}).get('hasarchive'))
 
 
 class Follower(object):

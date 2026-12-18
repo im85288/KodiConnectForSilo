@@ -233,3 +233,64 @@ def test_a_theme_tune_kodi_never_starts_gives_the_volume_back(monkeypatch, tmp_p
     tune.asked_at -= theme.START_WAIT + 1
     tune.tick()
     assert tune.mixer.level == 80
+
+
+# ----- a Live TV channel change: Kodi's channels read once -----
+
+def live_tv(monkeypatch):
+    """A service watching Live TV, with Kodi's JSON-RPC counted."""
+    from resources.lib.silokodi import service as service_module
+    from tests.test_service import bare_service
+    asked = []
+    found = [{'channelid': n, 'channelnumber': n, 'label': 'Channel %d' % n, 'icon': '%d.png' % n,
+              'hasarchive': n == 2, 'hidden': False,
+              'broadcastnow': {'title': 'Now %d' % n, 'thumbnail': 'now%d.jpg' % n, 'genre': ['Live'],
+                               'starttime': '2026-12-19 14:00:00', 'endtime': '2026-12-19 16:00:00'},
+              'broadcastnext': {'title': 'Next %d' % n, 'starttime': '2026-12-19 16:00:00'}} for n in range(1, 6)]
+
+    def jsonrpc(method, **params):
+        asked.append(method)
+        if method == 'Player.GetActivePlayers':
+            return [{'playerid': 1}]
+        if method == 'Player.GetItem':
+            return {'item': {'type': 'channel', 'id': 2}}
+        if method == 'PVR.GetChannels':
+            return {'channels': [dict(c) for c in found]}
+        if method == 'PVR.GetBroadcasts':
+            return {'broadcasts': [{'title': 'Next %d' % params['channelid'], 'starttime': '2026-12-19 16:00:00',
+                                    'endtime': '2026-12-19 17:00:00'}]}
+        return None
+    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
+    monkeypatch.setattr(banner, '_broadcasts', {})
+    monkeypatch.setattr(tvrows, '_now_cache', {'at': 0, 'by_name': {}})
+    labels = {'VideoPlayer.Title': 'Now 2', 'VideoPlayer.ChannelName': 'Channel 2'}
+    monkeypatch.setattr(service_module.xbmc, 'getCondVisibility', lambda condition: 'LiveTV' in condition)
+    monkeypatch.setattr(service_module.xbmc, 'getInfoLabel', lambda label: labels.get(label, ''))
+    return bare_service(), asked, labels, Home(monkeypatch)
+
+
+def test_a_channel_change_reads_kodis_channels_once(monkeypatch):
+    service, asked, labels, home = live_tv(monkeypatch)
+    service.publish_tv_title()
+    assert asked.count('PVR.GetChannels') == 1 and asked.count('Player.GetItem') == 1 and len(asked) == 4  # was 14
+    values = home.values
+    assert values['tv.playing_id'] == '2' and values['tv.playing_archive'] == '1'
+    assert values['tv.banner_picture'] == 'now2.jpg' and values['tv.banner_live'] == '1'
+    assert values['tv.next1.title'] == 'Next 2' and values['tv.chprev.name'] == 'Channel 1'
+    assert values['tv.chnext.name'] == 'Channel 3' and values['mini.1.name'] == 'Channel 2'
+    assert not any(key in values for key in ('tv.fromstart', 'tv.playing_tint'))  # Skyline reads neither
+    del asked[:]
+    labels.update({'VideoPlayer.Title': 'Now 3', 'VideoPlayer.ChannelName': 'Channel 3'})  # Up: browsing
+    service.publish_tv_title()
+    assert asked.count('PVR.GetChannels') == 1 and len(asked) == 4
+    assert values['tv.banner_picture'] == 'now3.jpg' and values['tv.chnext.name'] == 'Channel 4'
+
+
+def test_the_overlays_refresh_reads_the_channels_once_and_writes_only_changes(monkeypatch):
+    service, asked, labels, home = live_tv(monkeypatch)
+    service.publish_tv_title()
+    del asked[:]
+    del home.writes[:]
+    service.publish_neighbours('Channel 2')  # the 30-second refresh
+    assert sorted(asked) == ['PVR.GetChannels', 'Player.GetActivePlayers', 'Player.GetItem']
+    assert home.writes == []  # nothing changed
