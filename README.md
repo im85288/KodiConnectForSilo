@@ -159,8 +159,9 @@ the sound mark over the tiles. The server needs:
   `POST /multiview/release`: stop at once and answer once the provider has a connection free.
 
 Channels (Up from the tiles) chooses them from every channel the server offers; Side by side and Spotlight set
-the layout (Spotlight makes the tile you were on the big one). The sound follows the tile you're on. OK plays
-that channel full screen, once the server has let its connections go; Back returns to the page and the picture.
+the layout (Spotlight makes the tile you were on the big one). The sound follows the tile you're on. OK on one of
+Spotlight's small tiles makes it the big one; OK on the big tile, or any tile in Side by side, plays that channel
+full screen, once the server has let its connections go; Back returns to the page and the picture.
 Leaving the page stops the picture and frees the connections.
 
 ## Settings
@@ -249,6 +250,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 `datetime.strptime` after its first use, so dates are parsed by hand.
 
 ## Changes
+
+### v0.63.0 (2026-12-18)
+- **Multiview:** OK on one of Spotlight's small tiles makes it the big one, with its sound and the focus; OK on
+  the big tile (or any tile in Side by side) still plays that channel full screen. Before, a small tile became big
+  only by focusing it and pressing Spotlight again, and only tile 2 could. "Changing…" shows only as long as the
+  server takes: with the playlist server's update (dmb), the sound and Side by side's order switch at once, and a
+  layout or a new big tile shows in under a second.
 
 ### v0.62.0 (2026-12-17)
 - **Multiview (Skyline 0.60.0):** a Multiview button after Sports on the TV page opens a page with 2 to 4 of your
