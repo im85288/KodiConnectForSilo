@@ -373,3 +373,128 @@ def test_a_key_called_some_other_way_still_runs(monkeypatch):
     monkeypatch.setitem(context.KEYS, 'homemenu', lambda: ran.append('homemenu'))
     plugin.run(['plugin://plugin.video.kodiconnectforsilo/', '1', '?key=menu&mode=homemenu'])
     assert ran == ['homemenu']
+
+
+# ----- the relay: no signed addresses in the log, no way out of a session's path -----
+
+def relay_on_port(tmp_path, log, upstream_url='https://silo.test', **kwargs):
+    import socket
+    from resources.lib.silokodi.relay import Relay
+    from resources.lib.silokodi.syncdb import SyncDB
+
+    class Client(object):
+        server_url = upstream_url
+
+        def base_headers(self):
+            return {'User-Agent': 'test'}
+
+        def auth_headers(self, profile=True):
+            return {'User-Agent': 'test', 'Authorization': 'Bearer t'}
+
+        def ensure_fresh_token(self):
+            pass
+
+        def url(self, path):
+            return self.server_url + path
+    sock = socket.socket()
+    sock.bind(('127.0.0.1', 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    options = dict(media_allowed=lambda path: 'sess-1' in path)
+    options.update(kwargs)
+    server = Relay(Client(), SyncDB(str(tmp_path)), lambda content_id: None, lambda query: {},
+                   lambda name, query: {}, port=port, log=log, **options)
+    server.start()
+    return server
+
+
+def ask_relay(server, path, headers=None):
+    """(status, body) for a GET of this exact path (urllib would tidy it)."""
+    import http.client
+    connection = http.client.HTTPConnection('127.0.0.1', server.port, timeout=10)
+    try:
+        connection.request('GET', path, headers=headers or {})
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+def test_a_media_path_cant_climb_out_of_the_playback_session(tmp_path):
+    from resources.lib.silokodi import relay
+    fetched = []
+    server = relay_on_port(tmp_path, lambda line: None)
+    server.fetch_media = lambda *args: fetched.append(args)
+    try:
+        for path in ('/media/api/v2/playback/sess-1/../../admin/users',
+                     '/media/api/v2/playback/sess-1/%2e%2e/%2E%2E/admin/users',
+                     '/media/api/v2/playback/sess-1/%252e%252e/%252e%252e/admin/users',
+                     '/media/api/v2/playback/sess-1/..%2f..%2fadmin/users',
+                     '/media/api/v2/./admin/users/sess-1'):
+            assert ask_relay(server, path)[0] == 403, path
+        assert fetched == []
+    finally:
+        server.stop()
+    assert relay.dot_segments('/api/v2/stream/sess-1') is False
+    assert relay.dot_segments('/api/v2/playback/sess-1/hls/v1..2/seg%201.ts') is False  # dots inside a name
+
+
+def test_the_relays_log_and_answers_leave_out_silos_signed_addresses(tmp_path):
+    import json
+    import requests
+    logged = []
+    leak = 'Max retries exceeded with url: /api/v2/stream/sess-1?st=SIGNED-SECRET'
+
+    def play(query):
+        raise requests.ConnectionError(leak)
+    server = relay_on_port(tmp_path, logged.append)
+    server.play = play
+    try:
+        status, body = ask_relay(server, '/play?token=%s&id=1' % server.token)
+        assert status == 500 and json.loads(body.decode('utf-8')) == {'error': 'ConnectionError'}
+
+        def fetch(method, path, query, headers):
+            raise requests.ConnectionError(leak)
+        server.fetch_media = fetch
+        broken = type('Response', (), {'status_code': 200, 'headers': {}})()
+        assert server.reopen_media('/api/v2/stream/sess-1', 'st=SIGNED-SECRET', {}, broken, 1000) is None
+
+        def refresh_art(content_id):
+            raise requests.ConnectionError(leak)
+        server.refresh_art = refresh_art
+        assert server.fetch_art('movie-1', 'poster') is None
+    finally:
+        server.stop()
+    assert logged == ['Relay error on /play: ConnectionError', 'Relay: reconnecting to Silo failed: ConnectionError',
+                      'Could not refresh artwork for movie-1: ConnectionError']
+
+
+def test_the_relay_asks_silo_for_media_as_is(tmp_path):
+    """It copies Silo's bytes to Kodi without their Content-Encoding, so a
+    compressed answer (Silo compresses text, a subtitle) would reach Kodi garbled."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    asked = []
+
+    class Silo(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.headers.get('Accept-Encoding'))
+            body = b'WEBVTT\n'
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/vtt')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+    upstream = HTTPServer(('127.0.0.1', 0), Silo)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    server = relay_on_port(tmp_path, lambda line: None, upstream_url='http://127.0.0.1:%d' % upstream.server_address[1])
+    try:
+        status, body = ask_relay(server, '/media/api/v2/playback/sess-1/subtitles/2.vtt',
+                                 {'Accept-Encoding': 'deflate, gzip'})  # as Kodi's player asks
+        assert (status, body, asked) == (200, b'WEBVTT\n', ['identity'])
+    finally:
+        server.stop()
+        upstream.shutdown()
