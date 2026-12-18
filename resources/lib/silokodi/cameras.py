@@ -13,6 +13,10 @@ a time), keeps a still of each, and passes on the doorbell's rings.
   tile. Until the grid's picture comes (silokodi.cam.grid_live), the tiles
   show each camera's last still. OK on a tile plays that camera full screen;
   Back from it comes back to the page, and the grid starts again.
+- Under the grid, a strip of what happened lately (silokodi.cam.recent.ring /
+  .sighting / .motion): the doorbell's last ring, the last person, vehicle,
+  animal or package Scrypted saw, and the last motion, from the server's list;
+  asked again every RECENT_EVERY seconds while the page shows.
 - The service waits on the server's /events; a ring opens the doorbell panel
   (window PANEL: silokodi.cam.door.*) over whatever is on, for PANEL_SECONDS,
   with the doorbell's stills twice a second (a second video can't play in it).
@@ -35,6 +39,7 @@ import xbmcgui
 import xbmcvfs
 
 from . import kodi
+from .house import at
 
 PAGE, PANEL = 1185, 1196         # Skyline's Cameras page and doorbell panel
 MOST = 6                         # tiles in the grid (the server's GRID_MOST)
@@ -50,6 +55,35 @@ RING_FRESH = 60                  # an older ring (missed while Kodi was off) is 
 PAGE_IDLE = 600                  # seconds with no key pressed before the page goes back to Home
 KEPT = 2                         # stills kept per camera: the one shown and the one under it
 FOLDER = 'special://temp/silocam/'
+RECENT_EVERY = 30                # seconds between asks for the strip while the page shows
+RECENT_DAYS = {'ring': 7, 'sighting': 7, 'motion': 2}  # older than this, a strip's item is left out
+
+
+def when(moment, now):
+    """'14:32', 'yesterday 17:50', 'Wed 17:50'."""
+    day = time.localtime(moment)[:3]
+    if day == time.localtime(now)[:3]:
+        return at(moment)
+    if day == time.localtime(now - 86400)[:3]:
+        return 'yesterday %s' % at(moment)
+    return '%s %s' % (time.strftime('%a', time.localtime(moment)), at(moment))
+
+
+def recent_texts(recent, now):
+    """The strip's texts from the server's recent: 'Doorbell rang 14:32', 'Person · Rear · 13:05',
+    'Motion · Garage · 15:02'; '' for what's missing or too old."""
+    out = {}
+    for slot in ('ring', 'sighting', 'motion'):
+        item = (recent or {}).get(slot) or {}
+        moment = item.get('at') or 0
+        if not moment or now - moment > RECENT_DAYS[slot] * 86400:
+            out[slot] = ''
+        elif slot == 'ring':
+            out[slot] = 'Doorbell rang %s' % when(moment, now)
+        else:
+            out[slot] = ' · '.join(p for p in ((item.get('kind') or slot).capitalize(), item.get('name') or '',
+                                               when(moment, now)) if p)
+    return out
 
 
 def age_text(seconds):
@@ -95,6 +129,7 @@ class Cameras(object):
         self.cameras = []          # the server's list: id, name, kind, live
         self.listed_at = 0
         self.listed_from = None
+        self.refreshing = False    # the strip being asked for again
         self.counter = 0
         self.kept = {}             # camera id: its still files, newest last
         self.panel_until = 0
@@ -117,10 +152,11 @@ class Cameras(object):
         server = server_address()
         if not force and server == self.listed_from and time.time() - self.listed_at < LIST_EVERY:
             return self.cameras
-        cameras = []
+        cameras, recent = [], None
         if server:
             try:
-                cameras = (self.get('/cameras.json').json().get('cameras') or [])[:MOST]
+                listed = self.get('/cameras.json').json()
+                cameras, recent = (listed.get('cameras') or [])[:MOST], listed.get('recent')
             except (requests.RequestException, ValueError) as error:
                 kodi.log_warning('Cameras: no list from the camera server: %s' % error)
                 cameras = self.cameras if server == self.listed_from else []
@@ -131,7 +167,23 @@ class Cameras(object):
             kodi.set_property('cam.%d.name' % n, camera['name'] if camera else '')
             kodi.set_property('cam.%d.kind' % n, camera.get('kind', '') if camera else '')
         kodi.set_property('cam.count', str(len(cameras)) if cameras else '')
+        if recent is not None or not cameras:
+            for slot, text in recent_texts(recent, time.time()).items():
+                kodi.set_property('cam.recent.' + slot, text)
         return cameras
+
+    def refresh_recent(self):
+        """The strip again, in the background (the page's loop doesn't wait on the server)."""
+        if self.refreshing:
+            return
+        self.refreshing = True
+
+        def run():
+            try:
+                self.refresh_list(force=True)
+            finally:
+                self.refreshing = False
+        threading.Thread(target=run).start()
 
     def find(self, camera_id):
         return next((c for c in self.refresh_list() if c['id'] == camera_id), None)
@@ -196,6 +248,8 @@ class Cameras(object):
                     xbmc.executebuiltin('ActivateWindow(Home)')
                 elif page_open:
                     self.keep_grid()
+                    if time.time() - self.listed_at > RECENT_EVERY:
+                        self.refresh_recent()
                 else:
                     self.stray_grid()
                 if panel_open and self.door and time.time() >= next_still:

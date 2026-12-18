@@ -196,3 +196,19 @@ def test_stills_fetched_at_once_share_a_new_folder(cams, monkeypatch, tmp_path):
     for t in threads:
         t.join()
     assert len(results) == 8 and all(path for path, age in results)
+
+
+def test_the_strip_under_the_grid(monkeypatch):
+    import time
+    monkeypatch.setattr(kodi, 'clock', lambda moment: time.strftime('%H:%M', time.localtime(moment)))
+    now = time.mktime((2026, 12, 18, 15, 20, 0, 0, 0, -1))  # a Friday
+    recent = {'ring': {'kind': 'ring', 'name': 'Front Door', 'at': now - 2 * 3600},
+              'sighting': {'kind': 'person', 'name': 'Rear', 'at': now - 86400},
+              'motion': {'kind': 'motion', 'name': 'Garage', 'at': now - 3 * 86400}}
+    assert cameras.recent_texts(recent, now) == {'ring': 'Doorbell rang 13:20',
+                                                 'sighting': 'Person · Rear · yesterday 15:20',
+                                                 'motion': ''}  # older than two days
+    recent['ring']['at'] = now - 2 * 86400
+    assert cameras.recent_texts(recent, now)['ring'] == 'Doorbell rang Wed 15:20'
+    assert cameras.recent_texts({'ring': None}, now) == {'ring': '', 'sighting': '', 'motion': ''}
+    assert cameras.recent_texts(None, now)['sighting'] == ''

@@ -23,7 +23,7 @@ FIELDS = ('battery', 'battery.sub', 'battery.level', 'now', 'now.sub', 'today', 
           'plan.on', 'power', 'power.sub', 'power.sub2', 'power.sub3', 'energy', 'energy.sub', 'energy.sub2',
           'energy.sub3', 'energy.sub4', 'heating', 'heating.sub', 'heating.sub2', 'heating.sub3', 'heating.sub4',
           'alerts', 'outside.icon', 'sky', 'solar', 'solar.sub', 'solar.sub2', 'home', 'home.sub', 'home.sub2',
-          'grid', 'grid.sub', 'grid.sub2', 'flow.solar', 'flow.battery', 'flow.grid', 'flow.heat', 'flow.car') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
+          'outside.line', 'grid', 'grid.sub', 'grid.sub2', 'flow.solar', 'flow.battery', 'flow.grid', 'flow.heat', 'flow.car') + tuple('%s%d' % (kind, n) for n in range(10) for kind in ('t', 'w', 'wt'))
 CHART_DIR = 'house'
 # Home Assistant's conditions as the skin's weather icons (Kodi's weather codes: media/weather/small/N.png),
 # (day, night) where they differ.
@@ -331,6 +331,7 @@ def texts(values, server='', now=None):
         span = '%s / %s' % (degrees(weather['high']), degrees(weather['low'])) \
             if weather.get('high') is not None and weather.get('low') is not None else ''
         out['outside.sub'] = ' · '.join(p for p in (condition, span) if p)
+        out['outside.line'] = ' '.join(p for p in (out['outside'], condition) if p)  # the Cameras page's strip
         out['outside.icon'] = icon(weather.get('condition'), now, weather)
         out['sky'] = sky(weather.get('condition'), now, weather)
     session = values.get('free_session')

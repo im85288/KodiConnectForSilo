@@ -28,6 +28,7 @@ def test_the_panel_s_text(monkeypatch):
     assert (out['now'], out['now.sub']) == ('1.3 kW', 'Battery · 34.9p/kWh')
     assert (out['today'], out['water'], out['water.sub']) == ('£2.95', '43°', 'Running low')
     assert (out['outside'], out['outside.sub']) == ('7°', 'Cloudy · 7° / 6°')
+    assert out['outside.line'] == '7° Cloudy'  # the Cameras page's strip
     assert (out['car'], out['car.sub']) == ('93%', '201 mi · Not plugged in')
     assert out['car.age'] == 'Updated yesterday 15:49'
     assert out['car.picture'] == 'http://192.168.1.49:8098/home/car.jpg'
