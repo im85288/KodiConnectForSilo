@@ -17,7 +17,6 @@ from urllib.parse import urlencode
 import requests
 import xbmc
 import xbmcgui
-from urllib3.exceptions import HTTPError as Urllib3Error
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
 from . import bigart, cameras, channels, commands, customrows, house, display, errors, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
@@ -26,7 +25,9 @@ from . import api
 from .api import ApiError, SignedOut, SiloClient
 from .events import Debouncer, EventListener
 from .playback import PlaybackError, PlaybackManager
-from .relay import DEFAULT_PORT, Relay
+# described(error): a network error by its kind alone (its text holds the address
+# asked for: an avatar's signed link, an IPTV login), as the relay logs them.
+from .relay import DEFAULT_PORT, Relay, described
 from .store import Store
 from . import rows as home_cards
 from .library import DetailsCache
@@ -65,18 +66,6 @@ URGENT_TASKS = ('homecards',)
 # passes on with this device's sign-in: the session's id is the whole path
 # segment after one of them (media_allowed).
 MEDIA_ROUTES = ('/api/v2/stream/', '/api/v2/playback/transcode/')
-# Errors from asking over the network, logged by their kind alone (described).
-UPSTREAM_ERRORS = (Urllib3Error, requests.RequestException, OSError)
-
-
-def described(error):
-    """An error for the log, as the relay's: one from asking over the network
-    by its kind alone. Its text holds the address asked for, whose query can
-    be a signed token (an avatar's link) or an IPTV login (a playlist's), and
-    Kodi's log gets pasted in public."""
-    if isinstance(error, UPSTREAM_ERRORS):
-        return type(error).__name__
-    return str(error)
 
 
 def kind_of(task):
