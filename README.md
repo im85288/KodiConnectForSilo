@@ -251,6 +251,27 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.68.0 (2026-12-18)
+- **Multiview, Spotlight:** the focus on a small tile only brings its sound; it no longer becomes the big one after
+  1.5 s. OK on a small tile makes it the big one (a second OK before that's done does nothing); OK on the big tile,
+  on any Side by side tile, or the tile menu's Full screen plays that channel full screen.
+- **A review of the whole add-on** (64 fixes, 832 tests). Kodi uses about 50 MB less memory (a fresh start, 3 minutes
+  at Home: 411 MB -> 363 MB; the House page 424 MB -> 366 MB), mostly because screens' work is done only while they
+  show and values are set or saved only when they change. Fixes you may notice:
+  - Library: each season keeps one Kodi row (the first start repairs duplicates); a recorded Kodi id is checked
+    before a title is written or deleted through it; a failed sync batch no longer undoes other writes; realtime
+    events leave excluded libraries out and work on household profiles; a box set deleted in Kodi comes back with
+    its art.
+  - Playback: the theme tune's volume stays lowered as set; marking a show watched or unwatched clears its resume
+    points; a stop Silo doesn't answer no longer holds the service for 93 s.
+  - TV and sports: a reminder shows on its own match's cards only; a match centre opened before kick-off updates
+    as the match nears and starts; the TV page's rows are built while the page shows, not every 5 minutes all day;
+    iPlayer's and the guide's times no longer vanish when Kodi's Python loses strptime; a clip from 31 December
+    reads Yesterday on 1 January.
+  - Custom rows keep their items when a listing fails (the NAS asleep, an add-on's error).
+  - Privacy: the log no longer carries signed addresses or the IPTV login, and the relay serves only Silo's media
+    routes of a playback session.
+
 ### v0.67.0 (2026-12-18)
 - **Home page (Skyline 0.63.0):** the weather's sky behind it (house.sky: by day or night), and in place of
   Predbat's plan chart a drawn house with moving lines for the power flowing now: house.flow.solar / battery /

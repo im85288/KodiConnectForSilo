@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.67.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.68.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.67.0: Skyline 0.63.0's Home page: a drawn house with the power flowing now (solar, battery, grid, heat pump, car) and tiles for solar, the home and the grid, on the weather's sky. The Cameras page's strip: the weather, the front door's lock, the doorbell's last ring and the last person or motion seen.
+    <news>0.68.0: Multiview's Spotlight: moving to a small tile only brings its sound; OK makes it the big one, OK on the big one plays it full screen. A review of the whole add-on: about 50 MB less memory, one Kodi row a season, the theme tune's volume lowered as set, reminders on their own match only, no signed addresses in the log.
+
+0.67.0: Skyline 0.63.0's Home page: a drawn house with the power flowing now (solar, battery, grid, heat pump, car) and tiles for solar, the home and the grid, on the weather's sky. The Cameras page's strip: the weather, the front door's lock, the doorbell's last ring and the last person or motion seen.
 
 0.66.0: Multiview's Spotlight follows you as the sound does: rest on a small tile and it becomes the big one. OK on any tile plays that channel full screen, as in Side by side. The Multiview button comes back a minute after the playlist server restarts, not half an hour.
 
 0.65.0: Multiview (Skyline 0.62.0): Menu or a long OK on a tile changes just that tile's channel, removes it or plays it full screen; Live now ticks the live matches on now, your team's first (Spotlight with them big). A tile whose stream drops says Reconnecting… and comes back by itself.
 
-0.64.0: Skyline's Multiview button shows only when Live TV comes from the IPTV playlist server that has Multiview; a provider's own address is never asked about it.
-
-0.63.0: Multiview: OK on a small Spotlight tile makes it the big one, its sound with it (OK on the big tile still plays it full screen). With the playlist server's update, the sound and Side by side's order switch at once and a layout or a new big tile shows in under a second.</news>
+0.64.0: Skyline's Multiview button shows only when Live TV comes from the IPTV playlist server that has Multiview; a provider's own address is never asked about it.</news>
   </extension>
 </addon>
