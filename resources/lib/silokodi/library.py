@@ -19,17 +19,21 @@ SHOW_FIELDS = ['title', 'plot', 'year', 'rating', 'ratings', 'genre', 'mpaa', 'a
                'studio', 'episode', 'watchedepisodes', 'cast']
 
 
-def details_of(kind, kodi_id, shows=None):
+def details_of(kind, kodi_id, shows=None, extra=()):
     """(details, show) for a movie, episode or show in Kodi's library; show is
-    an episode's show (mpaa, genre, ratings), read once per `shows` dict."""
+    an episode's show (mpaa, genre, ratings), read once per `shows` dict.
+    extra: more of Kodi's fields for the title, read in the same call (an
+    info page's writers and countries) rather than in a second one."""
+    def fields(usual):
+        return usual + [field for field in extra if field not in usual]
     if kind == 'movie':
-        details = (kodi.jsonrpc('VideoLibrary.GetMovieDetails', movieid=kodi_id, properties=MOVIE_FIELDS)
+        details = (kodi.jsonrpc('VideoLibrary.GetMovieDetails', movieid=kodi_id, properties=fields(MOVIE_FIELDS))
                    or {}).get('moviedetails')
     elif kind == 'episode':
-        details = (kodi.jsonrpc('VideoLibrary.GetEpisodeDetails', episodeid=kodi_id, properties=EPISODE_FIELDS)
-                   or {}).get('episodedetails')
+        details = (kodi.jsonrpc('VideoLibrary.GetEpisodeDetails', episodeid=kodi_id,
+                                properties=fields(EPISODE_FIELDS)) or {}).get('episodedetails')
     else:
-        details = (kodi.jsonrpc('VideoLibrary.GetTVShowDetails', tvshowid=kodi_id, properties=SHOW_FIELDS)
+        details = (kodi.jsonrpc('VideoLibrary.GetTVShowDetails', tvshowid=kodi_id, properties=fields(SHOW_FIELDS))
                    or {}).get('tvshowdetails')
     if not details:
         return None, None

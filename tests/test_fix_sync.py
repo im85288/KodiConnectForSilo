@@ -562,3 +562,26 @@ def test_other_threads_writes_outlive_a_sync_batch_that_fails(tmp_path):
         worker.start()
         worker.join()
     assert db.meta('layout') == {'a': 1} and db._others == []
+
+
+# ----- library details in one call -----
+
+def test_details_of_reads_extra_fields_in_the_same_call(monkeypatch):
+    from resources.lib.silokodi import library
+    calls = []
+
+    def jsonrpc(method, **params):
+        calls.append((method, params.get('properties')))
+        answer = {'title': 'Heat', 'writer': ['Michael Mann'], 'country': ['US'], 'tvshowid': 9}
+        return {'moviedetails': answer, 'episodedetails': answer, 'tvshowdetails': {'mpaa': 'R'}}
+    monkeypatch.setattr(library.kodi, 'jsonrpc', jsonrpc)
+    details, _ = library.details_of('movie', 3, extra=['writer', 'country', 'title'])
+    assert details['writer'] == ['Michael Mann'] and details['country'] == ['US']
+    assert calls == [('VideoLibrary.GetMovieDetails', library.MOVIE_FIELDS + ['writer', 'country'])]
+    calls[:] = []
+    details, show = library.details_of('episode', 4, extra=['writer'])
+    assert [c[1] for c in calls] == [library.EPISODE_FIELDS + ['writer'], ['mpaa', 'genre', 'ratings']]
+    assert show == {'mpaa': 'R'}
+    calls[:] = []
+    library.details_of('movie', 3)  # as before by default
+    assert calls == [('VideoLibrary.GetMovieDetails', library.MOVIE_FIELDS)]
