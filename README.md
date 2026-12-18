@@ -251,6 +251,15 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.67.0 (2026-12-18)
+- **Home page (Skyline 0.63.0):** the weather's sky behind it (house.sky: by day or night), and in place of
+  Predbat's plan chart a drawn house with moving lines for the power flowing now: house.flow.solar / battery /
+  grid / heat / car (in, out or none), and tiles for solar, the home and the grid (house.solar, home, grid).
+- **Cameras page:** a strip under the grid: the weather (house.outside.line), the front door's lock (house.door,
+  door.ok; from the camera server's /home.json), and the doorbell's last ring, last person, vehicle, animal or
+  package seen and last motion (cam.recent.*, from the camera server's /cameras.json recent; motion and sightings
+  come from a Scrypted script). The house values are asked every 30 s while the Cameras page shows.
+
 ### v0.66.0 (2026-12-18)
 - **Multiview:** Spotlight follows the focus as the sound does: resting 1.5 s on a small tile makes it the big
   one, with its sound and the focus; moving through the tiles quicker changes nothing. OK on any tile, big or
