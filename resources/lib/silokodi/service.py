@@ -114,11 +114,17 @@ PRELOAD_SETTLE = 0.3
 PRELOAD_HOLD = 4
 CARDS_GAP = 8  # seconds at least between two publishes: changes come in bursts
 ROWS_SETTLE = 2  # seconds after a library change before the rows reload (note_refresh)
-TV_REFRESH = 300  # seconds between the TV page's rows (Skyline): what's on, and live matches
+TV_REFRESH = 300  # seconds between the TV page's rows (Skyline) while it shows: what's on, and live matches
+TV_OPEN_FRESH = 60  # seconds: rows built this recently aren't built again as the TV page opens
 TV_AFTER_STOP = 10  # seconds after playback stops: the TV page's rows again
 SWITCHED_FOR = 20  # seconds Skyline may wait for Kodi's banner after a Live TV start (onPlayBackStarted)
-GUIDE_LOGO_EVERY = 0.1  # seconds between looks at the guide's focused channel (watch_guide_logo)
+GUIDE_LOGO_EVERY = 0.1  # seconds between looks at the guide's focused channel (watch_guide_logo)...
+GUIDE_LOGO_IDLE = 0.5  # ...and for the guide opening, while it's closed
+RESTART_EVERY = 60  # seconds between the guide's restart rows while it's open
 TV_WATCHED_WAIT = 5  # seconds after a channel is watched before On now is rebuilt
+TV_NOTE_TRIES = 10  # seconds a channel gone full screen has for Kodi to say which it is (note_tv_watched)
+PLAYLIST_EVERY = 900  # seconds between reads of Live TV's playlist for its other screens (publish_playlist_facts)
+REMINDER_CHANNELS_AHEAD = 1200  # seconds before kick-off a reminder without channels has the TV rows built
 # The playing title's details for a skin's player (silokodi.playing.*).
 PLAYING_FIELDS = ('rating.imdb', 'rating.tmdb', 'rating.rtcritic', 'badge1', 'badge2', 'badge3', 'dv', 'mpaa',
                   'air_date')
@@ -379,6 +385,16 @@ class Service(object):
     native_token = None  # the refresh token native_counts' answers are for
     art_pruned = 0  # when art_attempts last lost its old entries
     cards_unsaved = False  # the TV page's rows changed since home_cards was last saved
+    # Live TV's screens: the TV page's rows (tick_tv_rows), the playlist's
+    # facts, the guide's restart row and a channel watched full screen.
+    tv_publishing = False  # the TV page's rows are being built
+    tv_rows_at = 0  # when they last started
+    tv_page_shown = False  # as the main loop last saw it
+    playlist_reading, playlist_read_at = False, 0  # publish_playlist_facts
+    restart_publishing, restart_published = False, 0  # publish_restart_cards_soon
+    restart_shown = None  # the restart row's properties as last set
+    tv_watching_seen = ('', False)  # tv_watching as the main loop last saw it
+    tv_note_tries = 0  # seconds left to note the channel gone full screen as watched
 
     def __init__(self):
         self.monitor = Monitor(self)
@@ -622,13 +638,18 @@ class Service(object):
         # The overlay's previous / next channel cards: what's on them changes on its own.
         if ticks % 30 == 15 and (getattr(self, 'tv_playing', None) or ('', ''))[1]:
             self.publish_neighbours(self.tv_playing[1])
-        # The guide's restart row: each minute, and as the guide opens.
-        guide_open = xbmc.getCondVisibility('Window.IsActive(tvguide)')
-        if ticks % 60 == 7 or (guide_open and not getattr(self, 'guide_was_open', False)):
-            self.publish_restart_cards()
-        self.guide_was_open = guide_open
-        if ticks % 2 == 0:
-            self.note_tv_watched()
+        # The guide's restart row, at most a minute old while the guide is open:
+        # as it opens (unless built in the last minute), then each minute.
+        if time.time() - self.restart_published >= RESTART_EVERY \
+                and xbmc.getCondVisibility('Window.IsActive(tvguide)'):
+            self.publish_restart_cards_soon()
+        # A channel the TV page previewed, now watched full screen, counts as
+        # watched: noted as it goes full screen (tv_watching), not every 2 s.
+        if self.tv_watching != self.tv_watching_seen:
+            self.tv_watching_seen = self.tv_watching
+            self.tv_note_tries = TV_NOTE_TRIES if self.tv_watching[1] else 0
+        if self.tv_note_tries:
+            self.tv_note_tries = 0 if self.note_tv_watched() else self.tv_note_tries - 1
         try:
             self.tv_follower.tick(time.time())
         except Exception as error:  # never let it stop the service
@@ -636,9 +657,7 @@ class Service(object):
         if self.tv_rows_due and time.time() >= self.tv_rows_due:
             self.tv_rows_due = 0
             kodi.set_property('tv.refresh', '1')
-        if ticks % TV_REFRESH == 5 or kodi.get_property('tv.refresh'):
-            kodi.set_property('tv.refresh', '')
-            self.publish_tv_cards_soon()
+        self.tick_tv_rows(ticks)
         # Skyline's Sports Hub or Sports page, while it's open: the scores, clocks
         # and what's on; a live match's centre: its stats and timeline.
         if ticks % 30 == 20 and xbmc.getCondVisibility('Window.IsVisible(1184) | Window.IsVisible(1186)'):
@@ -1605,12 +1624,63 @@ class Service(object):
         with self.cards_lock:  # the worker's and a stopped player's never overlap
             self._publish_home_cards()
 
+    def tick_tv_rows(self, ticks):
+        """Skyline's TV page's rows (publish_tv_cards): as the page opens, unless
+        built in the last TV_OPEN_FRESH; each TV_REFRESH while it shows with
+        nothing playing but Live TV (its preview); and when asked (tv.refresh: a
+        channel watched, playback stopped, a reminder set...). They were built
+        each TV_REFRESH all day, films included, and a build reads the guide and
+        runs the iPlayer add-on, a second or two of the device's time, for rows
+        only that page shows. What other screens took from a build comes from
+        the playlist alone now (publish_playlist_facts)."""
+        shown = xbmc.getCondVisibility(tvrows.TV_PAGE_SHOWN)
+        opened, self.tv_page_shown = shown and not self.tv_page_shown, shown
+        if not self.tv_publishing:  # else tv.refresh waits for the build in progress to end
+            age = time.time() - self.tv_rows_at
+            if kodi.get_property('tv.refresh'):
+                kodi.set_property('tv.refresh', '')
+                self.publish_tv_cards_soon()
+            elif (opened and age >= TV_OPEN_FRESH) or (shown and age >= TV_REFRESH and self.only_live_tv()):
+                self.publish_tv_cards_soon()
+        if ticks % 60 == 5 and not self.playlist_reading and self.only_live_tv() \
+                and time.time() - max(self.playlist_read_at, self.tv_rows_at) >= PLAYLIST_EVERY:
+            self.playlist_reading = True
+            kodi.background('tv-playlist', self.publish_playlist_facts)
+
+    def only_live_tv(self):
+        """Whether nothing plays but Live TV (the TV page's preview, or a channel)."""
+        return not self.playing() or xbmc.getCondVisibility('VideoPlayer.Content(LiveTV)')
+
+    def publish_playlist_facts(self):
+        """What Live TV's other screens take from its playlist, which the TV
+        page's rows also read (tvrows.gather): its UHD channels (tv.uhd: the
+        guide's and the banner's UHD) and every channel's group (tvrows.GROUPS:
+        the overlay's Sports Hub button). Read alone, the playlist is a moment's
+        work; nothing changes when it can't be read."""
+        try:
+            playlist, _ = tvrows.sources(kodi.addon_data_dir())
+            text = tvrows.read(playlist).decode('utf-8', 'replace') if playlist else ''
+            groups = tvrows.all_groups(text)
+            if groups:
+                tvrows.GROUPS.clear()
+                tvrows.GROUPS.update(groups)
+                uhd = tvrows.playlist_uhd(text)
+                if kodi.get_property('tv.uhd') != uhd:
+                    kodi.set_property('tv.uhd', uhd)
+                self.publish_sport_flag()
+        except Exception as error:  # the screens keep what they had
+            kodi.log_warning('Live TV playlist: %s' % error)
+        finally:
+            self.playlist_read_at = time.time()
+            self.playlist_reading = False
+
     def publish_tv_cards_soon(self):
         """Skyline's TV page's rows (tvrows.py), off the main loop: reading the
         guide takes a second or two."""
         if self.tv_publishing or not xbmc.getCondVisibility('PVR.HasTVChannels'):
             return
         self.tv_publishing = True
+        self.tv_rows_at = time.time()
         kodi.background('tv-rows', self.publish_tv_cards)
 
     def publish_tv_cards(self):
@@ -1770,46 +1840,66 @@ class Service(object):
         banner.clear_if_stale(xbmc.getCondVisibility('Window.IsActive(%d)' % banner.WINDOW))
 
     def watch_guide_logo(self):
-        """Each tenth of a second (a second's tick showed the channel's name
-        before its logo): the guide's focused channel logo."""
-        while not self.monitor.waitForAbort(GUIDE_LOGO_EVERY):
+        """The guide's focused channel logo, each tenth of a second while the
+        guide is open (a second's tick showed the channel's name before its
+        logo); while it's closed, a look each GUIDE_LOGO_IDLE for it opening.
+        Each look takes Kodi's GUI lock: ten a second all day, before."""
+        wait = GUIDE_LOGO_IDLE
+        while not self.monitor.waitForAbort(wait):
             try:
-                self.publish_guide_logo()
+                wait = GUIDE_LOGO_EVERY if self.publish_guide_logo() else GUIDE_LOGO_IDLE
             except Exception as error:  # never let it stop the service
                 kodi.log_warning('TV guide logo: %s' % error)
+                wait = GUIDE_LOGO_IDLE
 
     def publish_guide_logo(self):
         """The TV guide's focused channel logo, for Skyline's details at its top
         (guide.logo, with guide.logo_for naming its channel: the skin shows the
-        logo, or the name when the channel has none, only once it matches)."""
-        name = xbmc.getInfoLabel('Container(51).ListItem.ChannelName') \
-            if xbmc.getCondVisibility('Window.IsActive(tvguide)') else ''
-        if name == getattr(self, 'guide_logo_for', ''):
+        logo, or the name when the channel has none, only once it matches).
+        Whether the guide is open."""
+        shown = xbmc.getCondVisibility('Window.IsActive(tvguide)')
+        name = xbmc.getInfoLabel('Container(51).ListItem.ChannelName') if shown else ''
+        if name != getattr(self, 'guide_logo_for', ''):
+            self.guide_logo_for = name
+            try:
+                logo = tvrows.channel_logo(name) if name else ''
+            except Exception as error:  # the skin shows the channel's name
+                kodi.log_warning('TV guide logo: %s' % error)
+                logo = ''
+            kodi.set_property('guide.logo', logo)
+            kodi.set_property('guide.logo_for', name)
+        return shown
+
+    def publish_restart_cards_soon(self):
+        """publish_restart_cards on a thread of its own: what's on each catch-up
+        channel takes Kodi a while, and the main loop's second (Kodi's and the
+        player's callbacks) waited for it, each minute, guide open or not."""
+        if self.restart_publishing:
             return
-        self.guide_logo_for = name
-        try:
-            logo = tvrows.channel_logo(name) if name else ''
-        except Exception as error:  # the skin shows the channel's name
-            kodi.log_warning('TV guide logo: %s' % error)
-            logo = ''
-        kodi.set_property('guide.logo', logo)
-        kodi.set_property('guide.logo_for', name)
+        self.restart_publishing = True
+        self.restart_published = time.time()
+        kodi.background('restart-row', self.publish_restart_cards)
 
     def publish_restart_cards(self):
         """Skyline's guide's Restart what's on now (plugin.restart_cards) as
-        silokodi.restart.N.*, only what changed."""
+        silokodi.restart.N.*, only what changed since the last publish
+        (restart_shown: reading each property back took Kodi's GUI lock 264 times)."""
         from . import plugin
         try:
             cards = plugin.restart_cards()
+            if self.restart_shown is None:
+                self.restart_shown = {}
+            for n in range(1, plugin.RESTART_CARDS + 1):
+                card = cards[n - 1] if len(cards) >= n else {}
+                for field in plugin.RESTART_FIELDS:
+                    key, value = 'restart.%d.%s' % (n, field), card.get(field, '')
+                    if self.restart_shown.get(key) != value:
+                        kodi.set_property(key, value)
+                        self.restart_shown[key] = value
         except Exception as error:  # the row stays as it was
             kodi.log_warning('Restart row: %s' % error)
-            return
-        for n in range(1, plugin.RESTART_CARDS + 1):
-            card = cards[n - 1] if len(cards) >= n else {}
-            for field in plugin.RESTART_FIELDS:
-                key, value = 'restart.%d.%s' % (n, field), card.get(field, '')
-                if kodi.get_property(key) != value:
-                    kodi.set_property(key, value)
+        finally:
+            self.restart_publishing = False
 
     def tick_live_prompts(self, channel):
         """Sky's notes over full-screen Live TV (liveprompts.py)."""
@@ -1835,16 +1925,19 @@ class Service(object):
 
     def note_tv_watched(self):
         """A channel the TV page previewed, now watched full screen: it counts
-        as watched (channels.note_watched)."""
+        as watched (channels.note_watched). Whether that's settled: not while
+        Kodi doesn't yet say which channel plays."""
         if not xbmc.getCondVisibility('Window.IsActive(fullscreenvideo) + VideoPlayer.Content(LiveTV)'):
-            return
+            return True
         try:
             if channels.load_previews():
                 playing = tvrows.playing_channel()
-                if playing:
-                    channels.note_watched(playing)
+                if not playing:
+                    return False
+                channels.note_watched(playing)
         except Exception as error:  # never let it stop the service
             kodi.log_warning('TV previews: %s' % error)
+        return True
 
     def remind_tv(self):
         """A match with a reminder (Skyline's TV page) is starting: say so,
@@ -1864,8 +1957,23 @@ class Service(object):
                     else:  # the guide never listed its channels: find it there
                         xbmc.executebuiltin('ActivateWindow(TVGuide)')
             kodi.background('tv-reminder', ask)
-        if due:
+        if due or self.reminder_lacks_channels(time.time()):
             kodi.set_property('tv.refresh', '1')
+
+    def reminder_lacks_channels(self, now):
+        """Whether a reminder set before the guide listed its match (no channels
+        yet) kicks off within REMINDER_CHANNELS_AHEAD, with the TV page's rows,
+        which give it them (tvrows.fill_reminders), last built over TV_REFRESH
+        ago: they're built only for that page now, which may not open first."""
+        if now - self.tv_rows_at < TV_REFRESH:
+            return False
+        try:
+            return any(str(start).isdigit() and 0 <= int(start) - now <= REMINDER_CHANNELS_AHEAD
+                       and not [i for i in reminder.get('ids') or [] if i]
+                       for start, reminder in tvrows.load_reminders().items())
+        except Exception as error:  # never let it stop the service
+            kodi.log_warning('TV reminders: %s' % error)
+            return False
 
     def _publish_home_cards(self):
         started = time.time()

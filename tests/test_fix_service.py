@@ -343,3 +343,337 @@ def test_a_tv_publish_that_changed_something_marks_the_cards_unsaved(monkeypatch
 
 def warned(message):
     raise AssertionError(message)
+
+
+# ----- Live TV's screens -----
+
+class Clock(object):
+    """service.py's time: time() as set."""
+
+    def __init__(self, now=1000000.0):
+        self.now = now
+
+    def time(self):
+        return self.now
+
+
+def live_tv_service(monkeypatch, **screen):
+    """A service on its own clock with Kodi's screen as given (tv: the TV page
+    shows, live: Live TV plays, guide: the guide is open), whose background
+    jobs run at once."""
+    from resources.lib.silokodi import tvrows
+    screen = dict({'tv': False, 'live': False, 'guide': False, 'playing': False}, **screen)
+    props = {}
+    clock = Clock()
+    monkeypatch.setattr(service_module, 'time', clock)
+    monkeypatch.setattr(kodi, 'get_property', lambda key: props.get(key, ''))
+    monkeypatch.setattr(kodi, 'set_property', lambda key, value: props.__setitem__(key, value))
+    monkeypatch.setattr(kodi, 'background', lambda name, target, *args: target(*args))
+    conditions = {tvrows.TV_PAGE_SHOWN: 'tv', 'VideoPlayer.Content(LiveTV)': 'live',
+                  'Window.IsActive(tvguide)': 'guide'}
+    monkeypatch.setattr(service_module.xbmc, 'getCondVisibility',
+                        lambda condition: condition == 'PVR.HasTVChannels' or screen.get(conditions.get(condition)))
+    built = []
+
+    def publish_tv_cards():
+        built.append(clock.now)
+        service.tv_publishing = False
+    service = bare_service(playing=lambda: screen['playing'] or screen['live'])
+    service.publish_tv_cards = publish_tv_cards
+    service.publish_playlist_facts = lambda: setattr(service, 'playlist_reading', False)
+    return service, screen, props, clock, built
+
+
+def seconds(service, clock, count, start=1):
+    for tick in range(start, start + count):
+        clock.now += 1
+        service.tick_tv_rows(tick)
+
+
+def test_the_tv_pages_rows_are_built_only_while_it_shows(monkeypatch):
+    # Built every 5 minutes all day, films included: each time the guide read
+    # and the iPlayer add-on run, for rows only the TV page shows.
+    service, screen, props, clock, built = live_tv_service(monkeypatch)
+    seconds(service, clock, 1000)
+    assert built == []  # Home, the guide, a film: none
+    screen['tv'] = True  # the TV page opens: its rows at once
+    seconds(service, clock, 1)
+    assert len(built) == 1
+    seconds(service, clock, service_module.TV_REFRESH - 1)
+    assert len(built) == 1
+    seconds(service, clock, 1)
+    assert len(built) == 2  # each TV_REFRESH while it shows
+    screen['tv'] = False
+    seconds(service, clock, 30)
+    screen['tv'] = True  # back within TV_OPEN_FRESH: they're fresh enough
+    seconds(service, clock, 1)
+    assert len(built) == 2
+    screen['tv'] = False
+    seconds(service, clock, service_module.TV_OPEN_FRESH)
+    screen['tv'] = True
+    seconds(service, clock, 1)
+    assert len(built) == 3
+
+
+def test_the_tv_pages_rows_wait_while_a_film_plays_but_not_live_tv(monkeypatch):
+    service, screen, props, clock, built = live_tv_service(monkeypatch, tv=True, playing=True)
+    seconds(service, clock, 1)
+    assert len(built) == 1  # the page opened: built once
+    seconds(service, clock, 3 * service_module.TV_REFRESH)
+    assert len(built) == 1  # a film plays behind it: not again
+    screen.update(playing=False, live=True)  # the page's preview: Live TV
+    seconds(service, clock, 1)
+    assert len(built) == 2
+    seconds(service, clock, service_module.TV_REFRESH)
+    assert len(built) == 3
+
+
+def test_a_refresh_asked_for_is_built_page_or_not_and_waits_for_one_in_progress(monkeypatch):
+    service, screen, props, clock, built = live_tv_service(monkeypatch)
+    props['tv.refresh'] = '1'  # a reminder set, a channel watched, playback stopped
+    seconds(service, clock, 1)
+    assert len(built) == 1 and props['tv.refresh'] == ''
+    service.publish_tv_cards = lambda: built.append(clock.now)  # this one doesn't end yet
+    props['tv.refresh'] = '1'
+    seconds(service, clock, 1)
+    assert len(built) == 2 and service.tv_publishing
+    props['tv.refresh'] = '1'  # asked again while it runs: kept, not lost
+    seconds(service, clock, 5)
+    assert len(built) == 2 and props['tv.refresh'] == '1'
+    service.tv_publishing = False
+    seconds(service, clock, 1)
+    assert len(built) == 3 and props['tv.refresh'] == ''
+
+
+def test_the_playlists_facts_are_read_alone_every_quarter_hour(monkeypatch):
+    service, screen, props, clock, built = live_tv_service(monkeypatch)
+    read = []
+    service.publish_playlist_facts = lambda: (read.append(clock.now), setattr(service, 'playlist_reading', False),
+                                              setattr(service, 'playlist_read_at', clock.now))
+    seconds(service, clock, 10)
+    assert len(read) == 1  # 5 s after starting, as the rows were
+    seconds(service, clock, service_module.PLAYLIST_EVERY - 10, start=11)
+    assert len(read) == 1
+    seconds(service, clock, 60, start=service_module.PLAYLIST_EVERY + 1)
+    assert len(read) == 2
+    screen['playing'] = True  # a film: not needed now
+    seconds(service, clock, 2 * service_module.PLAYLIST_EVERY, start=2000)
+    assert len(read) == 2
+    screen['playing'] = False
+    seconds(service, clock, 60, start=5000)
+    assert len(read) == 3
+    screen['tv'] = True  # the TV page's rows read the playlist too
+    seconds(service, clock, 1, start=6000)
+    assert len(built) == 1
+    seconds(service, clock, service_module.PLAYLIST_EVERY - 60, start=6001)
+    assert len(read) == 3
+
+
+def test_the_playlists_facts_give_the_uhd_channels_and_every_group(monkeypatch):
+    from resources.lib.silokodi import tvrows
+    service, screen, props, clock, built = live_tv_service(monkeypatch)
+    del service.publish_playlist_facts  # the real one
+    playlist = ('#EXTM3U\n'
+                '#EXTINF:-1 tvg-id="ssme" group-title="Sky Sports" realtime="false",Sky Sports Main Event\n'
+                'http://192.168.1.49:8097/play/ssme.ts\n'
+                '#EXTINF:-1 tvg-id="news" group-title="News" tvpage="no",Sky News\n'
+                'http://192.168.1.49:8097/play/news.ts\n')
+    monkeypatch.setattr(tvrows, 'sources', lambda folder: ('http://192.168.1.49:8097/live.m3u', None))
+    monkeypatch.setattr(tvrows, 'read', lambda location: playlist.encode('utf-8'))
+    monkeypatch.setattr(kodi, 'addon_data_dir', lambda: '/addon_data')
+    flags = []
+    service.publish_sport_flag = lambda: flags.append(dict(tvrows.GROUPS))
+    monkeypatch.setattr(tvrows, 'GROUPS', {'Old channel': 'Gone'})
+    service.playlist_reading = True
+    service.publish_playlist_facts()
+    assert props['tv.uhd'] == '|Sky Sports Main Event|'
+    assert flags == [{'Sky Sports Main Event': 'Sky Sports', 'Sky News': 'News'}]
+    assert not service.playlist_reading and service.playlist_read_at == clock.now
+    monkeypatch.setattr(tvrows, 'read', lambda location: b'')  # the playlist server down
+    service.publish_playlist_facts()
+    assert props['tv.uhd'] == '|Sky Sports Main Event|' and len(flags) == 1  # kept
+
+
+def test_a_reminder_without_channels_has_the_rows_built_before_kick_off(monkeypatch):
+    # Its channels come from the TV page's rows (tvrows.fill_reminders), which
+    # were built all day; now only for their page, which may not open first.
+    from resources.lib.silokodi import tvrows
+    service, screen, props, clock, built = live_tv_service(monkeypatch)
+    kick_off = int(clock.now) + 3600
+    reminders = {str(kick_off): {'title': 'Newcastle v Arsenal', 'ids': []}}
+    monkeypatch.setattr(tvrows, 'due_reminders', lambda now: [])
+    monkeypatch.setattr(tvrows, 'load_reminders', lambda: reminders)
+    service.remind_tv()
+    assert not props.get('tv.refresh')  # an hour off
+    clock.now = kick_off - service_module.REMINDER_CHANNELS_AHEAD + 60
+    service.remind_tv()
+    assert props['tv.refresh'] == '1'
+    props['tv.refresh'] = ''
+    service.tv_rows_at = clock.now  # built
+    clock.now += 60
+    service.remind_tv()
+    assert not props['tv.refresh']  # not again within TV_REFRESH
+    reminders[str(kick_off)]['ids'] = ['7']  # the build gave it its channels
+    clock.now += service_module.TV_REFRESH
+    service.remind_tv()
+    assert not props['tv.refresh']
+
+
+def ticking(monkeypatch, **screen):
+    """live_tv_service's, whose main loop's second (tick) runs only Live TV's
+    parts (signed out), with run(seconds) to run it."""
+    service, screen, props, clock, built = live_tv_service(monkeypatch, **screen)
+    service.publish_tv_title = lambda: None
+    service.tv_watching, service.tv_rows_due = ('', False), 0
+    service.tv_follower = type('Follower', (), {'tick': lambda self, now: None})()
+    service.tick_tv_rows = lambda ticks: None
+    service.store = type('Store', (), {'signed_in': False, 'changed_on_disk': lambda self: False})()
+    for name in ('sync_keymap', 'sync_rating_order', 'remind_tv', 'publish_signed_in', 'stop_listener'):
+        setattr(service, name, lambda: None)
+    service.catchup = type('Catchup', (), {'check': lambda self, playing: None})()
+
+    def run(count):
+        for _ in range(count):
+            clock.now += 1
+            service.tick(int(clock.now))
+    return service, screen, clock, run
+
+
+def test_the_guides_restart_row_is_built_off_the_main_loop_only_while_the_guide_is_open(monkeypatch):
+    # Built on the main loop each minute, guide open or not: Kodi's callbacks
+    # (a stop, a start) waited for what's on each catch-up channel.
+    service, screen, clock, run = ticking(monkeypatch)
+    published = []
+    service.publish_restart_cards = lambda: (published.append(clock.now),
+                                             setattr(service, 'restart_publishing', False))
+    run(300)
+    assert published == []  # the guide closed
+    screen['guide'] = True
+    run(1)
+    assert len(published) == 1  # as it opens
+    run(service_module.RESTART_EVERY - 1)
+    assert len(published) == 1
+    run(1)
+    assert len(published) == 2  # each minute while it's open
+    screen['guide'] = False
+    run(30)
+    screen['guide'] = True
+    run(1)
+    assert len(published) == 2  # reopened within the minute: still fresh
+    service.restart_publishing = True  # one still running: never two at once
+    run(service_module.RESTART_EVERY)
+    assert len(published) == 2
+
+
+def test_the_restart_row_sets_only_what_changed_without_reading_it_back(monkeypatch):
+    from resources.lib.silokodi import plugin
+    service, screen, props, clock, built = live_tv_service(monkeypatch)
+    cards = [{'title': 'Match of the Day', 'channelid': '7'}]
+    monkeypatch.setattr(plugin, 'restart_cards', lambda: list(cards))
+    sets = []
+    monkeypatch.setattr(kodi, 'set_property', lambda key, value: sets.append((key, value)))
+    monkeypatch.setattr(kodi, 'get_property', lambda key: fail_with('read back %s' % key))
+    service.restart_publishing = True
+    service.publish_restart_cards()
+    assert len(sets) == plugin.RESTART_CARDS * len(plugin.RESTART_FIELDS)  # all, the first time
+    assert ('restart.1.title', 'Match of the Day') in sets and not service.restart_publishing
+    del sets[:]
+    service.publish_restart_cards()
+    assert sets == []
+    cards[0]['title'] = 'Football Focus'
+    service.publish_restart_cards()
+    assert sets == [('restart.1.title', 'Football Focus')]
+    monkeypatch.setattr(plugin, 'restart_cards', lambda: 1 / 0)
+    monkeypatch.setattr(kodi, 'log_warning', lambda message: sets.append(message))
+    service.restart_publishing = True
+    service.publish_restart_cards()
+    assert not service.restart_publishing  # free for the next minute's
+
+
+def fail_with(message):
+    raise AssertionError(message)
+
+
+def test_a_channel_gone_full_screen_is_noted_once_not_every_other_second(monkeypatch):
+    # The previews file read (and, while it listed any, Kodi asked which
+    # channel plays) every 2 s of full-screen Live TV, for hours.
+    service, screen, clock, run = ticking(monkeypatch)
+    noted, answers = [], []
+    service.note_tv_watched = lambda: (noted.append(service.tv_watching), answers.pop(0) if answers else True)[1]
+
+    def watching(channel, full_screen):  # as tv_watch_changed leaves it, in publish_tv_title
+        service.publish_tv_title = lambda: setattr(service, 'tv_watching', (channel, full_screen))
+    run(10)
+    assert noted == []
+    watching('Sky Sports News', False)  # the TV page's preview
+    run(10)
+    assert noted == []
+    watching('Sky Sports News', True)  # Watch: full screen
+    run(600)
+    assert noted == [('Sky Sports News', True)]  # once
+    watching('Sky Sports News', False)  # back to the TV page, then full screen again
+    run(5)
+    watching('Sky Sports News', True)
+    run(5)
+    watching('TNT Sports 1', True)  # zapped
+    run(5)
+    assert noted == [('Sky Sports News', True)] * 2 + [('TNT Sports 1', True)]
+    del noted[:]
+    answers.extend([False, False])  # Kodi doesn't say yet which channel plays
+    watching('Sky Sports 1', True)
+    run(30)
+    assert len(noted) == 3  # asked again each second until it does
+    del noted[:]
+    answers.extend([False] * 100)  # never: given up after TV_NOTE_TRIES
+    watching('Sky Sports 2', True)
+    run(60)
+    assert len(noted) == service_module.TV_NOTE_TRIES
+
+
+def test_noting_a_watched_channel_says_whether_its_settled(monkeypatch):
+    from resources.lib.silokodi import channels, tvrows
+    full_screen = [True]
+    monkeypatch.setattr(service_module.xbmc, 'getCondVisibility', lambda condition: full_screen[0])
+    previews, playing = {'7': {'at': 1}}, [None]
+    monkeypatch.setattr(channels, 'load_previews', lambda: previews)
+    monkeypatch.setattr(channels, 'note_watched', lambda channel: previews.pop(str(channel)))
+    monkeypatch.setattr(tvrows, 'playing_channel', lambda: playing[0])
+    service = bare_service()
+    assert service.note_tv_watched() is False  # Kodi doesn't say which yet
+    playing[0] = 7
+    assert service.note_tv_watched() is True and previews == {}
+    assert service.note_tv_watched() is True  # nothing previewed
+    full_screen[0] = False
+    previews['9'] = {'at': 2}
+    assert service.note_tv_watched() is True and previews  # left full screen: nothing to note
+
+
+def test_the_guide_logo_looks_ten_times_a_second_only_while_the_guide_is_open(monkeypatch):
+    # Ten looks a second all day, each taking Kodi's GUI lock.
+    waits, open_states = [], [False, False, True, True, True, False, False]
+
+    class Monitor(object):
+        def waitForAbort(self, seconds):
+            waits.append(seconds)
+            return len(waits) > len(open_states)
+    service = bare_service(monitor=Monitor())
+    service.publish_guide_logo = lambda: open_states[len(waits) - 1]
+    service.watch_guide_logo()
+    idle, every = service_module.GUIDE_LOGO_IDLE, service_module.GUIDE_LOGO_EVERY
+    assert waits == [idle, idle, idle, every, every, every, idle, idle]
+
+
+def test_the_guide_logo_says_whether_the_guide_is_open(monkeypatch):
+    from resources.lib.silokodi import tvrows
+    guide, props = [False], {}
+    monkeypatch.setattr(service_module.xbmc, 'getCondVisibility', lambda condition: guide[0])
+    monkeypatch.setattr(service_module.xbmc, 'getInfoLabel', lambda label: 'Sky Sports News')
+    monkeypatch.setattr(tvrows, 'channel_logo', lambda name: '/logos/%s.png' % name)
+    monkeypatch.setattr(kodi, 'set_property', lambda key, value: props.__setitem__(key, value))
+    service = bare_service()
+    assert service.publish_guide_logo() is False and props == {}
+    guide[0] = True
+    assert service.publish_guide_logo() is True
+    assert props == {'guide.logo': '/logos/Sky Sports News.png', 'guide.logo_for': 'Sky Sports News'}
+    guide[0] = False
+    assert service.publish_guide_logo() is False and props == {'guide.logo': '', 'guide.logo_for': ''}
