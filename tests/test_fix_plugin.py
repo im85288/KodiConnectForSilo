@@ -259,3 +259,80 @@ def test_a_profile_switch_keeps_the_tokens_the_service_saved_meanwhile(monkeypat
     saved = Store(str(tmp_path))
     assert saved.get('profile_id') == 'p2' and saved.get('refresh_token') == 'r2'
     assert saved.get('access_token') == 'refreshed'
+
+
+# ----- an info page's and a card menu's Silo lookups, asked at once -----
+
+def test_an_info_pages_silo_lookups_are_asked_at_once(monkeypatch):
+    """Each waits for the others: asked one after another, the first would wait in vain."""
+    import threading
+    import requests
+    from resources.lib.silokodi import commands
+    from resources.lib.silokodi.api import ApiError
+    version = {'file_id': 7, 'resolution': '1080p', 'subtitle_tracks': [],
+               'audio_tracks': [{'language': 'eng', 'codec': 'ac3', 'channels': 6, 'layout': '5.1'}]}
+    film = {'content_id': 'movie-1', 'type': 'movie', 'versions': [version]}
+    together = threading.Barrier(5, timeout=5)  # Also in, both track choices, watchlist, rating
+
+    class Client(object):
+        def item(self, content_id):
+            return film
+
+        def get(self, path, **params):
+            together.wait()
+            if path == '/audio-prefs/movie-1':
+                return {'audio_track_index': 0, 'audio_language': 'eng'}
+            raise ApiError(404, 'not_found', 'none stored')
+
+        def in_watchlist(self, content_id):
+            together.wait()
+            return True
+
+        def rating(self, content_id):
+            together.wait()
+            raise requests.ConnectionError('unreachable')  # the page goes without it, as before
+
+    class Service(object):
+        client = Client()
+
+        def offer_theme(self, item):
+            pass
+
+        def also_in(self, content_id):
+            together.wait()
+            return [{'title': 'Mendes'}]
+    monkeypatch.setattr(commands.kodi, 'setting', lambda key: '1080p')
+    answer = commands.handle(Service(), 'tint', {'id': 'movie-1', 'also_in': '1', 'tracks': '1'})
+    assert answer['also_in'] == [{'title': 'Mendes'}] and answer['watchlist'] == 'true' and answer['rating'] == ''
+    assert answer['tracks']['audio'] and answer['tracks']['subtitles'] == ''
+
+
+def test_a_cards_menu_asks_silo_at_once_and_still_fails_as_one(monkeypatch):
+    import threading
+    from resources.lib.silokodi import commands
+    from resources.lib.silokodi.api import ApiError
+    together = threading.Barrier(3, timeout=5)
+    refuse = []
+
+    class Client(object):
+        def in_watchlist(self, content_id):
+            together.wait()
+            return False
+
+        def rating(self, content_id):
+            together.wait()
+            if refuse:
+                raise ApiError(503, 'unavailable', 'Silo is down')
+            return 8
+
+        def not_interested(self, content_id):
+            together.wait()
+            return False
+    row = {'kind': 'movie', 'content_id': 'movie-1'}
+    service = type('S', (), {'client': Client(), 'db': type('Db', (), {'by_kodi': lambda self, k, d: row})()})()
+    assert commands.handle(service, 'card', {'type': 'movie', 'dbid': '3'}) == \
+        {'content_id': 'movie-1', 'watchlist': False, 'rating': 8, 'not_interested': False}
+    refuse.append(True)
+    monkeypatch.setattr(commands.errors.kodi, 'string', lambda string_id: 'Silo had a problem (error %s).')
+    assert commands.handle(service, 'card', {'type': 'movie', 'dbid': '3'}) == \
+        {'error': 'Silo had a problem (error 503).'}

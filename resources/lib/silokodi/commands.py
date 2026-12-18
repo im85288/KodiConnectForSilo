@@ -2,7 +2,9 @@
 """The service's commands: what the plugin and a skin ask it for through the
 relay (http://127.0.0.1:<port>/command/<name>?...), answered as JSON. A
 function of the service: its client, store, sync database and published rows."""
+import functools
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 import xbmc
@@ -21,6 +23,28 @@ ROW_SLOW = 1.0
 
 # Silo unreachable or refusing: the command answers {'error': ...}.
 SILO_ERRORS = (ApiError, requests.RequestException)
+
+# Silo lookups an info page or a card's menu waits on, asked at once: one
+# after another they took the sum of their round trips (up to six).
+LOOKUP_WORKERS = 6
+
+
+def at_once(calls, partial=True):
+    """Run {name: callable} together; {name: its answer}. partial: leave out
+    any Silo refused or couldn't be reached for (the page goes without that
+    part); else that error, as asking one by one would have raised it."""
+    if not calls:
+        return {}
+    with ThreadPoolExecutor(min(LOOKUP_WORKERS, len(calls))) as pool:
+        running = [(name, pool.submit(call)) for name, call in calls.items()]
+    found = {}
+    for name, future in running:
+        try:
+            found[name] = future.result()
+        except SILO_ERRORS:
+            if not partial:
+                raise
+    return found
 
 
 def handle(service, name, query):
@@ -102,30 +126,31 @@ def tint(service, query):
         answer['tint'] = colours['base']
     answer['page_colours'] = pagefacts.page_colours(colours)
     service.offer_theme(item)
+    content_id = item.get('content_id') or query.get('id')
+    lookups = {}
     if query.get('videos') == '1':
         # Its Trailers & More row, from the same lookup.
-        try:
-            answer['videos'] = service.title_videos(item.get('content_id') or query.get('id'), item)
-        except SILO_ERRORS:
-            pass
+        lookups['videos'] = functools.partial(service.title_videos, content_id, item)
     if query.get('also_in') == '1':
         # Its Also In row, with the rest (one call from the info page).
-        try:
-            answer['also_in'] = service.also_in(item.get('content_id') or query.get('id'))
-        except SILO_ERRORS:
-            pass
-    if query.get('tracks') == '1' and item.get('type') in ('movie', 'episode'):
+        lookups['also_in'] = functools.partial(service.also_in, content_id)
+    want_tracks = query.get('tracks') == '1' and item.get('type') in ('movie', 'episode')
+    if want_tracks:
         # The Audio and Subtitles choices kept on Silo, for the info line.
-        answer['tracks'] = track_lines(service, item)
+        lookups.update(('pref:' + kind, call) for kind, call in track_lookups(service, item).items())
     if item.get('type') in ('movie', 'series'):
-        try:
-            answer['watchlist'] = 'true' if service.client.in_watchlist(item['content_id']) else 'false'
-        except SILO_ERRORS:
-            pass
-        try:
-            answer['rating'] = str(service.client.rating(item['content_id']))  # '0': not rated
-        except SILO_ERRORS:
-            pass
+        lookups['watchlist'] = functools.partial(service.client.in_watchlist, item['content_id'])
+        lookups['rating'] = functools.partial(service.client.rating, item['content_id'])
+    found = at_once(lookups)
+    for name in ('videos', 'also_in'):
+        if name in found:
+            answer[name] = found[name]
+    if 'watchlist' in found:
+        answer['watchlist'] = 'true' if found['watchlist'] else 'false'
+    if 'rating' in found:
+        answer['rating'] = str(found['rating'])  # '0': not rated
+    if want_tracks:
+        answer['tracks'] = track_lines(service, item, dict((kind, found.get('pref:' + kind)) for kind in PREF_PATHS))
     return answer
 
 
@@ -179,18 +204,26 @@ def track_set(service, query):
     return {'line': trackchoice.line(options, choice)}
 
 
-def track_lines(service, item):
-    """The info line's texts for a title's stored choices, {'audio', 'subtitles'}
-    ('' where Auto): for the page as it opens."""
-    version = mapping.default_version(item, kodi.setting('max_resolution') or '1080p') or {}
+def track_lookups(service, item):
+    """{kind: a call for the title's stored Audio or Subtitles choice}: none
+    without Silo's key for them or a version for Play to start."""
+    version = mapping.default_version(item, kodi.setting('max_resolution') or '1080p')
     key = trackchoice.pref_key(item)
+    if not key or not version:
+        return {}
+    return dict((kind, functools.partial(service.client.get, PREF_PATHS[kind] % key)) for kind in PREF_PATHS)
+
+
+def track_lines(service, item, prefs=None):
+    """The info line's texts for a title's stored choices, {'audio', 'subtitles'}
+    ('' where Auto): for the page as it opens. prefs: Silo's stored choices
+    by kind, when asked for already (tint asks with its other lookups)."""
+    version = mapping.default_version(item, kodi.setting('max_resolution') or '1080p') or {}
+    if prefs is None:
+        prefs = at_once(track_lookups(service, item))
     lines = {}
     for kind in PREF_PATHS:
-        try:
-            pref = service.client.get(PREF_PATHS[kind] % key) if key and version else None
-        except SILO_ERRORS:
-            pref = None
-        options, current = _options(kind, version, pref)
+        options, current = _options(kind, version, prefs.get(kind))
         lines[kind] = trackchoice.line(options, current)
     return lines
 
@@ -223,8 +256,10 @@ def card(service, query):
     if not row:
         return {'error': kodi.string(30285)}
     title = row.get('parent_id') if row.get('kind') == 'episode' else row['content_id']
-    return {'content_id': title, 'watchlist': service.client.in_watchlist(title),
-            'rating': service.client.rating(title), 'not_interested': service.client.not_interested(title)}
+    found = at_once({'watchlist': functools.partial(service.client.in_watchlist, title),
+                     'rating': functools.partial(service.client.rating, title),
+                     'not_interested': functools.partial(service.client.not_interested, title)}, partial=False)
+    return dict(found, content_id=title)
 
 
 def not_interested(service, query):
