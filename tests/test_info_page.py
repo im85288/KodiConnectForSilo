@@ -56,3 +56,12 @@ def test_the_page_carries_its_details_box_set_and_trail(monkeypatch):
     assert item.props['silo.set_id'] == '7'  # its box set's row
     assert item.props['silo.subtitles.choice'] == 'Off' and item.props['silo.tint.base'] == '6B443534'
     assert trail == [{'mode': 'info', 'type': 'movie', 'dbid': '3'}]
+
+
+def test_a_films_page_gets_an_empty_episode_row_not_a_failed_one(monkeypatch):
+    # Skyline's episode rail asks with the seasons list's folder, empty on a
+    # film's page: an empty row, so Kodi logs no GetDirectory error for it.
+    ended = []
+    monkeypatch.setattr(plugin.xbmcplugin, 'endOfDirectory', lambda handle, succeeded=True, **kw: ended.append(succeeded))
+    plugin.season_row(1, '')
+    assert ended == [True]

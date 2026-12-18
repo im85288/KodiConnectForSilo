@@ -947,7 +947,10 @@ def season_row(handle, folder):
     from . import episodegaps
     found = SEASON_FOLDER.search(folder or '')
     if not found:
-        return xbmcplugin.endOfDirectory(handle, succeeded=False)
+        # No season: a film's page (Skyline's rail asks with its empty seasons
+        # list's folder). An empty row, not a failed one: Kodi logged an error
+        # for every film page opened.
+        return xbmcplugin.endOfDirectory(handle, succeeded=True)
     show_id, season = int(found.group(1)), int(found.group(2))
     episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=show_id, season=season,
                              properties=ROW_EPISODE_FIELDS, sort={'method': 'episode'}) or {}).get('episodes') or []
