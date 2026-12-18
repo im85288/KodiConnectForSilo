@@ -110,6 +110,7 @@ def test_the_banner_hint_knows_a_fixtures_reminder_on_its_channels_programme(mon
     banner.step(1, now=epoch(14, 10))
     assert home.values['banner.title'] == 'Premier League: Newcastle v Chelsea'
     assert home.values['banner.hint'] == 'Reminder set  ·  OK to remove'
+    assert 'banner.number' not in home.values and 'banner.fromstart' not in home.values  # Skyline reads neither
     banner.step(1, now=epoch(14, 10))  # another match, near in time
     assert home.values['banner.title'] == 'Fulham v Brentford' and home.values['banner.hint'] == 'OK  Remind me'
 

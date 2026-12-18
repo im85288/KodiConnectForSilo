@@ -16,7 +16,7 @@ WINDOW = 1183  # Skyline's banner window
 NEXT = 2  # the programmes after it, alongside, as Sky Stream's banner
 NEXT_KEYS = tuple('next%d.%s' % (n, key) for n in range(1, NEXT + 1) for key in ('title', 'time', 'picture'))
 KEYS = ('title', 'times', 'plot', 'picture', 'live', 'when', 'archive', 'broadcastid', 'channelid', 'start',
-        'offset', 'channel', 'number', 'logo', 'iplayer', 'hint', 'fromstart') + NEXT_KEYS
+        'offset', 'channel', 'logo', 'iplayer', 'hint') + NEXT_KEYS
 BROADCASTS_KEEP = 300  # seconds a channel's programmes are kept for the banner
 _broadcasts = {}       # channel id: (when read, its programmes)
 
@@ -159,9 +159,6 @@ def step(direction, now=None):
     archive = when == 'past' and bool(channel.get('hasarchive'))
     from . import iplayer
     on_iplayer = when == 'past' and not archive and iplayer.on_iplayer(channel.get('label') or '')
-    # Menu: from the beginning (fromstart.py), for a programme under way or finished.
-    from . import fromstart
-    from_start = when != 'future' and fromstart.startable(channel)
     today = time.localtime(now)[:3]
     title = tvrows.without_marks(show.get('title') or show.get('label') or '')
     # As the TV page's cards tell it (tvrows.same_match): a reminder set on the
@@ -173,9 +170,9 @@ def step(direction, now=None):
               'live': '1' if channels.is_live(show.get('genre')) else '', 'when': when,
               'archive': '1' if archive else '', 'broadcastid': str(show.get('broadcastid') or ''),
               'channelid': str(channel['channelid']), 'start': str(int(show['start'])), 'offset': str(offset),
-              'channel': channel.get('label') or '', 'number': str(channel.get('channelnumber') or ''),
+              'channel': channel.get('label') or '',
               'logo': channel.get('icon') or '', 'iplayer': '1' if on_iplayer else '',
-              'hint': hint(when, archive, reminded, on_iplayer), 'fromstart': '1' if from_start else ''}
+              'hint': hint(when, archive, reminded, on_iplayer)}
     for key, value in values.items():
         kodi.set_property('banner.' + key, value)
     publish_next('banner.', shows, show['start'])

@@ -1703,15 +1703,6 @@ class Service(object):
                 archive = False
             kodi.set_property('tv.playing_archive', '1' if archive else '')
             self.publish_sport_flag()
-            # Whether Menu can start what's on it from the beginning (the banner's hint),
-            # for the channel shown: browsed (Up/Down) or playing.
-            try:
-                from . import banner as shown, fromstart
-                kodi.set_property('tv.fromstart', '1' if channel and fromstart.startable(
-                    shown.shown_channel(channel)) else '')
-            except Exception as error:  # the hint just stays hidden
-                kodi.log_warning('TV page: from the beginning: %s' % error)
-                kodi.set_property('tv.fromstart', '')
             # The banner's picture and LIVE for the channel it shows, browsed
             # (Up/Down) or playing: Kodi gives only the playing programme's.
             try:
@@ -1720,12 +1711,6 @@ class Service(object):
                 kodi.log_warning('TV banner: %s' % error)
                 picture, live = '', False
             kodi.set_property('tv.banner_picture', picture)
-            # The OK screen's shade takes the programme's colour (the TV page's tint).
-            try:
-                kodi.set_property('tv.playing_tint', tvrows.picture_tint(picture))
-            except Exception as error:  # the shade stays the skin's
-                kodi.log_warning('TV page: tint: %s' % error)
-                kodi.set_property('tv.playing_tint', '')
             # Sky Stream's banner: the next programmes alongside (banner.py).
             try:
                 from . import banner as banner_window
