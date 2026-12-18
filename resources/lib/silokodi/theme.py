@@ -17,6 +17,8 @@ import time
 import xbmc
 import xbmcgui
 
+from . import kodi
+
 PAGE = 'Window.IsVisible(movieinformation)'
 PAGE_WAIT = 3.0  # how long a theme waits for the page it was asked for to open
 # The page has drawn this show's episodes (Skyline's rail: a show page's list 61,
@@ -198,18 +200,11 @@ class ThemePlayer(object):
 class KodiVolume(object):
     """Kodi's volume, 0-100, through JSON-RPC."""
 
-    @staticmethod
-    def call(method, **params):
-        import json
-        answer = json.loads(xbmc.executeJSONRPC(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method,
-                                                            'params': params})))
-        return answer.get('result')
-
     def get(self):
         try:
-            return int((self.call('Application.GetProperties', properties=['volume']) or {}).get('volume'))
+            return int((kodi.jsonrpc('Application.GetProperties', properties=['volume']) or {}).get('volume'))
         except (TypeError, ValueError):
             return None
 
     def set(self, value):
-        self.call('Application.SetVolume', volume=int(value))
+        kodi.jsonrpc('Application.SetVolume', volume=int(value))

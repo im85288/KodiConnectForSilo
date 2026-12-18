@@ -890,7 +890,7 @@ def save_titles(titles, path=None):
 
 # ----- gathering it -----
 
-CHANNEL_PROPERTIES = ['channel', 'icon', 'lastplayed', 'hidden', 'broadcastnow', 'hasarchive', 'channelnumber']
+CHANNEL_PROPERTIES = ['icon', 'lastplayed', 'hidden', 'broadcastnow', 'hasarchive', 'channelnumber']
 
 
 def kodi_channels():
@@ -1069,7 +1069,7 @@ def due_reminders(now_seconds, path=None):
 def channel_names(ids):
     names = []
     for channel_id in ids:
-        details = (kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id), properties=['channel']) or {})
+        details = kodi.jsonrpc('PVR.GetChannelDetails', channelid=int(channel_id)) or {}  # its label comes always
         names.append((details.get('channeldetails') or {}).get('label') or channel_id)
     return names
 

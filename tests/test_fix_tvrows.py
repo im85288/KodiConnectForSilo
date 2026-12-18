@@ -406,3 +406,31 @@ def test_the_banner_keeps_only_programmes_read_within_five_minutes(monkeypatch):
     assert sorted(banner._broadcasts) == [36, 37, 38, 39, 40]
     banner.broadcasts({'channelid': 40}, now=1000 + 60 * 41)
     assert read.count(40) == 1  # still kept
+
+
+# ----- small things: Kodi's volume, the viewer's subtitle colour -----
+
+def test_kodis_volume_is_asked_through_kodi_jsonrpc(monkeypatch):
+    from resources.lib.silokodi import theme
+    asked = []
+    monkeypatch.setattr(kodi, 'jsonrpc', lambda method, **params: asked.append((method, params)) or {'volume': 64})
+    volume = theme.KodiVolume()
+    assert volume.get() == 64
+    volume.set(32.4)
+    assert asked == [('Application.GetProperties', {'properties': ['volume']}),
+                     ('Application.SetVolume', {'volume': 32})]
+
+
+def test_the_viewers_subtitle_colour_is_written_whole_or_not_at_all(monkeypatch, tmp_path):
+    import json
+    from resources.lib.silokodi import fileio, subtitlebrightness
+    monkeypatch.setattr(kodi, 'profile_dir', lambda: str(tmp_path))
+    assert subtitlebrightness._save('FFFFFFFF')
+    saved = tmp_path / subtitlebrightness.SAVED
+    assert json.loads(saved.read_text()) == {'colour': 'FFFFFFFF'}
+
+    def power_cut(path, value, mode=None):
+        raise OSError('No space left on device')
+    monkeypatch.setattr(fileio, 'write_json', power_cut)
+    assert not subtitlebrightness._save('FF808080')
+    assert subtitlebrightness._saved() == 'FFFFFFFF'  # the old file stands
