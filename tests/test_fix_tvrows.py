@@ -361,3 +361,37 @@ def test_a_requests_status_is_its_dot_and_phrase():
                                 'done': 1, 'step': 2}) == {'status.tint': 'FFF59E0B',
                                                            'hero.detail': 'Waiting for approval'}
     assert not any(field.startswith('status.seg') for field in rows.FIELDS)  # no skin draws the track
+
+
+# ----- a stop Silo doesn't answer -----
+
+def test_a_stop_that_times_out_is_tried_once_and_left_to_the_ledger(tmp_path, monkeypatch):
+    import json
+    import requests
+    from resources.lib.silokodi import playback
+    from resources.lib.silokodi.store import Store
+    from tests.test_api_playback import CAPABILITY, Response, manager, plan
+    from silo_fakes import movie
+    slept = []
+    monkeypatch.setattr(playback.time, 'sleep', slept.append)
+    store = Store(str(tmp_path))  # as test_api_playback's
+    store.update(server_url='https://silo.test', access_token='old', refresh_token='r1',
+                 access_expires_at=time.time() + 3600, profile_id='p1')
+    mgr, client = manager(store, [
+        ('GET', '/api/v2/catalog/items/movie-1', Response(200, movie())),
+        ('GET', '/api/v2/playback/capabilities', Response(200, CAPABILITY)),
+        ('POST', '/api/v2/playback/start', Response(201, plan()))])
+    plain, deletes = client.session.request, []
+
+    def request(method, url, **kwargs):
+        if method == 'DELETE':
+            deletes.append(kwargs.get('timeout'))
+            raise requests.ReadTimeout('Silo did not answer')
+        return plain(method, url, **kwargs)
+    client.session.request = request
+    mgr.ledger = str(tmp_path / 'open_sessions.json')
+    mgr.start('movie-1')
+    mgr.on_started()
+    mgr.on_stopped(10)  # logged, never raised
+    assert len(deletes) == 1 and slept == []  # was three tries, 93 s on the service's main loop
+    assert json.load(open(mgr.ledger)) == [['inst-1', 's1']]  # the next start ends it
