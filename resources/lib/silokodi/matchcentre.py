@@ -18,11 +18,12 @@ the match gives:
   (ESPN lists none), and whether the lineups are out.
 
 open_match() publishes the values (silokodi.mc.*) and opens the window; the
-service republishes them while a live match's centre is open (publish)."""
+service republishes them while the centre is open (publish) and due(): while
+the match is on, and from NEAR before kick-off (the lineups, then kick-off)."""
 import re
 import time
 
-from . import kodi
+from . import dates, kodi
 
 WINDOW = 1187
 SUMMARY = 'https://site.api.espn.com/apis/site/v2/sports/soccer/all/summary'
@@ -43,6 +44,9 @@ NEWS = 8  # the skin's places a side
 FPL_CLUBS = {'MAN': 'MUN', 'MNC': 'MCI'}
 # The Fantasy Premier League's statuses: out, then doubtful ('u': left or on loan, left out).
 NEWS_STATUS = {'i': 'out', 's': 'out', 'n': 'out', 'd': 'doubt'}
+# A centre opened before kick-off is asked again from this long before it (the lineups come
+# out an hour before; then the match starts), at the service's slower turns.
+NEAR = 90 * 60
 
 
 def logo(url, size=BADGE):
@@ -130,8 +134,9 @@ def stat_values(team):
 
 
 def stats(boxscore, home_id, away_id):
-    """[{'label', 'home', 'away', 'home_share', 'away_share'}]: the shares as
-    percentages of the two together (the skin's bars)."""
+    """[{'label', 'home', 'away', 'away_share', 'home_rest'}]: the away side's
+    share as a percentage of the two together, and the rest of the home
+    side's bar (the skin's bars)."""
     teams = {str((t.get('team') or {}).get('id')): stat_values(t) for t in (boxscore or {}).get('teams') or []}
     home, away = teams.get(home_id), teams.get(away_id)
     if not home or not away:
@@ -146,7 +151,6 @@ def stats(boxscore, home_id, away_id):
             continue
         total = a + b
         found.append({'label': label, 'home': home[name] + unit, 'away': away[name] + unit,
-                      'home_share': str(round(100 * a / total)) if total else '0',
                       'away_share': str(round(100 * b / total)) if total else '0',
                       # The home bar fills from the middle: the skin draws its rest from the left.
                       'home_rest': str(100 - round(100 * a / total)) if total else '100'})
@@ -199,21 +203,17 @@ def subs(roster, key_events, team_id):
 
 
 def kick_off(stamp):
+    """ESPN's '2026-12-12T15:00Z' as 'Sat 12 Dec  ·  15:00', in local time."""
     from .sportshub import stamp_seconds
     seconds = stamp_seconds(stamp)
-    if not seconds:
-        return ''
-    local = time.localtime(seconds)
-    return time.strftime('%a ', local) + str(local.tm_mday) + time.strftime(' %b  ·  ', local) + kodi.clock(local)
+    return dates.kick_off(seconds) if seconds else ''
 
 
 def day(stamp):
+    """ESPN's '2026-12-12T15:00Z' as '12 Dec', '12 Dec 2025' in another year."""
     from .sportshub import stamp_seconds
     seconds = stamp_seconds(stamp)
-    if not seconds:
-        return ''
-    local = time.localtime(seconds)
-    return '%d %s' % (local.tm_mday, time.strftime('%b %Y' if local.tm_year != time.localtime().tm_year else '%b', local))
+    return dates.day_month(seconds, year_unless=time.time()) if seconds else ''
 
 
 def side_score(game):
@@ -356,13 +356,16 @@ def summary_values(answer):
     rosters = {str((r.get('team') or {}).get('id')): r for r in answer.get('rosters') or []}
     key_events = answer.get('keyEvents') or []
     league = header.get('league') or {}
+    from .sportshub import stamp_seconds
     out = {'state': state, 'competition': league.get('abbreviation') or league.get('name') or '',
            'when': kick_off(competition.get('date')),
+           'kickoff': str(stamp_seconds(competition.get('date')) or ''),  # for due()
            'venue': (((answer.get('gameInfo') or {}).get('venue') or {}).get('fullName') or ''),
            'status': ('Full time' if state == 'post' else
                       (status.get('displayClock') or (status.get('type') or {}).get('shortDetail') or '') if state == 'in'
                       else 'Kick-off ' + kick_off(competition.get('date')).split('·')[-1].strip()),
            'score': '%s – %s' % (home.get('score') or '0', away.get('score') or '0') if state != 'pre' else ''}
+    has_lineup = {}
     for side, record, team_id in (('home', home, home_id), ('away', away, away_id)):
         team = record.get('team') or {}
         roster = rosters.get(team_id) or {}
@@ -370,7 +373,7 @@ def summary_values(answer):
         out[side + '_badge'] = logo(((team.get('logos') or [{}])[0]).get('href'))
         out[side + '_formation'] = roster.get('formation') or ''
         found = lines(roster.get('roster'), roster.get('formation'))
-        out[side + '_lineup'] = '1' if found else ''
+        has_lineup[side] = bool(found)
         out[side + '_lines'] = str(len(found) - 1) if found else ''  # the outfield lines: the skin spaces them
         for line in range(LINES + 1):
             players = found[line] if line < len(found) else []
@@ -386,15 +389,13 @@ def summary_values(answer):
     rows = stats(answer.get('boxscore'), home_id, away_id)
     for n in range(1, len(STATS) + 1):
         row = rows[n - 1] if n <= len(rows) else {}
-        for field in ('label', 'home', 'away', 'home_share', 'away_share', 'home_rest'):
+        for field in ('label', 'home', 'away', 'away_share', 'home_rest'):
             out['stat.%d.%s' % (n, field)] = row.get(field, '')
     events = timeline(key_events, home_id)
     for n in range(1, EVENTS + 1):
         event = events[n - 1] if n <= len(events) else {}
         for field in ('minute', 'side', 'kind', 'text'):
             out['ev.%d.%s' % (n, field)] = event.get(field, '')
-    out['ev.count'] = str(len(events))
-    out['stat.count'] = str(len(rows))
     for side, team_id in (('home', home_id), ('away', away_id)):
         rows = form(answer.get('lastFiveGames'), team_id)
         for n in range(1, FORM + 1):
@@ -406,7 +407,9 @@ def summary_values(answer):
         row = rows[n - 1] if n <= len(rows) else {}
         for field in ('line', 'home', 'away', 'home_badge', 'away_badge', 'score'):
             out['h2h.%d.%s' % (n, field)] = row.get(field, '')
-    out['lineups_out'] = '1' if out['home_lineup'] and out['away_lineup'] else ''
+    # The Lineups tab shows its pitch on the home side's (the away side's comes with it).
+    out['home_lineup'] = '1' if has_lineup['home'] else ''
+    out['lineups_out'] = '1' if has_lineup['home'] and has_lineup['away'] else ''
     out['tbl'], rows = table(answer.get('standings'), (home_id, away_id))
     for n in range(1, TABLE + 1):
         row = rows[n - 1] if n <= len(rows) else {}
@@ -436,6 +439,19 @@ def publish(event_id=None):
     return True
 
 
+def due(slow_turn, now=None):
+    """Whether the service asks again for the open centre at one of its turns (every
+    30 s): each while the match is on; before kick-off, from NEAR before it, only the
+    slow ones (slow_turn). Never once it's over, nor for one far off."""
+    state = kodi.get_property('mc.state')
+    if state == 'in':
+        return True
+    if state != 'pre' or not slow_turn:
+        return False
+    kickoff = kodi.get_property('mc.kickoff')
+    return kickoff.isdigit() and int(kickoff) - (now or time.time()) <= NEAR
+
+
 def abbreviations(answer):
     """The two sides' ESPN abbreviations: (home, away)."""
     competition = (((answer or {}).get('header') or {}).get('competitions') or [{}])[0]
@@ -454,13 +470,12 @@ def fpl_news():
 
 
 def open_match(event_id, card=''):
-    """The match centre for ESPN's event: its values, scores hidden, then the
-    window. card: the Sports page's fixture card it's opened from ('fx.2',
+    """The match centre for ESPN's event: its values, then the window.
+    card: the Sports page's fixture card it's opened from ('fx.2',
     the hub's values), whose OK (watch, or set or remove the reminder) the
     centre's button runs."""
     import xbmc
     kodi.set_property('mc.event', event_id)
-    kodi.set_property('mc.shown', '')
     for field in ('play', 'live', 'reminded', 'start'):
         kodi.set_property('mc.' + field, kodi.get_property('hub.%s.%s' % (card, field)) if card else '')
     started = time.time()

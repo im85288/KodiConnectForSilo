@@ -18,9 +18,14 @@ MOTD = {'programme_episodes': {'elements': [
     {'id': 'm0035jet', 'subtitle': 'Newcastle Jets v Sydney FC Highlights', 'release_date': '20 Nov 2026'}]}}
 
 
+def highlights():
+    """Each match's highlights, newest first (the TV page's row takes these of episodes())."""
+    return [i for i in iplayer.episodes() if i['match']]
+
+
 def test_match_of_the_day_highlights_newest_first(monkeypatch):
     monkeypatch.setattr(iplayer, 'get', lambda path, **query: MOTD)
-    items = iplayer.highlights()
+    items = highlights()
     assert [i['match'] for i in items] == ['Nottingham Forest v Chelsea', 'Newcastle United v Arsenal',
                                            'Newcastle Jets v Sydney FC']
     assert items[0]['picture'] == 'https://ichef.bbci.co.uk/images/ic/832x468/p0aaa.jpg'
@@ -30,7 +35,7 @@ def test_match_of_the_day_highlights_newest_first(monkeypatch):
 def test_the_teams_matches_lead_the_highlights_not_another_teams(monkeypatch):
     monkeypatch.setattr(iplayer, 'get', lambda path, **query: MOTD)
     teams = ['Newcastle United', 'England']
-    ordered = iplayer.team_first(iplayer.highlights(), teams, tvrows.mentions)
+    ordered = iplayer.team_first(highlights(), teams, tvrows.mentions)
     assert [i['match'] for i in ordered] == ['Newcastle United v Arsenal', 'Nottingham Forest v Chelsea',
                                              'Newcastle Jets v Sydney FC']
 
@@ -50,7 +55,7 @@ def test_the_full_programmes_have_their_own_row(monkeypatch):
 
 def test_a_highlight_card_plays_through_iplayer_www(monkeypatch):
     monkeypatch.setattr(iplayer, 'get', lambda path, **query: MOTD)
-    card = iplayer.highlight_card(iplayer.highlights()[1], today=datetime.date(2026, 11, 22))
+    card = iplayer.highlight_card(highlights()[1], today=datetime.date(2026, 11, 22))
     assert card['card.title'] == 'Newcastle United v Arsenal'
     assert card['card.sub'] == 'Match of the Day  ·  Yesterday'
     assert card['left'] == '8 mins'
@@ -189,8 +194,12 @@ def test_match_of_the_day_is_asked_again_sooner_than_other_lists(monkeypatch):
     class Answer(object):
         def json(self):
             return {}
-    import requests
-    monkeypatch.setattr(requests, 'get', lambda url, **kwargs: asked.append(url) or Answer())
+
+    class Session(object):
+        def get(self, url, **kwargs):
+            asked.append(url)
+            return Answer()
+    monkeypatch.setattr(iplayer, 'SESSIONS', [Session()])
     clock = [1000.0]
     monkeypatch.setattr(iplayer.time, 'time', lambda: clock[0])
     iplayer.episodes()

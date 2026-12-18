@@ -46,11 +46,10 @@ def test_seasons():
 
 
 def test_youtube_address_and_channel_id():
-    answer = {'teams': [{'strSport': 'Soccer', 'strTeam': 'Newcastle Jets', 'strYoutube': 'youtube.com/jets'},
-                        {'strSport': 'Soccer', 'strTeam': 'Newcastle United',
-                         'strYoutube': 'www.youtube.com/user/NUFCOfficial1892'}]}
-    assert sportshub.youtube_address(answer, 'Newcastle United') == 'https://www.youtube.com/user/NUFCOfficial1892'
-    assert sportshub.youtube_address({'teams': None}, 'Arsenal') is None
+    assert sportshub.youtube_url('www.youtube.com/user/NUFCOfficial1892') == \
+        'https://www.youtube.com/user/NUFCOfficial1892'
+    assert sportshub.youtube_url(' https://youtube.com/@Arsenal ') == 'https://youtube.com/@Arsenal'
+    assert sportshub.youtube_url('') is None and sportshub.youtube_url(None) is None
     assert sportshub.channel_id('..."externalId":"UCywGl_BPp9QhD0uAcP2HsJw"...') == 'UCywGl_BPp9QhD0uAcP2HsJw'
     assert sportshub.channel_id('nothing') is None
 

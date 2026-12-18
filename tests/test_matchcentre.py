@@ -62,11 +62,11 @@ def test_header_stats_and_timeline():
     assert v['score'] == '1 – 1' and v['home_badge'] == 'https://x/H.png'
     assert [(v['stat.%d.label' % n], v['stat.%d.home' % n], v['stat.%d.away' % n]) for n in (1, 2, 3, 4)] == [
         ('Possession', '49%', '51%'), ('Passes', '400', '400'), ('Pass accuracy', '75%', '80%'), ('Yellow cards', '0', '0')]
-    assert (v['stat.1.home_share'], v['stat.1.away_share'], v['stat.4.home_share']) == ('49', '51', '0')
-    assert v['stat.count'] == '4' and v['stat.5.label'] == ''
+    assert (v['stat.1.home_rest'], v['stat.1.away_share'], v['stat.4.away_share']) == ('51', '51', '0')
+    assert v['stat.5.label'] == ''
     assert [(v['ev.%d.minute' % n], v['ev.%d.side' % n], v['ev.%d.kind' % n], v['ev.%d.text' % n]) for n in (1, 2, 3)] == [
         ("12'", 'away', 'goal', 'A Scorer'), ("30'", 'home', 'yellow', 'H Booked'), ("61'", 'home', 'sub', 'H Sub on, HF off')]
-    assert v['ev.count'] == '3'
+    assert v['ev.4.kind'] == ''
 
 
 def test_before_kick_off_and_live():

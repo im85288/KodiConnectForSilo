@@ -7,7 +7,7 @@ makes a live grid of them all as one video (/grid.ts: Kodi plays one video at
 a time), keeps a still of each, and passes on the doorbell's rings.
 
 - The cameras are Home properties for the skin: silokodi.cam.count, and
-  silokodi.cam.<n>.id / .name / .kind / .image for n = 1, 2...
+  silokodi.cam.<n>.id / .name / .image / .age for n = 1, 2...
 - The Cameras page (Skyline's window PAGE) plays the grid in its video window,
   not full screen: the page draws each camera's name and the focus over its
   tile. Until the grid's picture comes (silokodi.cam.grid_live), the tiles
@@ -38,8 +38,8 @@ import xbmc
 import xbmcgui
 import xbmcvfs
 
-from . import kodi
-from .house import at
+from . import dates, kodi
+from .shown import Shown
 
 PAGE, PANEL = 1185, 1196         # Skyline's Cameras page and doorbell panel
 MOST = 6                         # tiles in the grid (the server's GRID_MOST)
@@ -59,16 +59,6 @@ RECENT_EVERY = 30                # seconds between asks for the strip while the 
 RECENT_DAYS = {'ring': 7, 'sighting': 7, 'motion': 2}  # older than this, a strip's item is left out
 
 
-def when(moment, now):
-    """'14:32', 'yesterday 17:50', 'Wed 17:50'."""
-    day = time.localtime(moment)[:3]
-    if day == time.localtime(now)[:3]:
-        return at(moment)
-    if day == time.localtime(now - 86400)[:3]:
-        return 'yesterday %s' % at(moment)
-    return '%s %s' % (time.strftime('%a', time.localtime(moment)), at(moment))
-
-
 def recent_texts(recent, now):
     """The strip's texts from the server's recent: 'Doorbell rang 14:32', 'Person · Rear · 13:05',
     'Motion · Garage · 15:02'; '' for what's missing or too old."""
@@ -79,10 +69,10 @@ def recent_texts(recent, now):
         if not moment or now - moment > RECENT_DAYS[slot] * 86400:
             out[slot] = ''
         elif slot == 'ring':
-            out[slot] = 'Doorbell rang %s' % when(moment, now)
+            out[slot] = 'Doorbell rang %s' % dates.time_ago(moment, now)
         else:
             out[slot] = ' · '.join(p for p in ((item.get('kind') or slot).capitalize(), item.get('name') or '',
-                                               when(moment, now)) if p)
+                                               dates.time_ago(moment, now)) if p)
     return out
 
 
@@ -130,6 +120,8 @@ class Cameras(object):
         self.listed_at = 0
         self.listed_from = None
         self.refreshing = False    # the strip being asked for again
+        self.door_fetching = False  # the panel's still being fetched: one at a time
+        self.lock = threading.Lock()  # counter and kept: the page's tiles fetch at once
         self.counter = 0
         self.kept = {}             # camera id: its still files, newest last
         self.panel_until = 0
@@ -139,6 +131,9 @@ class Cameras(object):
         self.came_back = None      # what was playing before a camera from the panel: put back after
         self.grid_tries = []       # when the grid was started on this visit to the page
         self.folder = xbmcvfs.translatePath(FOLDER)
+        # The list's properties (refresh_list's), set only when they change: the list is
+        # asked for every 30 s while the page shows, and is nearly always the same.
+        self.shown = Shown()
 
     # ----- the camera server -----
 
@@ -161,15 +156,16 @@ class Cameras(object):
                 kodi.log_warning('Cameras: no list from the camera server: %s' % error)
                 cameras = self.cameras if server == self.listed_from else []
         self.cameras, self.listed_at, self.listed_from = cameras, time.time(), server
+        values = {}
         for n in range(1, MOST + 1):
             camera = cameras[n - 1] if n <= len(cameras) else None
-            kodi.set_property('cam.%d.id' % n, camera['id'] if camera else '')
-            kodi.set_property('cam.%d.name' % n, camera['name'] if camera else '')
-            kodi.set_property('cam.%d.kind' % n, camera.get('kind', '') if camera else '')
-        kodi.set_property('cam.count', str(len(cameras)) if cameras else '')
+            values['cam.%d.id' % n] = camera['id'] if camera else ''
+            values['cam.%d.name' % n] = camera['name'] if camera else ''
+        values['cam.count'] = str(len(cameras)) if cameras else ''
         if recent is not None or not cameras:
             for slot, text in recent_texts(recent, time.time()).items():
-                kodi.set_property('cam.recent.' + slot, text)
+                values['cam.recent.' + slot] = text
+        self.shown.update(values)
         return cameras
 
     def refresh_recent(self):
@@ -204,20 +200,25 @@ class Cameras(object):
         except ValueError:
             age = None
         os.makedirs(self.folder, exist_ok=True)  # the page's tiles fetch at once: never two makedirs racing
-        self.counter += 1
-        path = os.path.join(self.folder, '%s-%d.jpg' % (camera['id'], self.counter))
+        with self.lock:  # two fetches at once never share a name, nor delete the file shown
+            self.counter += 1
+            path = os.path.join(self.folder, '%s-%d.jpg' % (camera['id'], self.counter))
         with open(path, 'wb') as handle:
             handle.write(reply.content)
-        kept = self.kept.setdefault(camera['id'], [])
-        kept.append(path)
-        while len(kept) > KEPT:
+        with self.lock:
+            kept = self.kept.setdefault(camera['id'], [])
+            kept.append(path)
+            gone = kept[:-KEPT]
+            del kept[:-KEPT]
+        for old in gone:
             try:
-                os.remove(kept.pop(0))
+                os.remove(old)
             except OSError:
                 pass
         return path, age
 
-    def show_still(self, prefix, camera, cached=False):
+    def show_still(self, prefix, camera, cached=False, with_age=True):
+        """with_age: its age too (the page's tiles show it; the panel doesn't)."""
         path, age = self.fetch_still(camera, cached)
         if path is None:
             return
@@ -225,7 +226,8 @@ class Cameras(object):
         if shown and shown != path:
             kodi.set_property(prefix + '.prev', shown)
         kodi.set_property(prefix + '.image', path)
-        kodi.set_property(prefix + '.age', age_text(age))
+        if with_age:
+            kodi.set_property(prefix + '.age', age_text(age))
 
     # ----- the service's threads -----
 
@@ -252,9 +254,12 @@ class Cameras(object):
                         self.refresh_recent()
                 else:
                     self.stray_grid()
-                if panel_open and self.door and time.time() >= next_still:
+                if panel_open and self.door and not self.door_fetching and time.time() >= next_still:
+                    # One still at a time: the server may hold a first one up to 10 s (the
+                    # request's timeout is 15), and fetches piling up came back out of order.
                     next_still = time.time() + PANEL_EVERY
-                    threading.Thread(target=self.show_still, args=('cam.door', self.door)).start()
+                    self.door_fetching = True
+                    threading.Thread(target=self.door_still, args=(self.door,)).start()
                 if panel_open and self.panel_until and time.time() > self.panel_until:
                     self.close_panel()
                 page_was_open = page_open
@@ -263,17 +268,23 @@ class Cameras(object):
             if self.monitor.waitForAbort(LOOK_EVERY):
                 return
 
+    def door_still(self, door):
+        try:
+            self.show_still('cam.door', door, with_age=False)
+        finally:
+            self.door_fetching = False
+
     def watch_rings(self):
         """Wait on the camera server's events; a ring opens the panel."""
         last = None
         while not self.monitor.abortRequested():
-            if not server_address():
-                last = None
-                self.refresh_list()
-                if self.monitor.waitForAbort(30):
-                    return
-                continue
             try:
+                if not server_address():
+                    last = None
+                    self.refresh_list()
+                    if self.monitor.waitForAbort(30):
+                        return
+                    continue
                 if last is None:  # where the server's events stand: rings from before aren't new
                     last = self.get('/events', after=0, wait=0).json().get('last', 0)
                     self.refresh_list(force=True)
@@ -284,8 +295,11 @@ class Cameras(object):
                         self.ring(event)
                 last = answer.get('last', last)
                 self.refresh_list()
-            except (requests.RequestException, ValueError) as error:
-                kodi.log_debug('Cameras: waiting for rings: %s' % error)
+            except Exception as error:  # never let it end the thread: no panel on a ring till Kodi restarted
+                if isinstance(error, (requests.RequestException, ValueError)):
+                    kodi.log_debug('Cameras: waiting for rings: %s' % error)
+                else:
+                    kodi.log_warning('Cameras: waiting for rings: %s' % error)
                 last = None
                 if self.monitor.waitForAbort(15):
                     return
@@ -326,8 +340,13 @@ class Cameras(object):
 
     def stray_grid(self):
         """The page has gone but the grid plays (Back as it connected: Home stops only what
-        has started): stopped, or it would play unseen, and the server make it, for good."""
-        if xbmc.getInfoLabel('Player.Filenameandpath') == self.grid_address():
+        has started): stopped, or it would play unseen, and the server make it, for good.
+        Only a grid this module started: the watch looks four times a second whenever the
+        page is closed, so nothing is read then (the setting was, each time)."""
+        ours = self.ours
+        if not ours or ours['kind'] != 'grid':
+            return
+        if xbmc.getInfoLabel('Player.Filenameandpath') == ours['file']:
             kodi.log('Cameras: the grid without its page; stopped')
             xbmc.Player().stop()
 
@@ -336,7 +355,6 @@ class Cameras(object):
         item.setPath(self.grid_address())
         item.getVideoInfoTag().setTitle(kodi.string(30289))
         kodi.clear_property('cam.grid_live')
-        kodi.clear_property('cam.playing')
         self.ours = {'kind': 'grid', 'id': '', 'file': self.grid_address(), 'at': time.time(), 'started': False}
         kodi.log('Cameras: the grid')
         xbmc.Player().play(self.grid_address(), item, windowed=True)
@@ -400,7 +418,6 @@ class Cameras(object):
         item.setPath(camera['live'])
         tag = item.getVideoInfoTag()
         tag.setTitle(camera['name'])
-        kodi.set_property('cam.playing', camera['id'])
         kodi.clear_property('cam.grid_live')
         self.ours = {'kind': 'camera', 'id': camera['id'], 'file': camera['live'], 'at': time.time(), 'started': False}
         kodi.log('Cameras: %s live%s' % (camera['name'], ', then back to %s' % self.came_back['label']
@@ -431,7 +448,6 @@ class Cameras(object):
 
     def done(self, put_back):
         self.ours = None
-        kodi.clear_property('cam.playing')
         kodi.clear_property('cam.grid_live')
         was, self.came_back = self.came_back, None
         if was and put_back:

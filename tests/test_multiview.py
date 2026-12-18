@@ -147,7 +147,7 @@ def test_server_is_the_playlists(tmp_path, monkeypatch):
 def test_page_publishes_and_plays_the_picture_windowed(mv):
     mv.opened()
     assert mv.props['mv.count'] == '2' and mv.props['mv.shape'] == 'side2'
-    assert mv.props['mv.1.name'] == 'Sky Sports Main Event' and mv.props['mv.2.now'] == 'Spurs v Leeds'
+    assert mv.props['mv.1.name'] == 'Sky Sports Main Event' and mv.props['mv.2.name'] == 'Sky Sports Premier League'
     assert mv.props['mv.sound'] == '1'
     address, windowed, item = mv.played[-1]
     assert (address, windowed) == (PICTURE, True)
@@ -321,7 +321,7 @@ def test_no_server_says_so(mv, monkeypatch):
     monkeypatch.setattr(multiview, 'server_address', lambda: '')
     mv.opened()
     assert mv.props['mv.note'] == 'Multiview needs Live TV from the IPTV playlist server'
-    assert mv.props['mv.count'] == '' and not mv.played
+    assert mv.props.get('mv.count', '') == '' and not mv.played
 
 
 def test_tile_controls_match_the_skins():

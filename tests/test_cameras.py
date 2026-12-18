@@ -135,6 +135,8 @@ def test_kodis_own_back_from_a_camera_brings_the_grid_back(cams):
 def test_a_grid_playing_without_its_page_is_stopped(cams, monkeypatch):
     playing = ['']
     monkeypatch.setattr(cameras.xbmc, 'getInfoLabel', lambda label: playing[0])
+    cams.keep_grid()  # started on the page, which then went (Back as it connected)
+    del cams.played[:]
     cams.stray_grid()
     playing[0] = 'rtsp://garage'  # a camera from the panel: not the grid
     cams.stray_grid()
@@ -146,12 +148,12 @@ def test_a_grid_playing_without_its_page_is_stopped(cams, monkeypatch):
 
 def test_the_stop_of_what_a_camera_replaced_is_not_its_own(cams):
     cams.play('garage')
-    assert cams.played[-1] == ('rtsp://garage', False) and cams.props['cam.playing'] == 'garage'
+    assert cams.played[-1] == ('rtsp://garage', False) and cams.ours['id'] == 'garage'
     cams.stopped()  # the grid it replaced stopping
     assert cams.ours and cams.ours['id'] == 'garage'
     cams.av_started('rtsp://garage')
     cams.stopped()  # Back: its own
-    assert cams.ours is None and 'cam.playing' not in cams.props
+    assert cams.ours is None
 
 
 def test_doorbell_from_the_panel_puts_back_what_was_playing(cams, monkeypatch):

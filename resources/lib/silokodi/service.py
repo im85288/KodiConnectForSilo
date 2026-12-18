@@ -680,14 +680,16 @@ class Service(object):
             kodi.set_property('tv.refresh', '1')
         self.tick_tv_rows(ticks)
         # Skyline's Sports Hub or Sports page, while it's open: the scores, clocks
-        # and what's on; a live match's centre: its stats and timeline.
+        # and what's on; a match's centre: while it's on, its stats and timeline
+        # (every 30 s); before kick-off, from 90 minutes before, its lineups and
+        # the kick-off itself (every 90 s).
         if ticks % 30 == 20 and xbmc.getCondVisibility('Window.IsVisible(1184) | Window.IsVisible(1186)'):
             from . import sportshub
             kodi.background('sports-hub', sportshub.publish)
-        if ticks % 30 == 25 and kodi.get_property('mc.state') == 'in' \
-                and xbmc.getCondVisibility('Window.IsVisible(1187)'):
+        if ticks % 30 == 25 and kodi.get_property('mc.state') in ('in', 'pre'):  # none opened: not even loaded
             from . import matchcentre
-            kodi.background('match-centre', matchcentre.publish)
+            if matchcentre.due(ticks % 90 == 25) and xbmc.getCondVisibility('Window.IsVisible(1187)'):
+                kodi.background('match-centre', matchcentre.publish)
         if ticks % 30 == 0:  # Live TV's playlist, rewritten by its add-on now and then
             try:
                 self.catchup.check(self.playing())
