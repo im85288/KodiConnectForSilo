@@ -370,14 +370,12 @@ def test_the_note_lasts_as_long_as_the_server_takes():
     assert multiview.change_wait(spot, ('spotlight', ['a', 'c'])) == 6  # a channel opens first
 
 
-def test_ok_on_a_small_spotlight_tile_makes_it_the_big_one(mv):
+def test_ok_on_a_small_spotlight_tile_plays_it_full_screen(mv):
     mv.state['status'] = dict(mv.state['status'], layout='spotlight')
     mv.opened()
     mv.full(2)
-    assert ('post', '/multiview/set', {'keys': 'sky-sports-premier-league,sky-sports-main-event',
-                                       'layout': 'spotlight', 'audio': '0'}) in mv.calls
-    assert mv.props['mv.1.name'] == 'Sky Sports Premier League'
-    assert not mv.channel_opens and '/multiview/release' not in [c[1] for c in mv.calls]
+    assert mv.channel_opens == [{'item': {'channelid': 12}}]
+    assert not [c for c in mv.calls if c[1] == '/multiview/set']
 
 
 def test_ok_on_the_big_spotlight_tile_plays_it_full_screen(mv):
@@ -560,3 +558,16 @@ def test_no_answer_asks_again_soon(mv, monkeypatch):
     mv.check()
     assert 'mv.on' not in mv.props
     assert clock[0] - mv.checked == multiview.CHECK_EVERY - multiview.CHECK_AGAIN
+
+
+def test_no_swap_while_oks_channel_opens(mv, monkeypatch):
+    mv.state['status'] = dict(mv.state['status'], layout='spotlight')
+    mv.opened()
+    clock = [1000.0]
+    monkeypatch.setattr(multiview.time, 'time', lambda: clock[0])
+    mv.labels['Window(Home).Property(silo.mv.focus)'] = '2'
+    mv.full(2)
+    for _ in range(3):
+        mv.follow_spotlight()
+        clock[0] += 1.0
+    assert not [c for c in mv.calls if c[1] == '/multiview/set']

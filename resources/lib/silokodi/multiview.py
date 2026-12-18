@@ -11,10 +11,9 @@ its file (.../live.m3u), so there's no setting.
 
 - The page plays the picture in its video window, the whole screen, and draws
   each channel's name and the focus over its tile. The sound follows the focus
-  onto a tile (the skin sets silo.mv.focus; the service tells the server). OK on
-  one of Spotlight's small tiles makes it the big one, its sound and the focus
-  with it. OK on any other tile
-  plays that channel full screen: the server first lets its connections go (the
+  onto a tile (the skin sets silo.mv.focus; the service tells the server); in
+  Spotlight, a small tile rested on becomes the big one. OK on any tile plays
+  that channel full screen, as in Side by side: the server first lets its connections go (the
   account allows one a tile, and the channel needs one more). Back from it
   comes back to the page, and the picture starts again.
 - Up from the tiles: Channels (choose 2 to as many as the account's
@@ -48,7 +47,7 @@ MOST = 4                 # tiles at most (the server's MOST)
 LAYOUTS = ('side', 'spotlight')
 LOOK_EVERY = 0.25        # seconds between looks at the page
 SWAP_AFTER = 1.5         # seconds resting on a small Spotlight tile before it becomes the big one
-                         # (moving through the tiles quicker swaps nothing; OK swaps at once)
+                         # (moving through the tiles quicker swaps nothing; OK plays full screen)
 PLAYLIST = 'live.m3u'    # the playlist server's playlist: IPTV Simple's remote playlist's file
 CHECK_EVERY = 1800       # seconds between asks whether the server has Multiview (mv.on)
 CHECK_AGAIN = 60         # seconds till the next ask when the server didn't answer (restarting, say)
@@ -477,11 +476,12 @@ class Multiview(object):
         """Spotlight follows the focus as the sound does: a small tile rested on for
         SWAP_AFTER becomes the big one (swap_in, which moves the focus onto it), so
         Spotlight shows big what Side by side lets you hear. Not while a list or
-        menu is up over the page, nor while a swap is on its way."""
+        menu is up over the page, a swap is on its way, or OK's channel is opening."""
         focus = xbmc.getInfoLabel('Window(Home).Property(silo.mv.focus)')
         n = int(focus) if focus.isdigit() else 0
         if self.status.get('layout') != 'spotlight' or not 2 <= n <= len(self.tiles) \
-                or self.picking or self.swapping or xbmc.getCondVisibility('System.HasActiveModalDialog'):
+                or self.picking or self.swapping or xbmc.getCondVisibility('System.HasActiveModalDialog') \
+                or (self.ours and self.ours['kind'] == 'channel'):  # OK's channel opening or playing
             self.resting = None
             return
         if not self.resting or self.resting[0] != n:
@@ -622,7 +622,7 @@ class Multiview(object):
             return
         action = actions[chosen]
         if action == 'full':
-            return self.full(n, swap=False)
+            return self.full(n)
         audio = int(self.status.get('audio') or 0)
         heard = keys[audio] if 0 <= audio < len(keys) else None
         wanted = [k for k in keys if k != here] if action == 'remove' else swapped(keys, n, action)
@@ -656,12 +656,10 @@ class Multiview(object):
             else:
                 kodi.clear_property('mv.%d.down' % n)
 
-    def full(self, n, swap=True):
-        """OK on tile n (from 1): Spotlight's small tile becomes the big one; the big
-        one (any in Side by side; any, swap False) full screen, once the server has let
-        its connections go."""
-        if swap and self.status.get('layout') == 'spotlight' and 2 <= n <= len(self.tiles):
-            return self.swap_in(n)
+    def full(self, n):
+        """OK on tile n (from 1), in either layout: its channel full screen, once the
+        server has let its connections go. (Spotlight's small tiles become the big one
+        by resting on them: follow_spotlight.)"""
         tile = self.tiles[n - 1] if 1 <= n <= len(self.tiles) else None
         if not tile or not tile.get('channelid'):
             kodi.notify('Not one of Kodi\'s TV channels', heading='Multiview')
