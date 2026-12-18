@@ -738,3 +738,48 @@ def test_a_signed_avatar_link_stays_out_of_the_log(monkeypatch):
     service.publish_avatar = publish_avatar
     service.publish_layout_safely()
     assert logged == ["Could not read the profile's avatar: HTTPError"]
+
+
+# ----- the TV page's rows -----
+
+def tv_cards_service(monkeypatch, tmp_path, reminders):
+    from resources.lib.silokodi import iplayer, tvrows
+    service, saved = cards_service(monkeypatch, tmp_path)
+    asked = []
+
+    def gather(teams, reminded):
+        asked.append(reminded)
+        return {tvrows.ROWS[0][0]: [{'label': 'Sky Sports News'}]}
+    monkeypatch.setattr(tvrows, 'load_reminders', lambda: dict(reminders))
+    monkeypatch.setattr(tvrows, 'gather', gather)
+    monkeypatch.setattr(tvrows, 'fill_reminders', lambda cards: None)
+    monkeypatch.setattr(tvrows, 'saved_titles', lambda: {})
+    monkeypatch.setattr(iplayer, 'rows', lambda teams, mentions: {})
+    monkeypatch.setattr(kodi, 'setting', lambda key: '')
+    monkeypatch.setattr(kodi, 'log_warning', lambda message: fail_with(message))
+    service.publish_sport_flag = lambda: None
+    return service, asked
+
+
+def test_the_tv_rows_get_the_reminders_themselves_not_only_their_times(monkeypatch, tmp_path):
+    # tvrows.reminded_near matches a reminder by its channels and teams when
+    # given the reminders (start -> reminder); a set of starts matched by time.
+    reminders = {'1765000000': {'title': 'Newcastle v Arsenal', 'ids': ['7']}}
+    service, asked = tv_cards_service(monkeypatch, tmp_path, reminders)
+    service.publish_tv_cards()
+    assert asked == [reminders]
+
+
+def test_tv_values_a_build_no_longer_has_are_dropped_and_cleared(monkeypatch, tmp_path):
+    # The TV page publishing fewer fields (tvrows.CARD_FIELDS): the old ones
+    # stayed in home_cards, were copied forward by every Home publish and set
+    # again at every start (about 5,400 of them).
+    from resources.lib.silokodi import tvrows
+    service, asked = tv_cards_service(monkeypatch, tmp_path, {})
+    field_gone, row_gone = 'silo.tv.1.1.retired_field', 'silo.tv.%d.1.label' % (len(tvrows.ROWS) + 1)
+    service.home_cards = {field_gone: 'old', row_gone: 'a row gone', 'silo.home.1.1.label': 'Heat'}
+    service.publish_tv_cards()
+    assert field_gone not in service.home_cards and row_gone not in service.home_cards
+    assert (field_gone, None) in HomeWindow.sets and (row_gone, None) in HomeWindow.sets
+    assert service.home_cards['silo.home.1.1.label'] == 'Heat'  # Home's rows aren't the TV page's to drop
+    assert service.home_cards['silo.tv.1.1.label'] == 'Sky Sports News' and service.cards_unsaved

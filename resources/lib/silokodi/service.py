@@ -1708,7 +1708,7 @@ class Service(object):
     def publish_tv_cards(self):
         try:
             started = time.time()
-            reminded = set(tvrows.load_reminders())
+            reminded = tvrows.load_reminders()  # start -> reminder: matched by channel and teams too
             teams = tvrows.team_names(kodi.setting('tv_teams'))
             cards = tvrows.gather(teams, reminded)
             titles = cards.pop(tvrows.TITLES, {})
@@ -1732,6 +1732,13 @@ class Service(object):
                     if self.home_cards.get(key) != value:
                         home.setProperty(key, value)
                         changed += 1
+                # The TV page's values this build no longer has (a field or a
+                # row not published now) go: each Home publish copied them
+                # forward, and each start set them again.
+                for key in [key for key in self.home_cards if key.startswith('silo.tv.') and key not in props]:
+                    home.clearProperty(key)
+                    del self.home_cards[key]
+                    changed += 1
                 self.home_cards.update(props)
                 if changed:
                     self.cards_unsaved = True  # saved with Home's rows' next publish
