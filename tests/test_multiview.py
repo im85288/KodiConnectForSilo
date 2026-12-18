@@ -547,3 +547,16 @@ def test_spotlight_leaves_the_big_tile_and_side_by_side_alone(mv, monkeypatch):
         mv.follow_spotlight()
         clock[0] += 1.0
     assert not [c for c in mv.calls if c[1] == '/multiview/set']
+
+
+def test_no_answer_asks_again_soon(mv, monkeypatch):
+    clock = [5000.0]
+    monkeypatch.setattr(multiview.time, 'time', lambda: clock[0])
+
+    def down(url, timeout=None):
+        raise multiview.requests.ConnectionError('refused')
+
+    monkeypatch.setattr(multiview.requests, 'get', down)
+    mv.check()
+    assert 'mv.on' not in mv.props
+    assert clock[0] - mv.checked == multiview.CHECK_EVERY - multiview.CHECK_AGAIN

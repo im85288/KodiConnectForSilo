@@ -51,6 +51,7 @@ SWAP_AFTER = 1.5         # seconds resting on a small Spotlight tile before it b
                          # (moving through the tiles quicker swaps nothing; OK swaps at once)
 PLAYLIST = 'live.m3u'    # the playlist server's playlist: IPTV Simple's remote playlist's file
 CHECK_EVERY = 1800       # seconds between asks whether the server has Multiview (mv.on)
+CHECK_AGAIN = 60         # seconds till the next ask when the server didn't answer (restarting, say)
 POLL_EVERY = 3           # seconds between asks while the page is up (tiles reconnecting)
 STOP_GRACE = 15          # seconds a channel has to start before a stop counts as its own
 RETRY = 5                # seconds before the picture is tried again after it stopped by itself
@@ -286,7 +287,10 @@ class Multiview(object):
         try:
             on = 'tiles' in self.call('/multiview.json', timeout=5)
         except (requests.RequestException, ValueError):
+            # No answer (the server restarting, its host rebooting): ask again soon, not in
+            # half an hour, or the TV page's button stays hidden that long once it's back.
             on = False
+            self.checked = time.time() - CHECK_EVERY + CHECK_AGAIN
         if on:
             kodi.set_property('mv.on', '1')
         else:
