@@ -453,3 +453,83 @@ def test_finding_titles_gone_reads_ids_not_whole_records(syncer, silo, query):
     assert query('SELECT c00 FROM movie') == [('Heat',)]
     assert listed(query) == [('1', '1')]
     assert syncer.db.content_ids('episode', '2') == ['series-1-s1e1']
+
+
+# ----- box sets -----
+
+MEMBER = "SELECT m.c00 FROM movie m JOIN tag_link l ON l.media_id = m.idMovie AND l.media_type = 'movie' " \
+         "JOIN tag t USING (tag_id) WHERE t.name = 'Silo box set member' ORDER BY m.c00"
+
+
+@pytest.fixture
+def boxed(open_kodi, tmp_path):
+    from silo_fakes import movie
+    fake = FakeSilo()
+    fake.libraries_list[0]['box_sets_enabled'] = True
+    for number, title in enumerate(('zebra', 'Élan', 'Aliens', 'alien', 'Zed', 'Heat'), 1):
+        fake.add_movie(movie('movie-%d' % number, title, imdb_id='tt%07d' % number, tmdb_id=str(number)))
+    fake.box_sets['86'] = {'id': '86', 'title': 'Set', 'overview': 'Films.', 'members': ['movie-%d' % n
+                                                                                         for n in range(1, 6)]}
+    syncer = Syncer(fake, SyncDB(str(tmp_path)), open_kodi, PORT)
+    syncer.sync()
+    return fake, syncer
+
+
+def traced(syncer):
+    """The SQL statements Kodi's database runs, from now on."""
+    statements = []
+    opener = syncer.open_kodi
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def tracing():
+        with opener() as kodi:
+            kodi.cursor.connection.set_trace_callback(statements.append)
+            yield kodi
+    syncer.open_kodi = tracing
+    return statements
+
+
+def test_box_sets_tag_all_but_the_first_by_title_as_kodis_nocase_order_does(boxed, query):
+    silo, syncer = boxed
+    (set_id,) = query('SELECT idSet FROM sets')[0]
+    first = query("SELECT c00 FROM movie WHERE idSet = ? "
+                  "ORDER BY COALESCE(NULLIF(c10, ''), c00) COLLATE NOCASE, idMovie LIMIT 1", (set_id,))
+    assert first == [('alien',)]
+    assert query(MEMBER) == [('Aliens',), ('Zed',), ('zebra',), ('Élan',)]
+
+
+def test_a_steady_box_set_pass_reads_the_films_once_and_writes_nothing(boxed, query):
+    silo, syncer = boxed
+    statements = traced(syncer)
+    syncer.sync_box_sets(silo.libraries()[0])
+    scans = [sql for sql in statements if 'FROM movie' in sql and 'idMovie = ' not in sql]
+    assert len(scans) == 1
+    assert not [sql for sql in statements if sql.lstrip().upper().startswith(('INSERT', 'UPDATE', 'DELETE'))]
+
+
+def test_a_film_whose_new_title_makes_it_first_takes_the_sets_place(boxed, query):
+    silo, syncer = boxed
+    silo.movies['movie-6']['title'] = silo.movies['movie-6']['sort_title'] = 'Heat'
+    silo.box_sets['86']['members'] = ['movie-1', 'movie-6']
+    syncer.db.set_meta('box_set_movies', {})  # ask about every film again
+    syncer.sync()
+    assert query(MEMBER) == [('zebra',)]
+    silo.movies['movie-1']['title'] = silo.movies['movie-1']['sort_title'] = 'Abba'
+    syncer.resync_item('movie-1', '1')  # a realtime event renames the set's last film
+    assert query(MEMBER) == [('Heat',)]
+    syncer.resync_item('movie-6', '1')  # a rewrite that changes no title keeps the tag
+    assert query(MEMBER) == [('Heat',)]
+
+
+def test_a_set_deleted_in_kodi_comes_back_with_its_films_and_art(boxed, query, open_kodi):
+    silo, syncer = boxed
+    with open_kodi() as kodi:  # its trigger takes the set's art
+        kodi.cursor.execute('DELETE FROM sets')
+    syncer.sync()
+    (set_id, name), = query('SELECT idSet, strSet FROM sets')
+    assert name == 'Set'
+    assert query('SELECT COUNT(*) FROM movie WHERE idSet = ?', (set_id,)) == [(5,)]
+    assert dict(query("SELECT type, url FROM art WHERE media_type = 'set'"))['silooverview'] == 'Films.'
+    assert len(query(MEMBER)) == 4

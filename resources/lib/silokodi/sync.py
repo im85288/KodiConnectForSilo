@@ -578,14 +578,15 @@ class Syncer(object):
         people = mapping.people(item, self.port)
         rating_id = kodi.set_rating(kodi_id, 'movie', mapping.ratings(item, self.rating_order))
         unique_id = kodi.set_unique_ids(kodi_id, 'movie', mapping.unique_ids(item))
+        before = kodi.set_and_title(kodi_id)  # (box set, title it sorts by there) as Kodi has them
         kodi.write_movie(kodi_id, file_id, fields, rating_id, unique_id, people, path_id)
         kodi.set_people(kodi_id, 'movie', people)
         kodi.set_genres(kodi_id, 'movie', fields['genres'])
         kodi.set_studios(kodi_id, 'movie', fields['studios'])
         kodi.set_countries(kodi_id, 'movie', fields['countries'])
         kodi.set_tags(kodi_id, 'movie', [library.get('name')])
-        if kodi.set_of_movie(kodi_id):
-            kodi.mark_set_members(kodi.set_of_movie(kodi_id))  # set_tags took its box set tag
+        if before and before[0] is not None and before[1] != (fields['sorttitle'] or fields['title']):
+            kodi.mark_set_members(before[0])  # a new title can change the film that stands for its set
         local_art, remote_art = mapping.artwork(item, mapping.MOVIE_ART, self.port)
         kodi.set_art(kodi_id, 'movie', local_art)
         version = mapping.default_version(item)
@@ -632,11 +633,16 @@ class Syncer(object):
         current = self._box_sets_of(library_id, known) if library.get('box_sets_enabled') else {}
         changed = 0
         with self.writing() as kodi:
+            sets = kodi.sets() if current else {}
+            wanted = {}  # Kodi movie id: Kodi set id
             for box_id, entry in current.items():
-                fresh = entry.get('kodi_id') is None or entry.get('art_version') != art_version or \
+                # Written when new or changed, or when Kodi's row isn't as written
+                # (gone, or changed in Kodi): not every set every sync.
+                fresh = sets.get(entry.get('kodi_id')) != (entry['title'], entry['overview']) or \
+                    entry.get('art_version') != art_version or \
                     known.get(box_id, {}).get('fingerprint') != entry['fingerprint']
-                entry['kodi_id'] = kodi.write_set(entry.get('kodi_id'), entry['title'], entry['overview'])
                 if fresh:
+                    entry['kodi_id'] = kodi.write_set(entry.get('kodi_id'), entry['title'], entry['overview'])
                     key = 'box_set:' + box_id
                     art = {kind: mapping.art_url(self.port, key, kind) for kind in self.db.art_kinds(key)}
                     # Text for a skin's lists, whose film items carry their set's art (set.*).
@@ -644,15 +650,15 @@ class Syncer(object):
                     kodi.set_art(entry['kodi_id'], 'set', {k: v for k, v in art.items() if v})
                     entry['art_version'] = art_version
                     changed += 1
-                movie_ids = [row['kodi_id'] for row in (self.db.get(c) for c in entry['members'])
-                             if row and row.get('kodi_id') is not None]
-                changed += kodi.set_movies_of_set(entry['kodi_id'], movie_ids)
+                for row in (self.db.get(c) for c in entry['members']):
+                    if row and row.get('kodi_id') is not None:
+                        wanted[row['kodi_id']] = entry['kodi_id']
             for box_id, entry in known.items():
                 if box_id not in current and entry.get('kodi_id'):
                     kodi.remove_set(entry['kodi_id'])
                     changed += 1
             if current or known:
-                kodi.mark_set_members()
+                changed += kodi.put_in_sets(wanted, set(entry['kodi_id'] for entry in current.values()))
         if current or known:
             stored[library_id] = current
             self.db.set_meta('box_sets', stored)
@@ -668,12 +674,13 @@ class Syncer(object):
         A set stays until none of its movies is still in it. A request that
         fails leaves the rest for the next sync: box sets never stop a sync."""
         stored = self.db.meta('box_set_movies') or {}
-        movies = [row['content_id'] for row in self.db.items('movie', library_id)]
+        movies = self.db.content_ids('movie', library_id)
+        present = set(movies)
         checked = {content_id: when for content_id, when in (stored.get(library_id) or {}).items()
-                   if content_id in movies}  # content id -> [box set id or None, when asked]
+                   if content_id in present}  # content id -> [box set id or None, when asked]
         for box_id, entry in known.items():
             for content_id in entry.get('members') or []:
-                if content_id in movies:
+                if content_id in present:
                     checked.setdefault(content_id, [box_id, 0])
         boxes = dict(known)
         now = int(time.time())
