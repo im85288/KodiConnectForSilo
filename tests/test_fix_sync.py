@@ -533,3 +533,32 @@ def test_a_set_deleted_in_kodi_comes_back_with_its_films_and_art(boxed, query, o
     assert query('SELECT COUNT(*) FROM movie WHERE idSet = ?', (set_id,)) == [(5,)]
     assert dict(query("SELECT type, url FROM art WHERE media_type = 'set'"))['silooverview'] == 'Films.'
     assert len(query(MEMBER)) == 4
+
+
+# ----- SyncDB batches and other threads -----
+
+def test_other_threads_writes_outlive_a_sync_batch_that_fails(tmp_path):
+    import sqlite3
+    import threading
+    db = SyncDB(str(tmp_path))
+    db.set_art('row:1', {'thumb': 'old'})
+
+    def service():  # the service saving Home's cards, the relay a fresh picture address
+        db.set_meta('home_cards', {'silo.home.1.title': 'Up next'})
+        db.set_art('row:1', {'thumb': 'new'})
+    with pytest.raises(RuntimeError):
+        with db.batch():
+            db.put(content_id='movie-1', kind='movie')
+            worker = threading.Thread(target=service)
+            worker.start()
+            worker.join()
+            raise RuntimeError('the sync failed part way')
+    assert db.get('movie-1') is None  # the batch's own writes are undone
+    other = sqlite3.connect(db.path)  # the others are back, and committed
+    assert other.execute("SELECT COUNT(*) FROM meta WHERE key = 'home_cards'").fetchone() == (1,)
+    assert other.execute("SELECT url FROM art WHERE content_id = 'row:1'").fetchall() == [('new',)]
+    with db.batch():  # a batch that succeeds commits them with it, once
+        worker = threading.Thread(target=lambda: db.set_meta('layout', {'a': 1}))
+        worker.start()
+        worker.join()
+    assert db.meta('layout') == {'a': 1} and db._others == []
