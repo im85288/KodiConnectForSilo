@@ -223,4 +223,34 @@
       <info>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=listinfo)</info>
     </remote>
   </window1197>
+  <!-- Skyline's Multiview page (1179): Menu and long OK on a tile, that tile's menu
+       (Full screen, Remove this channel, or another channel for that tile only). -->
+  <window11179>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</select>
+    </remote>
+  </window11179>
+  <window1179>
+    <keyboard>
+      <c>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</c>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</menu>
+      <key id="61952">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</key>
+      <return mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</return>
+      <enter mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</enter>
+    </keyboard>
+    <remote>
+      <menu>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</menu>
+      <title>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</title>
+      <select mod="longpress">RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=multiview&amp;action=menu)</select>
+    </remote>
+  </window1179>
 </keymap>

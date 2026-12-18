@@ -33,6 +33,7 @@ starts the server's picture again (under a second; a new channel a few), and
 Kodi's own player stalled for minutes on that. It isn't
 a channel: Kodi would keep it among the recent ones.
 """
+import re
 import threading
 import time
 
@@ -48,6 +49,7 @@ LAYOUTS = ('side', 'spotlight')
 LOOK_EVERY = 0.25        # seconds between looks at the page
 PLAYLIST = 'live.m3u'    # the playlist server's playlist: IPTV Simple's remote playlist's file
 CHECK_EVERY = 1800       # seconds between asks whether the server has Multiview (mv.on)
+POLL_EVERY = 3           # seconds between asks while the page is up (tiles reconnecting)
 STOP_GRACE = 15          # seconds a channel has to start before a stop counts as its own
 RETRY = 5                # seconds before the picture is tried again after it stopped by itself
 TRIES = 3                # tries a visit to the page gets
@@ -201,6 +203,48 @@ def change_wait(before, after):
     return 0
 
 
+VERSUS = re.compile(r'\s(?:v|vs)\.?\s', re.I)
+LIVE_WORD = re.compile(r'^\s*live\s*:?\s*', re.I)
+
+
+def live_now(channels, teams, most):
+    """Live now's channels (the server's channels, each with 'live', 'now',
+    'started', 'number') and whether the first is one of your teams': what the
+    guide marks Live on now, your teams' matches first (teams: names, yours
+    first), then matches ("A v B") before other events, earliest kick-off first;
+    one channel a programme (the lowest numbered), at most most."""
+    names = [t.strip().lower() for t in teams if t and t.strip()]
+
+    def mine(channel):
+        title = (channel.get('now') or '').lower()
+        return next((n for n, name in enumerate(names) if name in title), len(names))
+
+    def rank(channel):
+        return (mine(channel), 0 if VERSUS.search(channel.get('now') or '') else 1,
+                channel.get('started') or 0, channel.get('number') or 0)
+
+    seen, out = set(), []
+    for channel in sorted((c for c in channels if c.get('live') and c.get('now')), key=rank):
+        title = re.sub(r'\W+', ' ', LIVE_WORD.sub('', channel['now']).lower()).strip()
+        if title not in seen:
+            seen.add(title)
+            out.append(channel)
+    out = out[:most]
+    return out, bool(out) and mine(out[0]) < len(names)
+
+
+def swapped(keys, n, key):
+    """keys with tile n (from 1) showing key: a channel already on another tile
+    trades places with it, any other takes the tile's place."""
+    out = list(keys)
+    if key in out:
+        other = out.index(key)
+        out[other], out[n - 1] = out[n - 1], key
+    else:
+        out[n - 1] = key
+    return out
+
+
 def spotlit(keys, focus):
     """keys with the focused tile's channel (focus: from 1) first: Spotlight's big one."""
     if not 1 <= focus <= len(keys):
@@ -225,6 +269,7 @@ class Multiview(object):
         self.heard = ''          # the focus last told to the server
         self.picking = False
         self.checked = 0         # when the server was last asked whether it has Multiview
+        self.polled = 0          # when the page last asked the server (poll())
 
     # ----- the playlist server -----
 
@@ -289,6 +334,7 @@ class Multiview(object):
             kodi.set_property('mv.%d.name' % n, tile.get('name', ''))
             kodi.set_property('mv.%d.now' % n, tile.get('now', ''))
             kodi.set_property('mv.%d.logo' % n, tile.get('logo', ''))
+        self.publish_down(status)
         if status and not count:
             kodi.set_property('mv.note', 'Choose 2 to %s channels' % (status.get('tiles') or MOST))
         elif count:
@@ -313,6 +359,9 @@ class Multiview(object):
                 if is_open:
                     self.keep_picture()
                     self.follow_focus()
+                    if time.time() - self.polled >= POLL_EVERY:
+                        self.polled = time.time() + 60  # one at a time: poll() sets it when done
+                        kodi.background('multiview-poll', self.poll)
                 else:
                     self.stray_picture()
                 was_open = is_open
@@ -423,13 +472,14 @@ class Multiview(object):
 
     # ----- the page's buttons -----
 
-    def pick(self):
-        """Channels: any of the guide's, 2 to as many as the account allows."""
+    def pick(self, preset=None, layout=None):
+        """Channels: any of the guide's, 2 to as many as the account allows; preset:
+        the keys ticked to begin with (Live now's), else those chosen."""
         if self.picking:
             return
         self.picking = True
         try:
-            if not self.refresh():
+            if preset is None and not self.refresh():
                 return
             status = self.status
             most = int(status.get('tiles') or 2)
@@ -444,13 +494,20 @@ class Multiview(object):
                     item.setArt({'icon': logo, 'thumb': logo})
                 items.append(item)
             keys = [c.get('key') for c in choices]
-            picked = ask_channels(items, keys, [k for k in chosen if k in keys], most)
+            ticked = chosen if preset is None else preset
+            picked = ask_channels(items, keys, [k for k in ticked if k in keys], most)
             if picked is None:
                 return
-            wanted = ordered(chosen, [k for k in keys if k in picked])  # new ones in the guide's order
-            if wanted == chosen:
+            if preset is not None:  # Live now's order: your team's first
+                wanted = [k for k in preset if k in picked] + [k for k in keys if k in picked and k not in preset]
+            else:
+                wanted = ordered(chosen, [k for k in keys if k in picked])  # new ones in the guide's order
+            if wanted == chosen and (layout is None or layout == status.get('layout')):
                 return
-            self.choose(keys=','.join(wanted))
+            form = {'keys': ','.join(wanted)}
+            if layout:
+                form['layout'] = layout
+            self.choose(**form)
         finally:
             self.picking = False
 
@@ -489,10 +546,94 @@ class Multiview(object):
         if kodi.get_property('mv.note') == text:
             kodi.clear_property('mv.note')
 
-    def full(self, n):
+    def live_now(self):
+        """Live now: the matches on now (your teams' first) ticked in the channel list;
+        Spotlight with yours big when they're playing, else Side by side."""
+        if self.picking or not self.refresh():
+            return
+        from . import sportshub, tvrows
+        import os
+        teams = sportshub.with_chosen(sportshub.load_team(os.path.join(kodi.profile_dir(), sportshub.TEAM_FILE)),
+                                      tvrows.team_names(kodi.setting('tv_teams')))
+        picks, yours = live_now(self.status.get('channels') or [], teams, int(self.status.get('tiles') or 2))
+        if len(picks) < 2:
+            kodi.notify('No live matches now' if not picks else 'Only 1 live match now', heading='Multiview')
+            return
+        kodi.log('Multiview: live now %s' % ', '.join(c.get('name') or '' for c in picks))
+        self.pick(preset=[c['key'] for c in picks], layout='spotlight' if yours else 'side')
+
+    def menu(self):
+        """Menu or a long OK on a tile: Full screen, Remove this channel, or another
+        channel for this tile only (one already on another tile trades places)."""
+        focus = xbmc.getInfoLabel('Window(Home).Property(silo.mv.focus)')
+        if not focus.isdigit() or not 1 <= int(focus) <= len(self.tiles) or self.picking:
+            return
+        n, keys = int(focus), [t['key'] for t in self.tiles]
+        choices = self.status.get('channels') or []
+        logos = {c.get('label'): c.get('icon') or '' for c in kodi_channels()}
+        items, actions = [], []
+        for label, action in (('Full screen', 'full'), ('Remove this channel', 'remove')):
+            if action == 'remove' and len(keys) <= 2:
+                continue
+            items.append(xbmcgui.ListItem(label, offscreen=True))
+            actions.append(action)
+        for channel in choices:
+            item = xbmcgui.ListItem(channel.get('name') or '', channel.get('now') or '', offscreen=True)
+            logo = logos.get(channel.get('name'), '')
+            if logo:
+                item.setArt({'icon': logo, 'thumb': logo})
+            items.append(item)
+            actions.append(channel.get('key'))
+        here = keys[n - 1]
+        self.picking = True
+        try:
+            chosen = xbmcgui.Dialog().select(self.tiles[n - 1]['name'], items, useDetails=True,
+                                             preselect=actions.index(here) if here in actions else 0)
+        finally:
+            self.picking = False
+        if chosen < 0 or actions[chosen] == here:
+            return
+        action = actions[chosen]
+        if action == 'full':
+            return self.full(n, swap=False)
+        audio = int(self.status.get('audio') or 0)
+        heard = keys[audio] if 0 <= audio < len(keys) else None
+        wanted = [k for k in keys if k != here] if action == 'remove' else swapped(keys, n, action)
+        # The sound stays with the channel heard; a tile heard whose channel goes keeps it, with its new one.
+        audio = wanted.index(heard) if heard in wanted else min(n - 1, len(wanted) - 1)
+        kodi.log('Multiview: tile %d %s' % (n, 'removed' if action == 'remove' else 'now ' + action))
+        self.choose(keys=','.join(wanted), audio=str(audio))
+
+    def poll(self):
+        """While the page is up: the server's choice again (another device may change it)
+        and which tiles are reconnecting (their feed down: silokodi.mv.<n>.down)."""
+        try:
+            status = self.call('/multiview.json', timeout=5)
+        except (requests.RequestException, ValueError):
+            return
+        finally:
+            self.polled = time.time()
+        same = all(status.get(k) == self.status.get(k) for k in ('chosen', 'layout', 'audio', 'tiles'))
+        if same:
+            self.status = status
+            self.publish_down(status)
+        else:
+            self.publish(status)
+
+    def publish_down(self, status):
+        down = set(status.get('down') or [])
+        for n in range(1, MOST + 1):
+            tile = self.tiles[n - 1] if n <= len(self.tiles) else {}
+            if tile.get('key') in down:
+                kodi.set_property('mv.%d.down' % n, '1')
+            else:
+                kodi.clear_property('mv.%d.down' % n)
+
+    def full(self, n, swap=True):
         """OK on tile n (from 1): Spotlight's small tile becomes the big one; the big
-        one (any in Side by side) full screen, once the server has let its connections go."""
-        if self.status.get('layout') == 'spotlight' and 2 <= n <= len(self.tiles):
+        one (any in Side by side; any, swap False) full screen, once the server has let
+        its connections go."""
+        if swap and self.status.get('layout') == 'spotlight' and 2 <= n <= len(self.tiles):
             return self.swap_in(n)
         tile = self.tiles[n - 1] if 1 <= n <= len(self.tiles) else None
         if not tile or not tile.get('channelid'):

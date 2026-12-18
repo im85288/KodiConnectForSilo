@@ -407,3 +407,102 @@ def test_the_button_shows_only_when_the_server_has_multiview(mv, monkeypatch):
     mv.props['mv.on'] = '1'
     mv.check()
     assert 'mv.on' not in mv.props
+
+
+def test_live_now_puts_your_teams_match_first_then_by_kick_off():
+    channels = [
+        {'key': 'a', 'number': 2, 'now': 'Live: Spurs v Leeds', 'live': True, 'started': 200},
+        {'key': 'b', 'number': 1, 'now': 'Live Brentford v Newcastle', 'live': True, 'started': 300},
+        {'key': 'c', 'number': 3, 'now': 'Live Darts', 'live': True, 'started': 100},
+        {'key': 'd', 'number': 4, 'now': 'Spurs v Leeds', 'live': True, 'started': 200},  # the same match twice
+        {'key': 'e', 'number': 5, 'now': 'Arsenal v Chelsea', 'live': False, 'started': 50},  # a replay
+        {'key': 'f', 'number': 6, 'now': 'Villa v Wolves', 'live': True, 'started': 150}]
+    picks, yours = multiview.live_now(channels, ['Newcastle'], 3)
+    assert [c['key'] for c in picks] == ['b', 'f', 'a'] and yours
+    picks, yours = multiview.live_now(channels, [], 4)
+    assert [c['key'] for c in picks] == ['f', 'a', 'b', 'c'] and not yours
+
+
+def test_a_tile_swaps_its_channel_and_trades_places_with_one_on_another():
+    assert multiview.swapped(['a', 'b', 'c'], 2, 'd') == ['a', 'd', 'c']
+    assert multiview.swapped(['a', 'b', 'c'], 1, 'c') == ['c', 'b', 'a']
+
+
+def live_status():
+    live = [dict(c, live=bool(c['now']), started=n) for n, c in enumerate(CHANNELS)]
+    live[2]['live'] = False
+    return dict(status(), channels=live)
+
+
+def test_live_now_ticks_the_matches_in_the_channel_list(mv, monkeypatch):
+    from resources.lib.silokodi import sportshub, tvrows
+    mv.state['status'] = live_status()
+    monkeypatch.setattr(sportshub, 'load_team', lambda path: 'Newcastle')
+    monkeypatch.setattr(tvrows, 'team_names', lambda value: [])
+    monkeypatch.setattr(kodi, 'setting', lambda key: '')
+    monkeypatch.setattr(kodi, 'profile_dir', lambda: '/tmp')
+    asked = []
+    monkeypatch.setattr(multiview, 'ask_channels',
+                        lambda items, keys, picked, most: asked.append(picked) or list(picked))
+    mv.live_now()
+    assert asked == [['sky-sports-main-event', 'sky-sports-premier-league']]
+    assert ('post', '/multiview/set', {'keys': 'sky-sports-main-event,sky-sports-premier-league',
+                                       'layout': 'spotlight'}) in mv.calls
+
+
+def test_live_now_with_one_match_keeps_the_channels(mv, monkeypatch):
+    from resources.lib.silokodi import sportshub, tvrows
+    one = live_status()
+    one['channels'][1]['live'] = False
+    mv.state['status'] = one
+    monkeypatch.setattr(sportshub, 'load_team', lambda path: '')
+    monkeypatch.setattr(tvrows, 'team_names', lambda value: [])
+    monkeypatch.setattr(kodi, 'setting', lambda key: '')
+    monkeypatch.setattr(kodi, 'profile_dir', lambda: '/tmp')
+    mv.live_now()
+    assert ('notify', 'Only 1 live match now') in mv.calls
+    assert not [c for c in mv.calls if c[0] == 'post']
+
+
+def test_tile_menu_changes_only_that_tile_and_the_sound_stays(mv, monkeypatch):
+    mv.state['status'] = status(chosen=('sky-sports-main-event', 'sky-sports-premier-league', 'team'), audio=0)
+    mv.opened()
+    mv.labels['Window(Home).Property(silo.mv.focus)'] = '2'
+    shown = []
+
+    class Dialog(object):
+        def select(self, heading, items, useDetails=False, preselect=-1):
+            shown.append((heading, [i.label for i in items], preselect))
+            return [i.label for i in items].index('Sky News')
+
+    monkeypatch.setattr(multiview.xbmcgui, 'Dialog', Dialog)
+    mv.menu()
+    heading, labels, preselect = shown[0]
+    assert heading == 'Sky Sports Premier League' and labels[:2] == ['Full screen', 'Remove this channel']
+    assert labels[preselect] == 'Sky Sports Premier League'
+    assert ('post', '/multiview/set', {'keys': 'sky-sports-main-event,sky-news,team', 'audio': '0'}) in mv.calls
+
+
+def test_tile_menu_has_no_remove_with_two(mv, monkeypatch):
+    mv.opened()
+    mv.labels['Window(Home).Property(silo.mv.focus)'] = '1'
+    shown = []
+
+    class Dialog(object):
+        def select(self, heading, items, useDetails=False, preselect=-1):
+            shown.append([i.label for i in items])
+            return -1
+
+    monkeypatch.setattr(multiview.xbmcgui, 'Dialog', Dialog)
+    mv.menu()
+    assert 'Remove this channel' not in shown[0] and shown[0][0] == 'Full screen'
+
+
+def test_a_tile_whose_feed_is_down_says_reconnecting(mv):
+    mv.opened()
+    mv.state['status'] = dict(mv.state['status'], down=['sky-sports-premier-league'])
+    mv.poll()
+    assert mv.props.get('mv.2.down') == '1' and 'mv.1.down' not in mv.props
+    mv.state['status'] = dict(mv.state['status'], down=[])
+    mv.poll()
+    assert 'mv.2.down' not in mv.props
