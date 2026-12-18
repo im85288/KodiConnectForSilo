@@ -228,3 +228,52 @@ def test_kodi_rows_are_asked_once_per_library_change_and_not_kept_after(monkeypa
     assert len(asked) == 2 * 13  # again after each change
     assert sorted(service.native_counts) == ['videodb://movies/titles/?xsp=inprogress',
                                              'videodb://movies/titles/?xsp=recent']
+
+
+# ----- the relay's artwork refreshes -----
+
+def test_an_items_art_lock_goes_once_its_refreshes_are_done():
+    # One lock per item ever refreshed was kept for as long as Kodi ran.
+    service = bare_service(art_locks={}, art_locks_lock=threading.Lock())
+    inside, release, ran = threading.Event(), threading.Event(), []
+
+    def slow_refresh(content_id):
+        ran.append(content_id)
+        inside.set()
+        release.wait(2)
+    service._refresh_art = slow_refresh
+    threads = [threading.Thread(target=service.refresh_art, args=('series-1',)) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    assert inside.wait(2)
+    time.sleep(0.05)  # the other two wait for the first's refresh
+    assert service.art_locks['series-1'][1] == 3
+    release.set()
+    for thread in threads:
+        thread.join(2)
+    assert ran == ['series-1'] * 3 and service.art_locks == {}
+
+    def broken(content_id):
+        raise ValueError('Silo down')
+    service._refresh_art = broken
+    try:
+        service.refresh_art('series-2')
+    except ValueError:
+        pass
+    assert service.art_locks == {}  # gone after a failure too
+
+
+def test_art_attempts_older_than_the_retry_wait_are_dropped(monkeypatch):
+    service = bare_service(art_attempts={}, art_turned_away=set(), art_retry={},
+                           home_cards_due=0, cards_published=0)
+    clock = [100000.0]
+    monkeypatch.setattr(service_module.time, 'time', lambda: clock[0])
+    for n in range(50):
+        service._refresh_art('row:episode-%d' % n)  # a row card's picture: no Silo call
+    assert len(service.art_attempts) == 50
+    clock[0] += service_module.ART_RETRY / 2
+    service._refresh_art('row:episode-50')
+    assert len(service.art_attempts) == 51  # all still within the hour
+    clock[0] += service_module.ART_RETRY / 2 + 1
+    service._refresh_art('row:episode-0')  # retried: a fresh hour
+    assert sorted(service.art_attempts) == ['row:episode-0', 'row:episode-50']

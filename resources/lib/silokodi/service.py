@@ -377,6 +377,7 @@ class Service(object):
     layout_shown = None
     layout_lock = threading.Lock()
     native_token = None  # the refresh token native_counts' answers are for
+    art_pruned = 0  # when art_attempts last lost its old entries
 
     def __init__(self):
         self.monitor = Monitor(self)
@@ -432,7 +433,8 @@ class Service(object):
         # current again. key -> the retry mark in that address.
         self.art_turned_away = set()
         self.art_retry = {}
-        self.art_locks, self.art_locks_lock = {}, threading.Lock()  # one refresh per item at a time
+        # One refresh per item at a time: content id -> (its lock, threads using it).
+        self.art_locks, self.art_locks_lock = {}, threading.Lock()
         self.progress_dialog = None
         self.next_sync = 0
         self.next_progress = 0
@@ -2249,14 +2251,32 @@ class Service(object):
         the refresh in progress (then find its links) rather than being turned
         away as tried recently, which Kodi showed as a blank picture."""
         with self.art_locks_lock:
-            lock = self.art_locks.setdefault(content_id, threading.Lock())
-        with lock:
-            self._refresh_art(content_id)
+            lock, users = self.art_locks.get(content_id) or (threading.Lock(), 0)
+            self.art_locks[content_id] = (lock, users + 1)
+        try:
+            with lock:
+                self._refresh_art(content_id)
+        finally:
+            # The last one out takes the lock away: one was kept for every
+            # item ever refreshed, for as long as Kodi ran.
+            with self.art_locks_lock:
+                lock, users = self.art_locks[content_id]
+                if users > 1:
+                    self.art_locks[content_id] = (lock, users - 1)
+                else:
+                    del self.art_locks[content_id]
 
     def _refresh_art(self, content_id):
-        if time.time() - self.art_attempts.get(content_id, 0) < ART_RETRY:
+        now = time.time()
+        if now - self.art_attempts.get(content_id, 0) < ART_RETRY:
             return
-        self.art_attempts[content_id] = time.time()
+        if now - self.art_pruned >= ART_RETRY:
+            # Only the last ART_RETRY's attempts count: the rest go, once
+            # that long (they were kept for every item ever refreshed).
+            self.art_pruned = now
+            self.art_attempts = {key: when for key, when in list(self.art_attempts.items())
+                                 if now - when < ART_RETRY}
+        self.art_attempts[content_id] = now
         if content_id.startswith('row:'):
             # A row card's own art (series_art): publishing the rows again
             # brings Silo's current URL, under a new address (Kodi was
