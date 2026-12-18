@@ -385,3 +385,25 @@ def test_ok_on_the_big_spotlight_tile_plays_it_full_screen(mv):
     mv.opened()
     mv.full(1)
     assert mv.channel_opens == [{'item': {'channelid': 11}}]
+
+
+def test_only_the_playlist_servers_own_playlist_is_asked(tmp_path, monkeypatch):
+    folder = tmp_path / 'pvr.iptvsimple'
+    folder.mkdir()
+    (folder / 'instance-settings-31.xml').write_text(
+        '<settings><setting id="m3uPathType">1</setting>'
+        '<setting id="m3uUrl">http://provider.example:8080/get.php?username=u&amp;type=m3u_plus</setting></settings>')
+    monkeypatch.setattr(kodi, 'addon_data_dir', lambda: str(tmp_path))
+    assert multiview.server_address() == ''
+
+
+def test_the_button_shows_only_when_the_server_has_multiview(mv, monkeypatch):
+    mv.check()
+    assert mv.props['mv.on'] == '1'
+    mv.state['status'] = {'error': 'not available'}  # an older server: no Multiview
+    mv.check()
+    assert 'mv.on' not in mv.props
+    monkeypatch.setattr(multiview, 'server_address', lambda: '')
+    mv.props['mv.on'] = '1'
+    mv.check()
+    assert 'mv.on' not in mv.props

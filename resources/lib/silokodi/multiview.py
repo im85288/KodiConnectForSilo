@@ -20,7 +20,9 @@ its file (.../live.m3u), so there's no setting.
 - Up from the tiles: Channels (choose 2 to as many as the account's
   connections, at most 4; any of the guide's channels), Side by side and
   Spotlight (the focused channel big).
-- Home properties for the skin: silokodi.mv.count (2-4, else empty), .shape
+- Home properties for the skin: silokodi.mv.on (the server has Multiview, so the
+  TV page's button shows; asked at start and every CHECK_EVERY), .count (2-4,
+  else empty), .shape
   (side2..side4, spot2..spot4), .layout (side or spotlight), .most, .sound
   (the tile heard, from 1), .live (the picture is up), .note (what's happening,
   or why there's no picture), and silokodi.mv.<n>.name / .now / .logo.
@@ -44,6 +46,8 @@ PAGE = 1179              # Skyline's Multiview page
 MOST = 4                 # tiles at most (the server's MOST)
 LAYOUTS = ('side', 'spotlight')
 LOOK_EVERY = 0.25        # seconds between looks at the page
+PLAYLIST = 'live.m3u'    # the playlist server's playlist: IPTV Simple's remote playlist's file
+CHECK_EVERY = 1800       # seconds between asks whether the server has Multiview (mv.on)
 STOP_GRACE = 15          # seconds a channel has to start before a stop counts as its own
 RETRY = 5                # seconds before the picture is tried again after it stopped by itself
 TRIES = 3                # tries a visit to the page gets
@@ -60,12 +64,14 @@ TILE_BASE, CHANNELS_BUTTON = 6201, 6241
 
 def server_address():
     """The IPTV playlist server (http://host:port), from IPTV Simple's remote
-    playlist; '' when Live TV's playlist is a file."""
+    playlist (its .../live.m3u); '' for any other playlist: a file, or a
+    provider's own address, which is never asked about Multiview."""
     from . import tvrows
     playlist, _ = tvrows.sources(kodi.addon_data_dir())
     if not playlist or not playlist.startswith(('http://', 'https://')):
         return ''
-    return playlist.split('?')[0].rsplit('/', 1)[0]
+    folder, name = playlist.split('?')[0].rsplit('/', 1)
+    return folder if name == PLAYLIST else ''
 
 
 def shape(layout, count):
@@ -218,8 +224,24 @@ class Multiview(object):
         self.tries = []          # when the picture was started on this visit to the page
         self.heard = ''          # the focus last told to the server
         self.picking = False
+        self.checked = 0         # when the server was last asked whether it has Multiview
 
     # ----- the playlist server -----
+
+    def check(self):
+        """mv.on: the server answers for Multiview (Skyline shows its TV page button only then)."""
+        self.checked = time.time()
+        if not server_address():
+            kodi.clear_property('mv.on')
+            return
+        try:
+            on = 'tiles' in self.call('/multiview.json', timeout=5)
+        except (requests.RequestException, ValueError):
+            on = False
+        if on:
+            kodi.set_property('mv.on', '1')
+        else:
+            kodi.clear_property('mv.on')
 
     def call(self, path, timeout=10, post=False, **form):
         """GET or POST (post, or a form) the server; its JSON. A refused choice is {'error': ...}."""
@@ -246,7 +268,9 @@ class Multiview(object):
             kodi.log_warning('Multiview: no answer from the playlist server: %s' % error)
             self.publish({})
             kodi.set_property('mv.note', 'Multiview needs Live TV from the IPTV playlist server')
+            kodi.clear_property('mv.on')
             return False
+        kodi.set_property('mv.on', '1')
         self.publish(status)
         return True
 
@@ -280,6 +304,9 @@ class Multiview(object):
                 is_open = xbmc.getCondVisibility('Window.IsVisible(%d)' % PAGE)
                 if is_open and not was_open:
                     self.opened()
+                elif not is_open and time.time() - self.checked >= CHECK_EVERY:
+                    self.checked = time.time()
+                    kodi.background('multiview-check', self.check)
                 ours = self.ours
                 if ours and ours['kind'] == 'channel' and xbmc.getCondVisibility('Window.IsActive(fullscreenvideo)'):
                     ours['shown'] = True  # back on the page after this: Back from it
