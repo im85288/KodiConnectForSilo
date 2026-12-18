@@ -542,10 +542,10 @@ class Syncer(object):
         self.relabelled(library_id, 'movie')
         self.db.set_meta(DV_BACKFILL + library_id, True)  # every film now has its profile
         gone = [] if self.household else \
-            [row for row in self.db.items('movie', library_id) if row['content_id'] not in seen]
+            [content_id for content_id in self.db.content_ids('movie', library_id) if content_id not in seen]
         for batch in chunks(gone, BATCH):
             with self.writing() as kodi:
-                for row in batch:
+                for row in filter(None, map(self.db.get, batch)):
                     self._remove_movie(kodi, row)
 
     def _repair_movies(self, library_id):
@@ -795,9 +795,11 @@ class Syncer(object):
         # Remove what left Silo (not what a household profile can't see).
         if self.household:
             return
-        with self.writing() as kodi:
-            for row in self.db.items('episode', library_id):
-                if row['content_id'] not in seen_episodes:
+        gone = [content_id for content_id in self.db.content_ids('episode', library_id)
+                if content_id not in seen_episodes]
+        if gone:
+            with self.writing() as kodi:
+                for row in filter(None, map(self.db.get, gone)):
                     self._remove_episode(kodi, row)
         for row in self.db.items('tvshow', library_id):
             if row['content_id'] not in seen_series:

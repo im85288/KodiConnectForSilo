@@ -434,3 +434,22 @@ def test_hero_details_keep_a_titles_first_three_cast_names_by_order(open_kodi, t
         (details,) = kodi.hero_details('movie').values()
     assert [person['name'] for person in details['cast']] == ['Ann', 'Bob', 'Cid']
     assert query("SELECT url FROM art WHERE media_type = 'movie' AND type = 'silocast'") == [('Ann, Bob, Cid',)]
+
+
+# ----- titles gone from Silo -----
+
+def test_finding_titles_gone_reads_ids_not_whole_records(syncer, silo, query):
+    from silo_fakes import movie
+    silo.add_movie(movie('movie-1', 'Heat'))
+    silo.add_movie(movie('movie-2', 'Thief', imdb_id='tt0083190'))
+    syncer.sync()
+    read = []
+    items = syncer.db.items
+    syncer.db.items = lambda kind, library_id=None: read.append((kind, library_id)) or items(kind, library_id)
+    del silo.movies['movie-2']
+    silo.episodes_of[('series-1', 2)] = []
+    syncer.sync()
+    assert ('episode', '2') not in read  # no episode's whole record, just their ids
+    assert query('SELECT c00 FROM movie') == [('Heat',)]
+    assert listed(query) == [('1', '1')]
+    assert syncer.db.content_ids('episode', '2') == ['series-1-s1e1']
