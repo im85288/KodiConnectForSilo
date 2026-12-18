@@ -141,6 +141,12 @@ class SyncDB(object):
         rows = self._query('SELECT * FROM items WHERE kind = ? AND kodi_id = ?', (kind, kodi_id))
         return rows[0] if rows else None
 
+    def show_of(self, episode_kodi_id):
+        """The Kodi id of the show of the episode with this Kodi id, or None."""
+        rows = self._query("SELECT s.kodi_id FROM items AS e JOIN items AS s ON s.content_id = e.parent_id "
+                           "WHERE e.kind = 'episode' AND e.kodi_id = ? LIMIT 1", (episode_kodi_id,))
+        return rows[0]['kodi_id'] if rows else None
+
     def items(self, kind, library_id=None):
         if library_id is None:
             return self._query('SELECT * FROM items WHERE kind = ?', (kind,))

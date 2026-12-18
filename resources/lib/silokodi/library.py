@@ -91,16 +91,26 @@ class DetailsCache(object):
                 self.dirty = True
         return found
 
-    def forget(self, kind, kodi_id):
+    def forget(self, kind, kodi_id, show_id=None):
+        """Drop a title's details. A show's watched count follows its
+        episodes: an episode's show goes too, show_id (from the add-on's
+        records) or the cached episode's, or every show when neither is
+        known. Only a change marks the cache for saving."""
         with self.lock:
-            gone = self.titles.pop((kind, kodi_id), None)
-            # A show's watched count follows its episodes: forget the episode's
-            # show (any show, if the episode wasn't cached).
-            show_id = ((gone or {}).get('details') or {}).get('tvshowid') if kind == 'episode' else None
-            for key in [key for key in self.titles if key[0] == 'tvshow']:
-                if kind == 'episode' and (show_id is None or key[1] == show_id):
+            entry = self.titles.pop((kind, kodi_id), None)
+            dropped = entry is not None
+            if kind == 'episode':
+                ids = set(i for i in (show_id, ((entry or {}).get('details') or {}).get('tvshowid'))
+                          if i is not None)
+                if ids:
+                    shows = [('tvshow', i) for i in ids if ('tvshow', i) in self.titles]
+                else:
+                    shows = [key for key in self.titles if key[0] == 'tvshow']
+                for key in shows:
                     del self.titles[key]
-            self.dirty = True
+                dropped = dropped or bool(shows)
+            if dropped:
+                self.dirty = True
 
     def clear(self):
         with self.lock:

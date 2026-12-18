@@ -300,8 +300,9 @@ class Syncer(object):
         # a library update then, which skin helpers answer with a full rescan.
         self.added_or_removed = False
         # For the service's cache of library details: whether titles were
-        # removed (rewrote: forget them all), and the (kind, kodi id) titles
-        # written or whose play state moved (forget just those).
+        # removed (rewrote: forget them all), and the titles written or whose
+        # play state moved (forget just those): (kind, kodi id), an episode's
+        # with its show's kodi id, (kind, kodi id, show kodi id).
         self.rewrote = False
         self.touched = set()
         # On a household profile (not the account's primary one) Silo lists
@@ -1016,7 +1017,7 @@ class Syncer(object):
                         fingerprint=card['fingerprint'] if card else row.get('fingerprint'),
                         state=mapping.state_fingerprint(episode))
             self._save_art(content_id, remote_art)
-            self.touched.add(('episode', kodi_id))
+            self.touched.add(('episode', kodi_id, show['kodi_id']))
         self.changed = True
 
     def _remove_episode(self, kodi, row):
@@ -1125,6 +1126,7 @@ class Syncer(object):
 
     def apply_states(self, pairs):
         """pairs: [(sync row, card or item)] whose watch state changed."""
+        shows = {}
         for batch in chunks(pairs, 100):
             with self.writing() as kodi:
                 for row, source in batch:
@@ -1138,7 +1140,7 @@ class Syncer(object):
                         continue
                     kodi.set_play_state(row['kodi_file_id'], count, resume, total, last)
                     self.changed = True
-                    self.touched.add((row['kind'], row.get('kodi_id')))
+                    self.touched.add(self._title(row, shows))
 
     def refresh_state(self, content_id):
         """Re-read one title's watch state after Silo reports a change."""
@@ -1193,11 +1195,11 @@ class Syncer(object):
             newest = newest or stamp
             content_id = watch.get('media_item_id') or entry.get('content_id')
             latest.setdefault(content_id, stamp)  # the first one seen is the latest
-        pairs = []
+        pairs, shows = [], {}
         for content_id, stamp in latest.items():
             row = self.db.get(content_id)
             if row and row['kind'] in ('movie', 'episode') and row.get('kodi_file_id'):
-                pairs.append((row['kodi_file_id'], mapping.kodi_datetime(stamp), (row['kind'], row.get('kodi_id'))))
+                pairs.append((row['kodi_file_id'], mapping.kodi_datetime(stamp), self._title(row, shows)))
         updated = 0
         for batch in chunks(pairs, 200):
             with self.writing() as kodi:
@@ -1237,6 +1239,16 @@ class Syncer(object):
         kodi.cursor.execute('SELECT idFile FROM %s WHERE %s = ?' % (table, column), (kodi_id,))
         found = kodi.cursor.fetchone()
         return kodi_id if found is None or found[0] in files else None
+
+    def _title(self, row, shows):
+        """A title as the service's details cache knows it (touched): an
+        episode with its show's Kodi id, so only that show is forgotten with
+        it. shows ({series id: Kodi id}) saves looking a show up twice."""
+        if row['kind'] != 'episode':
+            return row['kind'], row.get('kodi_id')
+        if row['parent_id'] not in shows:
+            shows[row['parent_id']] = (self.db.get(row['parent_id']) or {}).get('kodi_id')
+        return 'episode', row.get('kodi_id'), shows[row['parent_id']]
 
     def _show_for_path(self, kodi, path_id):
         kodi.cursor.execute('SELECT idShow FROM tvshowlinkpath WHERE idPath = ?', (path_id,))

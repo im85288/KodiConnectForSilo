@@ -339,3 +339,82 @@ def test_a_title_first_written_by_an_event_is_written_by_the_next_sync(syncer, s
     syncer.sync()
     assert ('item', 'movie-1') in silo.calls
     assert syncer.db.get('movie-1')['fingerprint'] is not None
+
+
+# ----- the service's details cache -----
+
+def counting_cache(episodes_show=None):
+    from resources.lib.silokodi.library import DetailsCache
+    calls = []
+
+    def fetch(kind, kodi_id, shows):
+        calls.append((kind, kodi_id))
+        details = {'title': '%s %d' % (kind, kodi_id)}
+        if kind == 'episode' and episodes_show is not None:
+            details['tvshowid'] = episodes_show
+        return details, None
+    return DetailsCache(fetch), calls
+
+
+def test_an_uncached_episode_with_its_show_named_forgets_only_that_show():
+    cache, calls = counting_cache()
+    for key in (('tvshow', 9), ('tvshow', 10), ('movie', 3)):
+        cache.get(*key)
+    cache.forget('episode', 1, 9)
+    for key in (('tvshow', 9), ('tvshow', 10), ('movie', 3)):
+        cache.get(*key)
+    assert calls[3:] == [('tvshow', 9)]
+
+
+def test_forgetting_what_isnt_cached_leaves_the_cache_unchanged_and_clean():
+    cache, calls = counting_cache()
+    cache.get('tvshow', 9)
+    cache.get('movie', 3)
+    cache.dirty = False
+    cache.forget('movie', 4)
+    cache.forget('episode', 5, 10)  # its show isn't cached either
+    assert cache.dirty is False and cache.cached('tvshow', 9) and cache.cached('movie', 3)
+    cache.forget('movie', 3)
+    assert cache.dirty is True and cache.cached('tvshow', 9)  # a film's change leaves the shows
+
+
+def test_an_episode_that_moved_show_forgets_both_shows():
+    cache, calls = counting_cache(episodes_show=9)
+    for key in (('episode', 1), ('tvshow', 9), ('tvshow', 10), ('tvshow', 11)):
+        cache.get(*key)
+    cache.forget('episode', 1, 10)
+    assert [cache.cached('tvshow', i) for i in (9, 10, 11)] == [False, False, True]
+
+
+def test_the_titles_a_sync_touched_name_each_episodes_show(syncer, silo, query):
+    syncer.sync()
+    show = syncer.db.get('series-1')['kodi_id']
+    first = syncer.db.get('series-1-s1e1')['kodi_id']
+    assert ('episode', first, show) in syncer.touched
+    syncer.touched = set()
+    silo.episodes_of[('series-1', 1)][0]['user_state'] = {'played': True}  # a watch state only
+    syncer.sync()
+    assert syncer.touched == {('episode', first, show)}
+    assert syncer.db.show_of(first) == show and syncer.db.show_of(999) is None
+    syncer.touched = set()
+    silo.history_entries = [{'watch': {'watched_at': '2026-12-18T10:00:00Z', 'media_item_id': 'series-1-s1e1'}}]
+    syncer.sync_history()
+    assert syncer.touched == {('episode', first, show)}
+
+
+def test_kodis_update_of_an_episode_forgets_only_its_show(syncer, silo):
+    import json
+    from resources.lib.silokodi import service as service_module
+    syncer.sync()
+    show = syncer.db.get('series-1')['kodi_id']
+    first = syncer.db.get('series-1-s1e1')['kodi_id']
+    cache, calls = counting_cache()
+    for key in (('tvshow', show), ('tvshow', show + 100)):
+        cache.get(*key)
+    owner = type('Service', (), {})()
+    owner.__dict__.update(details=cache, db=syncer.db, native_counts={}, home_cards_soon=lambda: None,
+                          kodi_updated=lambda update: None)
+    monitor = service_module.Monitor.__new__(service_module.Monitor)
+    monitor.service = owner
+    monitor.onNotification('xbmc', 'VideoLibrary.OnUpdate', json.dumps({'item': {'type': 'episode', 'id': first}}))
+    assert not cache.cached('tvshow', show) and cache.cached('tvshow', show + 100)

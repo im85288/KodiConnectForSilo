@@ -347,7 +347,9 @@ class Monitor(xbmc.Monitor):
                 update = json.loads(data)
                 item = update.get('item') or {}
                 if item.get('type') and item.get('id') is not None:
-                    self.service.details.forget(item['type'], item['id'])
+                    # An episode's show from the add-on's records: only it is forgotten with it.
+                    show = self.service.db.show_of(item['id']) if item['type'] == 'episode' else None
+                    self.service.details.forget(item['type'], item['id'], show)
                     self.service.home_cards_soon()
                 if not all(self.service.native_counts.values()):
                     self.service.native_recheck = True
@@ -835,8 +837,8 @@ class Service(object):
                 if self.syncer.rewrote:
                     self.details.clear()
                 else:
-                    for kind, kodi_id in self.syncer.touched:
-                        self.details.forget(kind, kodi_id)
+                    for title in self.syncer.touched:  # (kind, kodi id[, an episode's show's])
+                        self.details.forget(*title)
                 self.syncer.changed = self.syncer.added_or_removed = self.syncer.rewrote = False
                 self.syncer.touched = set()
                 updated = kodi.refresh_library_views(update_library=structural)
