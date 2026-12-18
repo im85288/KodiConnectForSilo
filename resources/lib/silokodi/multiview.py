@@ -181,12 +181,13 @@ def ordered(chosen, picked):
 
 def change_wait(before, after):
     """Seconds the picture takes to show a change from before to after, each
-    (layout, sorted channel keys): the server switches the order of the tiles
-    and the sound at once, starts its picture again for a layout (under a
-    second) and opens a new channel first (a few seconds). 0: at once."""
-    if before[1] != after[1]:
+    (layout, channel keys in tile order): the server switches the sound, and
+    Side by side's order, at once; starts its picture again for a layout or
+    Spotlight's big tile (under a second); opens a new channel first (a few
+    seconds). 0: at once."""
+    if sorted(before[1]) != sorted(after[1]):
         return 6
-    if before[0] != after[0]:
+    if before[0] != after[0] or (after[0] == 'spotlight' and before[1] != after[1]):
         return 2
     return 0
 
@@ -436,7 +437,7 @@ class Multiview(object):
         self.choose(keys=','.join(keys), layout=layout)
 
     def choose(self, **form):
-        before = (self.status.get('layout'), sorted(self.status.get('chosen') or []))
+        before = (self.status.get('layout'), list(self.status.get('chosen') or []))
         try:
             answer = self.call('/multiview/set', **form)
         except (requests.RequestException, ValueError) as error:
@@ -447,7 +448,7 @@ class Multiview(object):
             kodi.notify(answer['error'], heading='Multiview')
             return
         self.publish(answer)  # the server keeps the sound with its channel, wherever its tile is now
-        wait = change_wait(before, (answer.get('layout'), sorted(answer.get('chosen') or [])))
+        wait = change_wait(before, (answer.get('layout'), list(answer.get('chosen') or [])))
         if wait and self.ours and self.ours['kind'] == 'picture':
             # The server starts its picture again; Kodi plays straight on.
             kodi.set_property('mv.note', 'Changing…')

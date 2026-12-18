@@ -363,6 +363,8 @@ def test_the_server_releases_only_once_the_player_has_let_the_picture_go(mv):
 
 def test_the_note_lasts_as_long_as_the_server_takes():
     side, spot = ('side', ['a', 'b']), ('spotlight', ['a', 'b'])
-    assert multiview.change_wait(spot, spot) == 0                     # another tile big: switched at once
+    assert multiview.change_wait(spot, spot) == 0                     # only the sound: at once
+    assert multiview.change_wait(side, ('side', ['b', 'a'])) == 0     # side's order: switched at once
+    assert multiview.change_wait(spot, ('spotlight', ['b', 'a'])) == 2  # another big tile: starts again
     assert multiview.change_wait(side, spot) == 2                     # a layout: the picture starts again
     assert multiview.change_wait(spot, ('spotlight', ['a', 'c'])) == 6  # a channel opens first
