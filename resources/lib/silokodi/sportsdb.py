@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """TheSportsDB (thesportsdb.com) for Skyline's TV page: the viewer's teams'
-fanart and next fixture, and leagues' fanart.
+fanart and next fixture, and leagues' fanart; and for the Sports page, a
+club's YouTube channel (sportshub.club_channel), through the same kept file.
 
 Its free API key allows few calls (a quick burst of 14 was refused with HTTP
 429), so it's asked only about the teams in the add-on's setting, and what it
@@ -52,12 +53,13 @@ def save(path, data):
 
 def team_record(raw):
     """What the TV page uses of a team: its names (any of which a guide may
-    use), fanart and badge."""
+    use), fanart and badge; and its YouTube address, the Sports page's ('' if
+    none)."""
     names = [raw.get('strTeam') or ''] + (raw.get('strTeamAlternate') or '').split(',') + [raw.get('strTeamShort') or '']
     return {'id': str(raw.get('idTeam') or ''),
             'names': [n.strip() for n in names if n and n.strip()],
             'fanart': [raw[key] for key in ('strFanart1', 'strFanart2', 'strFanart3', 'strFanart4') if raw.get(key)],
-            'badge': raw.get('strBadge') or ''}
+            'badge': raw.get('strBadge') or '', 'youtube': (raw.get('strYoutube') or '').strip()}
 
 
 def chosen(name, found):
@@ -121,7 +123,9 @@ class SportsDB(object):
         """The team called name, or None (not found, or not asked yet)."""
         teams = self.data.setdefault('teams', {})
         kept = teams.get(name.lower())
-        if kept and self.now - kept.get('at', 0) < (TEAM_TTL if kept.get('team') else MISS_TTL):
+        # One an earlier version kept (without the YouTube address) is asked again.
+        current = kept and (not kept.get('team') or 'youtube' in kept['team'])
+        if current and self.now - kept.get('at', 0) < (TEAM_TTL if kept.get('team') else MISS_TTL):
             return kept.get('team')
         answer = self.ask('searchteams.php', t=name)
         if answer is None:

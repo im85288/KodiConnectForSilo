@@ -111,16 +111,26 @@ class Store(object):
         self.changed = True
         return self.data['answers'][key]['value']
 
-    def made(self, key, ttl, make):
-        """make()'s value (not ESPN's), kept as key and made again after ttl;
-        the kept one offline, or while make gives None."""
+    def made(self, key, ttl, make, miss_ttl=None):
+        """make()'s value (not ESPN's), kept as key and made again after ttl
+        (miss_ttl, when given, for an empty one: nothing found); the kept one
+        offline, or while make gives None (it failed), when it isn't made
+        again for PAUSE: each pass, 30 s apart, made it again. The pause is
+        the key's own, not paused_until: the guide's make fails without a
+        call to anyone (no guide set), and ESPN isn't to blame for YouTube."""
         kept = self.data.setdefault('answers', {}).get(key)
-        if kept and 'value' in kept and (self.now - kept.get('at', 0) < ttl or not self.online):
-            return kept['value']
+        if kept and 'value' in kept:
+            keep_for = miss_ttl if miss_ttl is not None and not kept['value'] else ttl
+            if self.now - kept.get('at', 0) < keep_for or not self.online:
+                return kept['value']
         if not self.online:
             return None
+        if kept and self.now < kept.get('failed', 0) + PAUSE:
+            return kept.get('value')
         value = make()
         if value is None:
+            self.data['answers'][key] = dict(kept or {}, failed=self.now)
+            self.changed = True
             return kept.get('value') if kept else None
         self.data['answers'][key] = {'at': self.now, 'value': value}
         self.changed = True
@@ -719,14 +729,12 @@ def fetch_text(url):
         return None
 
 
-def youtube_address(answer, name):
-    """TheSportsDB's YouTube address for the football team called name
-    (searchteams.php's answer), as https://..., or None."""
-    teams = [t for t in (answer or {}).get('teams') or [] if t.get('strSport') == 'Soccer' and t.get('strYoutube')]
-    teams.sort(key=lambda t: (t.get('strTeam') or '').lower() != name.strip().lower())
-    if not teams:
+def youtube_url(address):
+    """TheSportsDB's YouTube address ("www.youtube.com/user/NUFCOfficial1892")
+    as https://..., or None."""
+    address = (address or '').strip()
+    if not address:
         return None
-    address = teams[0]['strYoutube'].strip()
     return address if address.startswith('http') else 'https://' + address
 
 
@@ -843,21 +851,28 @@ def sportsdb_names(name):
 
 
 def club_channel(store, name):
-    """The club's YouTube channel id (TheSportsDB's address for it), or None."""
+    """The club's YouTube channel id (TheSportsDB's address for it), or None.
+    TheSportsDB is asked as the TV page asks it (sportsdb.SportsDB, its kept
+    file): its teams are kept there, and a refusal pauses both."""
+    import os
     from . import sportsdb
 
-    def find():  # None when a call failed (asked again next time); '' when there's none (kept)
-        address = None
-        for spelling in sportsdb_names(name):
-            answer = sportsdb.fetch('searchteams.php', t=spelling)
-            if answer is None:
-                return None
-            address = youtube_address(answer, spelling)
-            if address:
-                break
+    def find():  # None when a call failed (made again after a pause); '' when there's none (kept a day)
+        db = sportsdb.SportsDB(os.path.join(kodi.profile_dir(), sportsdb.CACHE), store.now)
+        try:
+            address = None
+            for spelling in sportsdb_names(name):
+                team = db.team(spelling)
+                if (team is None or 'youtube' not in team) and db.paused():
+                    return None  # refused or failing (or paused by the TV page's): asked again later
+                address = youtube_url((team or {}).get('youtube'))
+                if address:
+                    break
+        finally:
+            db.keep()
         page = fetch_text(address) if address else ''
         return None if page is None else channel_id(page) or ''
-    return store.made('youtube.channel.' + name.lower(), CHANNEL_TTL, find) or None
+    return store.made('youtube.channel.' + name.lower(), CHANNEL_TTL, find, miss_ttl=MISS_TTL) or None
 
 
 def club_highlights(store, name, now):

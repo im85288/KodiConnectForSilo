@@ -454,3 +454,102 @@ def test_without_the_services_groups_the_pass_reads_the_playlist_once(hub):
     reads, guides = hub
     sportshub.gather()  # the plugin's run: the groups from the playlist, read once for them and the guide
     assert reads == ['http://playlist/live.m3u'] and guides == [{'Sky Sports Main Event': 'Sky Sports'}]
+
+
+# ----- what the Sports page makes: failures paused, clubs through TheSportsDB's kept file -----
+
+def test_a_failed_make_is_not_made_again_for_a_pause(tmp_path):
+    path = str(tmp_path / 'hub.json')
+    made = []
+
+    def failing():
+        made.append(1)
+        return None
+    for now in (1000, 1030, 1060):  # the service's passes, 30 s apart, each a new Store
+        store = sportshub.Store(path, now, get=lambda *a, **k: None)
+        assert store.made('youtube.highlights.x', 3600, failing) is None
+        store.keep()
+    assert len(made) == 1
+    store = sportshub.Store(path, 1000 + sportshub.PAUSE, get=lambda *a, **k: None)
+    store.made('youtube.highlights.x', 3600, failing)
+    assert len(made) == 2
+    assert store.data.get('paused_until', 0) == 0  # ESPN's lookups not paused for it
+
+
+def test_nothing_found_is_kept_a_day_not_a_month(tmp_path):
+    store = sportshub.Store(str(tmp_path / 'hub.json'), 1000, get=lambda *a, **k: None)
+    found = ['']
+    made = []
+
+    def make():
+        made.append(1)
+        return found[0]
+    assert store.made('youtube.channel.x', sportshub.CHANNEL_TTL, make, miss_ttl=sportshub.MISS_TTL) == ''
+    store.now += sportshub.MISS_TTL - 1
+    store.made('youtube.channel.x', sportshub.CHANNEL_TTL, make, miss_ttl=sportshub.MISS_TTL)
+    assert len(made) == 1
+    store.now += 1
+    found[0] = 'UCnufc'
+    assert store.made('youtube.channel.x', sportshub.CHANNEL_TTL, make, miss_ttl=sportshub.MISS_TTL) == 'UCnufc'
+    store.now += sportshub.MISS_TTL * 2  # found: kept CHANNEL_TTL
+    assert store.made('youtube.channel.x', sportshub.CHANNEL_TTL, make, miss_ttl=sportshub.MISS_TTL) == 'UCnufc'
+    assert len(made) == 2
+
+
+@pytest.fixture
+def sportsdb_calls(monkeypatch, tmp_path):
+    """TheSportsDB as SportsDB asks it (each call noted), the profile in tmp_path; YouTube's pages stand-ins."""
+    from resources.lib.silokodi import sportsdb
+    calls, answers = [], {}
+    real = sportsdb.SportsDB
+
+    def get(endpoint, **params):
+        calls.append(params.get('t'))
+        return answers.get(params.get('t'))
+    monkeypatch.setattr(sportsdb, 'SportsDB', lambda path, now: real(path, now, get))
+    monkeypatch.setattr(kodi, 'profile_dir', lambda: str(tmp_path))
+    pages = {'https://www.youtube.com/user/NUFCOfficial1892': '..."externalId":"UCywGl_BPp9QhD0uAcP2HsJw"...'}
+    monkeypatch.setattr(sportshub, 'fetch_text', lambda url: pages.get(url))
+    return calls, answers
+
+
+def test_a_clubs_channel_through_the_tv_pages_sportsdb(sportsdb_calls, tmp_path):
+    import json
+    from resources.lib.silokodi import sportsdb
+    calls, answers = sportsdb_calls
+    answers['Newcastle United'] = {'teams': [{'idTeam': '134777', 'strTeam': 'Newcastle United', 'strSport': 'Soccer',
+                                              'strYoutube': 'www.youtube.com/user/NUFCOfficial1892'}]}
+    store = sportshub.Store(str(tmp_path / 'hub.json'), 1000, get=lambda *a, **k: None)
+    assert sportshub.club_channel(store, 'Newcastle United') == 'UCywGl_BPp9QhD0uAcP2HsJw'
+    with open(str(tmp_path / sportsdb.CACHE)) as handle:
+        kept = json.load(handle)
+    assert kept['teams']['newcastle united']['team']['youtube'] == 'www.youtube.com/user/NUFCOfficial1892'
+    assert calls == ['Newcastle United']
+
+
+def test_a_refusal_pauses_the_clubs_channel_and_the_tv_page(sportsdb_calls, tmp_path):
+    from resources.lib.silokodi import sportsdb
+    calls, answers = sportsdb_calls  # no answers: refused
+    path = str(tmp_path / 'hub.json')
+    for now in (1000, 1030, 1000 + sportshub.PAUSE):
+        store = sportshub.Store(path, now, get=lambda *a, **k: None)
+        assert sportshub.club_channel(store, 'Arsenal') is None
+        store.keep()
+    assert calls == ['Arsenal']  # then paused: the hub's pause, and TheSportsDB's
+    assert sportsdb.SportsDB(str(tmp_path / sportsdb.CACHE), 1000 + 60).paused()  # the TV page's too
+
+
+def test_a_team_kept_without_its_youtube_address_is_asked_again(tmp_path):
+    from resources.lib.silokodi import sportsdb
+    path = str(tmp_path / sportsdb.CACHE)
+    sportsdb.save(path, {'teams': {'arsenal': {'at': 1000, 'team': {'id': '133604', 'names': ['Arsenal'],
+                                                                   'fanart': [], 'badge': ''}}}})
+    calls = []
+
+    def get(endpoint, **params):
+        calls.append(params)
+        return {'teams': [{'idTeam': '133604', 'strTeam': 'Arsenal', 'strYoutube': 'www.youtube.com/arsenal'}]}
+    db = sportsdb.SportsDB(path, 2000, get)
+    assert db.team('Arsenal')['youtube'] == 'www.youtube.com/arsenal' and len(calls) == 1
+    assert db.team('Arsenal')['youtube'] == 'www.youtube.com/arsenal' and len(calls) == 1  # kept now
+    assert sportsdb.team_record({'idTeam': '1', 'strTeam': 'Fulham'})['youtube'] == ''
