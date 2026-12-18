@@ -11,6 +11,7 @@ import os
 import time
 
 from . import kodi
+from .dates import clock as at, day_and_time, time_or_day as day_time
 
 PANEL = 1178
 CAMERAS_PAGE = 1185  # its strip shows the weather and the front door's lock: asked as often while it shows
@@ -46,36 +47,12 @@ CONDITIONS = {'clear-night': 'Clear', 'cloudy': 'Cloudy', 'fog': 'Fog', 'hail': 
               'windy-variant': 'Windy', 'exceptional': 'Unusual weather'}
 
 
-def at(moment):
-    """A time of day as Kodi shows times."""
-    return kodi.clock(moment)
-
-
-def day_and_time(moment, now):
-    """'15:49', 'yesterday 15:49', 'Sat 13:00' (this week), '14 Dec'."""
-    day, today = time.localtime(moment)[:3], time.localtime(now)[:3]
-    if day == today:
-        return at(moment)
-    if day == time.localtime(now - 86400)[:3]:
-        return 'yesterday %s' % at(moment)
-    if 0 < moment - now < 6 * 86400:
-        return '%s %s' % (time.strftime('%a', time.localtime(moment)), at(moment))
-    return '%d %s' % (time.localtime(moment).tm_mday, time.strftime('%b', time.localtime(moment)))
-
-
 def kw(value):
     return '%.1f kW' % value
 
 
 def degrees(value):
     return '%d°' % value if value is not None else ''
-
-
-def day_time(moment, now):
-    """'23:30' today, else 'Fri 23:30'."""
-    if time.localtime(moment)[:3] == time.localtime(now)[:3]:
-        return at(moment)
-    return '%s %s' % (time.strftime('%a', time.localtime(moment)), at(moment))
 
 
 def pence(value):

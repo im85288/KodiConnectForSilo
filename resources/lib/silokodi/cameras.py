@@ -38,8 +38,7 @@ import xbmc
 import xbmcgui
 import xbmcvfs
 
-from . import kodi
-from .house import at
+from . import dates, kodi
 from .shown import Shown
 
 PAGE, PANEL = 1185, 1196         # Skyline's Cameras page and doorbell panel
@@ -60,16 +59,6 @@ RECENT_EVERY = 30                # seconds between asks for the strip while the 
 RECENT_DAYS = {'ring': 7, 'sighting': 7, 'motion': 2}  # older than this, a strip's item is left out
 
 
-def when(moment, now):
-    """'14:32', 'yesterday 17:50', 'Wed 17:50'."""
-    day = time.localtime(moment)[:3]
-    if day == time.localtime(now)[:3]:
-        return at(moment)
-    if day == time.localtime(now - 86400)[:3]:
-        return 'yesterday %s' % at(moment)
-    return '%s %s' % (time.strftime('%a', time.localtime(moment)), at(moment))
-
-
 def recent_texts(recent, now):
     """The strip's texts from the server's recent: 'Doorbell rang 14:32', 'Person · Rear · 13:05',
     'Motion · Garage · 15:02'; '' for what's missing or too old."""
@@ -80,10 +69,10 @@ def recent_texts(recent, now):
         if not moment or now - moment > RECENT_DAYS[slot] * 86400:
             out[slot] = ''
         elif slot == 'ring':
-            out[slot] = 'Doorbell rang %s' % when(moment, now)
+            out[slot] = 'Doorbell rang %s' % dates.time_ago(moment, now)
         else:
             out[slot] = ' · '.join(p for p in ((item.get('kind') or slot).capitalize(), item.get('name') or '',
-                                               when(moment, now)) if p)
+                                               dates.time_ago(moment, now)) if p)
     return out
 
 

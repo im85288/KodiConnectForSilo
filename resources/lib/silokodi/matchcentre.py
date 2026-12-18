@@ -23,7 +23,7 @@ the match is on, and from NEAR before kick-off (the lineups, then kick-off)."""
 import re
 import time
 
-from . import kodi
+from . import dates, kodi
 
 WINDOW = 1187
 SUMMARY = 'https://site.api.espn.com/apis/site/v2/sports/soccer/all/summary'
@@ -203,21 +203,17 @@ def subs(roster, key_events, team_id):
 
 
 def kick_off(stamp):
+    """ESPN's '2026-12-12T15:00Z' as 'Sat 12 Dec  ·  15:00', in local time."""
     from .sportshub import stamp_seconds
     seconds = stamp_seconds(stamp)
-    if not seconds:
-        return ''
-    local = time.localtime(seconds)
-    return time.strftime('%a ', local) + str(local.tm_mday) + time.strftime(' %b  ·  ', local) + kodi.clock(local)
+    return dates.kick_off(seconds) if seconds else ''
 
 
 def day(stamp):
+    """ESPN's '2026-12-12T15:00Z' as '12 Dec', '12 Dec 2025' in another year."""
     from .sportshub import stamp_seconds
     seconds = stamp_seconds(stamp)
-    if not seconds:
-        return ''
-    local = time.localtime(seconds)
-    return '%d %s' % (local.tm_mday, time.strftime('%b %Y' if local.tm_year != time.localtime().tm_year else '%b', local))
+    return dates.day_month(seconds, year_unless=time.time()) if seconds else ''
 
 
 def side_score(game):

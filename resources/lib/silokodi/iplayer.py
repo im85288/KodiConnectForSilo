@@ -20,7 +20,7 @@ import re
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from . import kodi
+from . import dates, kodi
 
 ADDON = 'plugin.video.iplayerwww'
 PLUGIN = 'plugin://plugin.video.kodiconnectforsilo/'
@@ -190,9 +190,8 @@ def programmes():
 
 
 def day_name(day, today=None):
-    today = today or datetime.date.today()
-    return '' if day is None else 'Today' if day == today else 'Yesterday' if day == today - datetime.timedelta(1) \
-        else day.strftime('%a %-d %b')
+    """'Today', 'Yesterday', 'Sat 22 Nov'; '' for no day."""
+    return '' if day is None else dates.recent_day(day, today or datetime.date.today(), dates.short_day)
 
 
 def highlight_card(item, today=None):
@@ -213,7 +212,7 @@ def programme_card(item, today=None):
     title = 'Match of the Day'
     path = episode_path(item['pid'], '%s - %s' % (title, item['day'].strftime('%d/%m/%Y') if item['day'] else ''),
                         item['picture'], item['plot'])
-    sub = item['day'].strftime('%A %-d %B') if item['day'] else ''
+    sub = dates.long_day(item['day']) if item['day'] else ''
     return {'type': 'tv', 'label': title, 'card.title': title, 'card.sub': sub, 'card.wide_sub': sub,
             'hero.title': title, 'hero.meta': 'BBC iPlayer',
             'hero.facts': '  ·  '.join(part for part in (sub, item['length']) if part),

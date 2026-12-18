@@ -644,3 +644,63 @@ def test_the_sound_follows_the_focus_once(writes, monkeypatch):
     focus[0] = '1'
     mv.follow_focus()
     assert props['mv.sound'] == '1' and told == [(2,), (1,)]
+
+
+# ----- one set of date formatters -----
+
+def local_moment(*parts):
+    import time
+    return time.mktime(tuple(parts) + (0,) * (6 - len(parts)) + (0, 0, -1))
+
+
+@pytest.mark.parametrize('year', [2026, 2027, 2028])  # 2028 is a leap year
+def test_new_years_day_says_yesterday_for_new_years_eve(year):
+    from resources.lib.silokodi import dates
+    eve, day = local_moment(year, 12, 31, 18), local_moment(year + 1, 1, 1, 12)
+    assert dates.recent_day(eve, day) == 'Yesterday'
+    assert dates.recent_day(day, day) == 'Today'
+    assert dates.recent_day(local_moment(year, 12, 30, 18), day) == '30 Dec'
+
+
+def test_a_highlights_clip_from_new_years_eve(monkeypatch):
+    feed = ('<feed><entry><yt:videoId>nye</yt:videoId><title>Newcastle United 2 Chelsea 1 | Highlights</title>'
+            '<published>2026-12-31T20:00:00+00:00</published></entry></feed>')
+    clips = sportshub.youtube_clips(feed, local_moment(2027, 1, 1, 12))
+    assert clips[0]['sub'] == 'Highlights  ·  YouTube  ·  Yesterday'
+
+
+def test_iplayers_days_without_strftimes_dash():
+    import datetime
+    import inspect
+    from resources.lib.silokodi import dates
+    sunday = datetime.date(2026, 11, 1)
+    assert iplayer.day_name(sunday, today=datetime.date(2026, 11, 8)) == 'Sun 1 Nov'
+    assert iplayer.day_name(sunday, today=datetime.date(2026, 11, 2)) == 'Yesterday'
+    assert iplayer.day_name(None) == ''
+    card = iplayer.programme_card({'pid': 'm1', 'day': sunday, 'picture': '', 'plot': '', 'length': '80 mins'})
+    assert card['card.sub'] == 'Sunday 1 November'
+    import re
+    for module in (iplayer, dates, sportshub, cameras, house):  # Windows' strftime has no %-d
+        assert not re.search(r"strftime\([^)]*%-", inspect.getsource(module))
+
+
+def test_the_match_centres_days(monkeypatch):
+    import time
+    from resources.lib.silokodi import matchcentre
+    monkeypatch.setattr(kodi, 'clock', lambda moment: time.strftime('%H:%M', moment if isinstance(
+        moment, time.struct_time) else time.localtime(moment)))
+    monkeypatch.setattr(matchcentre.time, 'time', lambda: local_moment(2026, 12, 18, 12))
+    assert matchcentre.day('2026-12-06T17:30Z') == '6 Dec'
+    assert matchcentre.day('2025-04-13T15:30Z') == '13 Apr 2025'
+    assert matchcentre.day('') == ''
+    kick = matchcentre.kick_off('2026-12-20T15:00Z')
+    assert kick.startswith('Sun 20 Dec  ·  ') and matchcentre.kick_off(None) == ''
+
+
+def test_the_next_matchs_day_in_full(monkeypatch):
+    monkeypatch.setattr(kodi, 'clock', lambda moment: '15:00')
+    start = local_moment(2026, 12, 5, 15)
+    card = {'start': start, 'title': 'Newcastle v Burnley', 'home': 'Newcastle', 'away': 'Burnley',
+            'home_big': '', 'away_big': '', 'competition': 'Premier League', 'venue': "St James' Park",
+            'channel': '', 'reminded': '', 'live': '', 'watch': '', 'remind': ''}
+    assert sportshub.next_match(card, start - 86400)['next.when'] == 'Saturday 5 December  ·  15:00'

@@ -25,7 +25,7 @@ import re
 import threading
 import time
 
-from . import fileio, kodi, mapping
+from . import dates, fileio, kodi, mapping
 
 WINDOW = 1184
 API = 'https://site.api.espn.com/apis/'
@@ -329,10 +329,7 @@ def stamp_seconds(stamp):
 def day_text(stamp):
     """ESPN's '2026-12-12T15:00Z' as 'Sat 12 Dec', in local time."""
     seconds = stamp_seconds(stamp)
-    if not seconds:
-        return ''
-    local = time.localtime(seconds)
-    return time.strftime('%a ', local) + str(local.tm_mday) + time.strftime(' %b', local)
+    return dates.short_day(seconds) if seconds else ''
 
 
 def competition_name(league):
@@ -651,7 +648,6 @@ def next_match(card, now, match=None):
     if not card:
         return {'next.%s' % k: '' for k in NEXT_FIELDS}
     match = match or {}
-    local = time.localtime(card['start'])
     playing = match.get('state') in ('in', 'post')
     facts = [card['venue'], countdown(card['start'], now), 'Lineups are in' if match.get('lineups') else '']
     return {'next.title': ('%s %s %s' % (card['home'], match['score'], card['away'])) if playing else card['title'],
@@ -662,7 +658,7 @@ def next_match(card, now, match=None):
             'next.state': match['state'] if playing else '',
             'next.versus': match['score'] if playing else 'v',
             'next.when': match['clock'] if match.get('state') == 'in' else
-            '%s%d%s%s' % (time.strftime('%A ', local), local.tm_mday, time.strftime(' %B  ·  ', local), kodi.clock(local)),
+            '%s  ·  %s' % (dates.long_day(card['start']), dates.clock(card['start'])),
             'next.facts': (match.get('scorers') or 'No goals yet') if playing else '  ·  '.join(p for p in facts if p),
             'next.channel': ('On %s' % card['channel']) if card['channel'] else "Its channel shows once it's in the guide",
             'next.reminded': card['reminded'], 'next.live': card['live'], 'next.watch': card['watch'],
@@ -823,23 +819,13 @@ def youtube_clips(feed, now, only_highlights=False):
         seconds = stamp_seconds(published.group(1)) if published else 0
         sub = ['Extended highlights' if 'extended' in name.lower() else 'Highlights', 'YouTube']
         if seconds:
-            sub.append(day_label(seconds, now))
+            sub.append(dates.recent_day(seconds, now))
         clips.append({'title': scoreline(name.strip()), 'sub': '  ·  '.join(sub), 'at': seconds,
                       'picture': 'https://i.ytimg.com/vi/%s/maxresdefault.jpg' % video.group(1),
                       'play': 'plugin://plugin.video.kodiconnectforsilo/?mode=youtube&id=%s' % video.group(1),
                       'percent': ''})
     clips.sort(key=lambda c: c['at'], reverse=True)
     return clips
-
-
-def day_label(seconds, now):
-    days = (time.localtime(now).tm_yday - time.localtime(seconds).tm_yday) % 366
-    if days == 0:
-        return 'Today'
-    if days == 1:
-        return 'Yesterday'
-    local = time.localtime(seconds)
-    return '%d %s' % (local.tm_mday, time.strftime('%b', local))
 
 
 def sportsdb_names(name):
