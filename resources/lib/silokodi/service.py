@@ -637,7 +637,7 @@ class Service(object):
         if ticks % 30 == 20 and xbmc.getCondVisibility('Window.IsVisible(1184) | Window.IsVisible(1186)'):
             from . import sportshub
             kodi.background('sports-hub', sportshub.publish)
-        if ticks % 30 == 25:
+        if ticks % 30 == 25 and kodi.get_property('mc.state') in ('in', 'pre'):  # none opened: not even loaded
             from . import matchcentre
             if matchcentre.due(ticks % 90 == 25) and xbmc.getCondVisibility('Window.IsVisible(1187)'):
                 kodi.background('match-centre', matchcentre.publish)
