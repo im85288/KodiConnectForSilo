@@ -169,6 +169,8 @@ def reopen_after_trailer(trailer_from):
         {'mode': 'info', 'type': kind, 'dbid': dbid, 'trail': 'keep', 'focus': focus}))
 
 class Player(xbmc.Player):
+    theme_playing = False  # what started last was a show page's theme tune (onPlayBackStarted)
+
     def __init__(self, service):
         xbmc.Player.__init__(self)
         self.service = service
@@ -176,13 +178,19 @@ class Player(xbmc.Player):
         self.paused_at = None
 
     def onPlayBackStarted(self):
-        # Anything starting (a film over a theme tune's page): Kodi's volume as it was.
+        # Kodi tells this player of the theme tune (theme.py) too: its lowered
+        # volume isn't put back, nor does its stop count as playback ending (_ended).
+        playing = xbmc.getInfoLabel('Player.FilenameAndPath')
+        self.theme_playing = self.service.theme.owns(playing)
+        if self.theme_playing:
+            return
+        # Anything else starting (a film over a theme tune's page): Kodi's volume as it was.
         self.service.theme.restore_volume()
         # A Live TV channel starting: Kodi shows its banner for Display channel
         # info's seconds; Skyline keeps it hidden (live.switched: 1, then 2 once
         # it has seen the banner) unless the viewer browses or asks for it.
         # (getPlayingFile gives the channel's stream address; Kodi's item is pvr://.)
-        if xbmc.getInfoLabel('Player.FilenameAndPath').startswith('pvr://channels/'):
+        if playing.startswith('pvr://channels/'):
             kodi.set_property('live.switched', '1')
             stamp = time.time()
             self.switched_at = stamp
@@ -267,6 +275,11 @@ class Player(xbmc.Player):
             kodi.set_property('markers.' + kind, ranges.get(kind, ''))
 
     def _ended(self):
+        # The theme tune ending or stopping (theme.py) isn't the viewer's playback:
+        # it rebuilt the TV page's rows 10 s on and made the TV preview wait.
+        if self.theme_playing:
+            self.theme_playing = False
+            return
         # When playback last stopped: an IPTV provider allowing one stream
         # refuses the next for some seconds (Skyline's TV preview waits).
         kodi.set_property('stopped_at', str(int(time.time())))

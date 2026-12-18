@@ -152,3 +152,83 @@ def test_kodis_broadcast_times_are_read_without_strptime(monkeypatch):
     assert tvrows.times(on) == '%s – %s' % (time.strftime('%H:%M', time.localtime(1795721400)),
                                             time.strftime('%H:%M', time.localtime(1795727700)))
     assert tvrows.guide_time('20261126211500 +0000') == utc(21, 15).replace(year=2026, month=11, day=26)
+
+
+# ----- the theme tune: quieter while it plays, and not the viewer's playback -----
+
+class Mixer(object):
+    level = 80
+
+    def get(self):
+        return self.level
+
+    def set(self, value):
+        self.level = value
+
+
+class KodiPlayer(object):
+    """xbmc.Player as the theme sees it: play() only asks, Kodi starts it a moment later."""
+    file = ''
+
+    def play(self, path, item, windowed):
+        self.asked = path
+
+    def isPlaying(self):
+        return bool(self.file)
+
+    isPlayingAudio = isPlaying
+
+    def getPlayingFile(self):
+        return self.file
+
+    def stop(self):
+        self.file = ''
+
+
+def theme_and_player(monkeypatch, tmp_path):
+    from resources.lib.silokodi import service as service_module, theme
+    monkeypatch.setattr(theme.xbmc, 'getCondVisibility', lambda condition: True)  # the show's page is open
+    tune = theme.ThemePlayer(lambda: True, str(tmp_path), volume=lambda: 50, mixer=Mixer())
+    tune.player = KodiPlayer()
+    path = str(tmp_path / 'silo-series-tvdb-1.mp3')
+    monkeypatch.setattr(tune, 'fetch', lambda show_id, download: path)
+    monkeypatch.setattr(tune, 'wait_for_rail', lambda show, rail: True)
+    player = service_module.Player.__new__(service_module.Player)
+    player.service = type('Service', (), {'theme': tune, 'tv_rows_due': 0})()
+    return tune, player, path, service_module
+
+
+def test_the_theme_tune_stays_quieter_once_kodi_starts_it(monkeypatch, tmp_path):
+    tune, player, path, service_module = theme_and_player(monkeypatch, tmp_path)
+    home = Home(monkeypatch)
+    tune._start('series-tvdb-1', None)
+    assert tune.mixer.level == 40 and tune.owns(path) and not tune.owns('/films/Heat (1995).mkv')
+    tune.tick()
+    assert tune.mixer.level == 40  # asked, not started yet: still quieter
+    tune.player.file = path  # Kodi starts it, and tells the service's player too
+    monkeypatch.setattr(service_module.xbmc, 'getInfoLabel', lambda label: path)
+    player.onPlayBackStarted()
+    tune.tick()
+    assert tune.mixer.level == 40 and tune.heard
+    tune.player.file = ''  # the tune ends
+    player._ended()
+    assert 'stopped_at' not in home.values and player.service.tv_rows_due == 0  # not the viewer's playback
+    tune.tick()
+    assert tune.mixer.level == 80  # ended: Kodi's volume back
+
+
+def test_a_film_over_the_theme_tune_gets_kodis_volume_back(monkeypatch, tmp_path):
+    tune, player, path, service_module = theme_and_player(monkeypatch, tmp_path)
+    tune._start('series-tvdb-1', None)
+    monkeypatch.setattr(service_module.xbmc, 'getInfoLabel', lambda label: '/films/Heat (1995).mkv')
+    player.onPlayBackStarted()
+    assert tune.mixer.level == 80 and not player.theme_playing
+
+
+def test_a_theme_tune_kodi_never_starts_gives_the_volume_back(monkeypatch, tmp_path):
+    from resources.lib.silokodi import theme
+    tune, player, path, service_module = theme_and_player(monkeypatch, tmp_path)
+    tune._start('series-tvdb-1', None)
+    tune.asked_at -= theme.START_WAIT + 1
+    tune.tick()
+    assert tune.mixer.level == 80

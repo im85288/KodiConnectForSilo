@@ -28,6 +28,7 @@ SHOW_RAIL, EPISODE_RAIL = 61, 64
 DRAWN_WAIT = 6.0
 KEEP = 40  # themes kept (about 1.2 MB each), the most recently played
 AUDIO = ('.mp3', '.m4a')
+START_WAIT = 5.0  # seconds for Kodi to start the tune before its lowered volume goes back anyway
 
 
 class ThemePlayer(object):
@@ -43,6 +44,8 @@ class ThemePlayer(object):
         self.restore_to = None
         self.missing = set()  # shows Silo has no theme for (asked again after a restart)
         self.url = None
+        self.asked_at = 0.0  # when Kodi was asked to play it
+        self.heard = False   # seen playing since (tick)
         self.player = xbmc.Player()
         self.lock = threading.Lock()
 
@@ -116,9 +119,12 @@ class ThemePlayer(object):
                 return
             if self.player.isPlaying() and not self.playing_ours():
                 return  # the viewer's own playback
+            # Known as ours before Kodi starts it (play() only asks): the
+            # service's player hears of it starting too (owns), and the tick
+            # mustn't put the volume back before Kodi reports it playing.
+            self.url, self.asked_at, self.heard = path, time.time(), False
             self.lower_volume()
             self.player.play(path, xbmcgui.ListItem('Theme'), True)
-            self.url = path
 
     @staticmethod
     def wait_for_rail(show, rail):
@@ -148,12 +154,22 @@ class ThemePlayer(object):
         except RuntimeError:
             return False
 
+    def owns(self, path):
+        """Whether a file Kodi plays (Player.FilenameAndPath) is the tune.
+        Kodi tells every player object a playback started or stopped, the
+        service's too: for the tune itself it put the lowered volume straight
+        back, and its stop counted as the viewer's playback ending."""
+        return bool(self.url and path) and (path == self.url or os.path.basename(path) == os.path.basename(self.url))
+
     def tick(self):
         """Called by the service about every second: the page has closed, or the tune ended."""
         if self.url and not xbmc.getCondVisibility(PAGE):
             self.stop()
-        elif self.restore_to is not None and not self.playing_ours():
-            self.restore_volume()
+        elif self.restore_to is not None:
+            if self.playing_ours():
+                self.heard = True
+            elif self.heard or time.time() - self.asked_at >= START_WAIT:
+                self.restore_volume()  # it ended, or never started
 
     def stop(self):
         with self.lock:
