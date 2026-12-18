@@ -593,8 +593,11 @@ class Syncer(object):
         # The item's details carry the resume position; catalog cards don't.
         count, resume, total, last = mapping.play_state(item)
         kodi.set_play_state(file_id, count, resume, total or fields['runtime'] or 0, last)
+        # A realtime event's write has no card: the stored fingerprint stays,
+        # so the next sync doesn't fetch and write the title once more.
         self.db.put(content_id=content_id, kind='movie', library_id=str(library['id']), kodi_id=kodi_id,
-                    kodi_file_id=file_id, kodi_path_id=path_id, fingerprint=fingerprint,
+                    kodi_file_id=file_id, kodi_path_id=path_id,
+                    fingerprint=row.get('fingerprint') if fingerprint is None else fingerprint,
                     state=mapping.state_fingerprint(item))
         self._save_art(content_id, remote_art)
         self._save_person_art(item)
@@ -890,7 +893,7 @@ class Syncer(object):
         local_art, remote_art = mapping.artwork(item, mapping.SHOW_ART, self.port)
         kodi.set_art(kodi_id, 'tvshow', local_art)
         self.db.put(content_id=series_id, kind='tvshow', library_id=library_id, kodi_id=kodi_id,
-                    kodi_path_id=path_id, fingerprint=mapping.fingerprint(card) if card else None,
+                    kodi_path_id=path_id, fingerprint=mapping.fingerprint(card) if card else row.get('fingerprint'),
                     state=None)
         self._save_art(series_id, remote_art)
         self._save_person_art(item)
@@ -1010,7 +1013,7 @@ class Syncer(object):
             self.db.put(content_id=content_id, kind='episode', library_id=show['library_id'], parent_id=series_id,
                         season_number=season_number, kodi_id=kodi_id, kodi_file_id=file_id,
                         kodi_path_id=show['kodi_path_id'],
-                        fingerprint=card['fingerprint'] if card else None,
+                        fingerprint=card['fingerprint'] if card else row.get('fingerprint'),
                         state=mapping.state_fingerprint(episode))
             self._save_art(content_id, remote_art)
             self.touched.add(('episode', kodi_id))

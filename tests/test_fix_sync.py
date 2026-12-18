@@ -309,3 +309,33 @@ def test_the_services_event_tasks_leave_excluded_libraries_out(open_kodi, tmp_pa
     excluded[:] = []
     service.do(('library', '1'))
     assert query('SELECT c00 FROM movie') == [('Heat',)]
+
+
+# ----- fingerprints -----
+
+def test_an_events_write_keeps_the_fingerprint_so_the_next_sync_fetches_nothing(syncer, silo):
+    from silo_fakes import movie
+    silo.add_movie(movie('movie-1', 'Heat'))
+    syncer.sync()
+    stored = dict((row['content_id'], row['fingerprint']) for kind in ('movie', 'tvshow', 'episode')
+                  for row in syncer.db.items(kind))
+    syncer.resync_item('movie-1', '1')
+    syncer.resync_item('series-1-s1e1', '2')  # an episode's event writes its season
+    syncer.resync_item('series-1', '2')  # a show's writes it, its seasons and every episode
+    assert dict((row['content_id'], row['fingerprint']) for kind in ('movie', 'tvshow', 'episode')
+                for row in syncer.db.items(kind)) == stored
+    silo.calls = []
+    syncer.sync()
+    assert [c for c in silo.calls if c[0] != 'catalog'] == []
+
+
+def test_a_title_first_written_by_an_event_is_written_by_the_next_sync(syncer, silo, query):
+    from silo_fakes import movie
+    syncer.sync()
+    silo.add_movie(movie('movie-1', 'Heat'))
+    syncer.resync_item('movie-1', '1')  # no card yet: nothing to compare with
+    assert syncer.db.get('movie-1')['fingerprint'] is None
+    silo.calls = []
+    syncer.sync()
+    assert ('item', 'movie-1') in silo.calls
+    assert syncer.db.get('movie-1')['fingerprint'] is not None
