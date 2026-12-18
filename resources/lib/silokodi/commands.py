@@ -61,6 +61,16 @@ def signout(service, query):
     service.store.sign_out()
 
 
+# How long the plugin's own requests (switching profile: the choice, then a
+# PIN) may take on the stored token: only the service refreshes it (api.py).
+PLUGIN_TOKEN_FOR = 10 * 60
+
+
+def fresh_token(service, query):
+    # Before the plugin asks Silo itself, the stored token gets long enough left.
+    service.client.ensure_fresh_token(margin=PLUGIN_TOKEN_FOR)
+
+
 def sync(name):
     def run(service, query):
         service.enqueue(name)
@@ -420,7 +430,7 @@ def info_restore(service, query):
 
 COMMANDS = {
     'info_restore': info_restore, 'camera': camera, 'multiview': multiview,
-    'signed_in': signed_in, 'profile_switched': profile_switched, 'signout': signout,
+    'signed_in': signed_in, 'profile_switched': profile_switched, 'signout': signout, 'fresh_token': fresh_token,
     'sync': sync('sync'), 'fullsync': sync('fullsync'), 'reset': sync('reset'), 'top10': top10,
     'tint': tint, 'tracks': tracks, 'track_set': track_set, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,
     'dismiss': dismiss, 'also_in': also_in, 'videos': videos, 'person': person,

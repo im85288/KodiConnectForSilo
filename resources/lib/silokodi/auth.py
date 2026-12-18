@@ -241,5 +241,8 @@ def choose_profile(store, client, switching=False):
                 token = answer.get('profile_token')
                 break
             xbmcgui.Dialog().ok('KodiConnectForSilo', kodi.string(30106))
+    # The file as it is now: while the viewer chose, the service may have
+    # refreshed the tokens, which this process's older copy would put back.
+    store.reload()
     store.update(profile_id=chosen['id'], profile_name=chosen.get('name'), profile_token=token)
     return True

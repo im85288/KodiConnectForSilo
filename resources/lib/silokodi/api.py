@@ -13,6 +13,7 @@ import requests
 API_PREFIX = '/api/v2'
 CLIENT_NAME = 'KodiConnectForSilo'
 TIMEOUT = 30
+FRESH_FOR = 120  # seconds an access token must have left, else it's refreshed first
 # Smaller pages keep the sync's peak memory down on 2 GB devices.
 PAGE_SIZE = 100
 
@@ -156,7 +157,9 @@ class SiloClient(object):
             response = self.session.request(method, self.url(path), json=body, params=params,
                                             headers=headers, timeout=timeout)
             if response.status_code == 401 and auth and attempt == 1 and self.can_refresh:
-                self.refresh(force=True)
+                # Not again if another request (the service's threads ask at
+                # once) refreshed since this one's token was sent.
+                self.refresh(force=True, refused=headers.get('Authorization', '')[len('Bearer '):] or None)
                 continue
             break
         if response.status_code == 401 and auth:
@@ -193,16 +196,24 @@ class SiloClient(object):
                           refresh_token=tokens.get('refresh_token') or self.store.get('refresh_token'),
                           access_expires_at=time.time() + expires_in)
 
-    def ensure_fresh_token(self):
+    def ensure_fresh_token(self, margin=FRESH_FOR):
+        """Refresh first if the access token has under margin seconds left."""
         if not self.can_refresh:
             return
-        if self.store.get('access_expires_at', 0) - time.time() < 120:
-            self.refresh()
+        if self.store.get('access_expires_at', 0) - time.time() < margin:
+            self.refresh(margin=margin)
 
-    def refresh(self, force=False):
+    def refresh(self, force=False, margin=FRESH_FOR, refused=None):
+        """New tokens for the session. force: Silo refused the access token,
+        however long it had left; refused: that token, so a thread that waited
+        here while another replaced it doesn't refresh a second time (refresh
+        tokens rotate: a second refresh in a row is one wasted, or with a
+        token already spent, signed out)."""
         with self._refresh_lock:
-            if not force and self.store.get('access_expires_at', 0) - time.time() >= 120:
+            if not force and self.store.get('access_expires_at', 0) - time.time() >= margin:
                 return  # another thread refreshed while we waited
+            if refused is not None and self.store.get('access_token') != refused:
+                return  # another thread replaced the refused token while we waited
             refresh_token = self.store.get('refresh_token')
             if not refresh_token:
                 raise SignedOut(401, 'signed_out', 'Not signed in')

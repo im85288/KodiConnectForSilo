@@ -353,13 +353,16 @@ class Relay(object):
 
     def fetch_media(self, method, path, query, headers):
         url = self.client.server_url + path + ('?' + query if query else '')
+        refused = None
         for attempt in (1, 2):
             if attempt == 2:
-                self.client.refresh(force=True)
+                # Not again if another of Kodi's requests refreshed meanwhile (api.refresh).
+                self.client.refresh(force=True, refused=refused)
             else:
                 self.client.ensure_fresh_token()
-            response = self.session.request(method, url, headers=dict(self.client.auth_headers(), **headers),
-                                            stream=True, timeout=(10, 60))
+            signed = self.client.auth_headers()
+            response = self.session.request(method, url, headers=dict(signed, **headers), stream=True, timeout=(10, 60))
             if response.status_code != 401 or attempt == 2:
                 return response
             response.close()
+            refused = signed.get('Authorization', '')[len('Bearer '):] or None

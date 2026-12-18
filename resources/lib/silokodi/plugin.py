@@ -346,8 +346,14 @@ def switch_profile():
     brings Home's rows, Requests and watch states in line with it."""
     from . import auth
     from .api import ApiError, SiloClient
+    # Only the service refreshes the sign-in (api.py): it gives the stored
+    # token time enough for the choice and a PIN, and this client only reads it.
+    ready = ask_service('command/fresh_token', timeout=30)
+    if ready.get('error'):
+        kodi.notify(ready['error'])
+        return
     store = Store(kodi.profile_dir())
-    client = SiloClient(store, kodi.version(), xbmc.getInfoLabel('System.FriendlyName'))
+    client = SiloClient(store, kodi.version(), xbmc.getInfoLabel('System.FriendlyName'), can_refresh=False)
     try:
         switched = auth.choose_profile(store, client, switching=True)
     except ApiError as error:

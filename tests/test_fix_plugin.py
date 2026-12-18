@@ -151,3 +151,111 @@ class Window(object):
 
     def clearProperty(self, key):
         pass
+
+
+# ----- tokens: only the service refreshes, and only once for a refused token -----
+
+class FakeResponse(object):
+    def __init__(self, status, body=None):
+        self.status_code, self._body = status, body
+        self.content = b'' if body is None else b'{}'
+
+    def json(self):
+        return self._body
+
+
+def signed_in_store(tmp_path, token='old'):
+    from resources.lib.silokodi.store import Store
+    store = Store(str(tmp_path))
+    store.update(server_url='https://silo.test', access_token=token, refresh_token='r1',
+                 access_expires_at=time.time() + 3600, profile_id='p1')
+    return store
+
+
+def test_a_refused_token_another_request_already_replaced_isnt_refreshed_again(tmp_path):
+    """The service's threads ask Silo at once: when Silo refuses the token they
+    all sent, the first to get here refreshes and the rest use its tokens."""
+    from resources.lib.silokodi.api import SiloClient
+    store = signed_in_store(tmp_path)
+    sent = []
+
+    class Session(object):
+        def request(self, method, url, headers=None, **kwargs):
+            sent.append((method, url.rsplit('/', 1)[-1], headers.get('Authorization')))
+            if headers.get('Authorization') == 'Bearer old':
+                store.update(access_token='fresh')  # another thread refreshed while this one waited
+                return FakeResponse(401, {})
+            return FakeResponse(200, {'items': []})
+
+        def post(self, url, **kwargs):
+            raise AssertionError('refreshed a second time')
+    client = SiloClient(store, '0.1.0', 'Living room')
+    client.session = Session()
+    assert client.get('/libraries') == {'items': []}
+    assert sent == [('GET', 'libraries', 'Bearer old'), ('GET', 'libraries', 'Bearer fresh')]
+
+
+def test_a_refused_token_still_current_is_refreshed(tmp_path):
+    from resources.lib.silokodi.api import SiloClient
+    store = signed_in_store(tmp_path)
+    posted = []
+
+    class Session(object):
+        def post(self, url, json=None, **kwargs):
+            posted.append(json)
+            return FakeResponse(200, {'access_token': 'new', 'refresh_token': 'r2', 'expires_in': 900})
+    client = SiloClient(store, '0.1.0', 'Living room')
+    client.session = Session()
+    client.refresh(force=True, refused='old')
+    assert posted == [{'refresh_token': 'r1'}] and store.get('access_token') == 'new'
+
+
+def test_the_service_gives_the_plugin_a_token_with_ten_minutes_left(tmp_path):
+    from resources.lib.silokodi import commands
+    from resources.lib.silokodi.api import SiloClient
+    store = signed_in_store(tmp_path)
+    store.update(access_expires_at=time.time() + 300)  # fine for the service's own requests
+
+    class Session(object):
+        def post(self, url, json=None, **kwargs):
+            return FakeResponse(200, {'access_token': 'new', 'refresh_token': 'r2', 'expires_in': 900})
+    client = SiloClient(store, '0.1.0', 'Living room')
+    client.session = Session()
+    service = type('Service', (), {'client': client})()
+    assert commands.handle(service, 'fresh_token', {}) == {'ok': True}
+    assert store.get('access_token') == 'new'
+    assert commands.handle(service, 'fresh_token', {}) == {'ok': True}  # 900 s left: kept
+
+
+def test_switching_profile_doesnt_refresh_in_the_plugin(monkeypatch, tmp_path):
+    from resources.lib.silokodi import auth
+    signed_in_store(tmp_path)
+    asked, clients, notes = [], [], []
+    monkeypatch.setattr(kodi, 'profile_dir', lambda: str(tmp_path))
+    monkeypatch.setattr(kodi, 'notify', notes.append)
+    monkeypatch.setattr(plugin, 'ask_service', lambda path, **query: asked.append(path) or answers.get(path, {}))
+    monkeypatch.setattr(auth, 'choose_profile', lambda store, client, switching=False: clients.append(client))
+    answers = {}
+    plugin.switch_profile()
+    assert asked[0] == 'command/fresh_token' and clients[0].can_refresh is False
+    answers['command/fresh_token'] = {'error': 'The service did not answer'}
+    del asked[:], clients[:]
+    plugin.switch_profile()
+    assert asked == ['command/fresh_token'] and clients == [] and notes == ['The service did not answer']
+
+
+def test_a_profile_switch_keeps_the_tokens_the_service_saved_meanwhile(monkeypatch, tmp_path):
+    from resources.lib.silokodi import auth
+    from resources.lib.silokodi.store import Store
+    plugins = signed_in_store(tmp_path)
+    Store(str(tmp_path)).update(access_token='refreshed', refresh_token='r2')  # the service, during the choice
+
+    class Client(object):
+        def profiles(self):
+            return [{'id': 'p1', 'name': 'Ian'}, {'id': 'p2', 'name': 'Aurora'}]
+
+    monkeypatch.setattr(auth.xbmcgui, 'Dialog', lambda: type('D', (), {'select': lambda self, *a, **k: 1})())
+    assert auth.choose_profile(plugins, Client(), switching=True) is True
+    saved = Store(str(tmp_path))
+    assert saved.get('profile_id') == 'p2' and saved.get('refresh_token') == 'r2'
+    assert saved.get('access_token') == 'refreshed'
