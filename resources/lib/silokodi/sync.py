@@ -25,6 +25,8 @@ DETAILS_KEY = 'details:'
 DV_BACKFILL = 'dv_profile_v3:'
 # meta key: Dolby Vision episodes whose details name no profile (fill_episode_profiles)
 DV_NONE = 'dv_none'
+# meta key: what the season bookkeeping of 0.67.0 and before left was repaired, once (repair_seasons)
+SEASONS_REPAIRED = 'seasons_repaired'
 EPISODE_DV_BATCH = 100  # episodes' details fetched and written per transaction
 EPISODE_DV_PAUSE = 2  # seconds between batches: about 3,800 details at once met Silo's rate limit
 
@@ -374,6 +376,9 @@ class Syncer(object):
                 # Episodes written before their date art: from Kodi's own air dates, once.
                 self.log('Episode dates: %d' % kodi.write_episode_dates(mapping.short_date))
                 self.db.set_meta('episode_dates_written', True)
+            if not self.db.meta(SEASONS_REPAIRED):
+                self.repair_seasons(kodi)
+                self.db.set_meta(SEASONS_REPAIRED, True)
         try:
             libraries = self.libraries(excluded)
             self.household = False
@@ -875,13 +880,14 @@ class Syncer(object):
                     state=None)
         self._save_art(series_id, remote_art)
         self._save_person_art(item)
-        wanted = set()
+        wanted, numbers = set(), set()
         for season in seasons:
             number = season.get('season_number')
             if number is None:
                 continue
             key = season.get('content_id') or season_key(series_id, number)
             wanted.add(key)
+            numbers.add(number)
             season_row = self.db.get(key) or {}
             season_id = kodi.write_season(season_row.get('kodi_id'), kodi_id, number, mapping.season_name(season))
             local_art, remote_art = mapping.artwork(season, mapping.SEASON_ART, self.port, key)
@@ -889,29 +895,55 @@ class Syncer(object):
             self.db.put(content_id=key, kind='season', library_id=library_id, parent_id=series_id,
                         season_number=number, kodi_id=season_id)
             self._save_art(key, remote_art)
-        for season_row in self.db.children(series_id, 'season'):
-            if season_row['content_id'] not in wanted and not self._season_has_episodes(season_row):
-                kodi.remove_season(season_row['kodi_id'])
-                self.db.remove(season_row['content_id'])
+        # Records of seasons Silo no longer lists go. One whose number it still
+        # lists is a second record of that season (_season_id makes one when
+        # an episode comes before its show lists the season): Kodi's row
+        # stays. One with no episodes takes its season out of Kodi, but never
+        # a row a kept record names.
+        records = self.db.children(series_id, 'season')
+        gone = [row for row in records if row['content_id'] not in wanted
+                and (row['season_number'] in numbers or not self._season_has_episodes(row))]
+        dropped = set(row['content_id'] for row in gone)
+        kept = set(row['kodi_id'] for row in records if row['content_id'] not in dropped)
+        for row in gone:
+            if row['season_number'] not in numbers:
+                kodi.remove_show_season(kodi_id, row['season_number'], keep=kept)
+            self.db.remove(row['content_id'])
         self.changed = True
         self.touched.add(('tvshow', kodi_id))
+
+    def repair_seasons(self, kodi):
+        """Once, what the season bookkeeping of 0.67.0 and before left: a
+        season recorded twice (by Silo's id, and as season:<series>:<n> by an
+        episode that came first) keeps only Silo's record, Kodi's row
+        untouched; a show with an episode whose season row was lost (or taken
+        by another show or season) is written again by this sync, its
+        episodes too, which puts them back in their season."""
+        dropped = self.db.drop_duplicate_seasons()
+        shows = self.db.forget_shows(kodi.misplaced_episode_shows())
+        self.log('Seasons: %d duplicate records dropped, %d shows to write again' % (dropped, shows))
 
     def _season_has_episodes(self, season_row):
         return any(row['season_number'] == season_row['season_number']
                    for row in self.db.children(season_row['parent_id'], 'episode'))
 
     def _season_id(self, kodi, series_id, number):
-        for row in self.db.children(series_id, 'season'):
-            if row['season_number'] == number:
-                return row['kodi_id']
+        """Kodi's row for a show's season, for its episodes: found by show and
+        number, never taken on trust from a record (a row since deleted, or
+        now another's, hid the episodes or moved them). Made if missing, as
+        when an episode comes before its show lists the season; the season's
+        records are pointed at it."""
         show = self.db.get(series_id)
         if not show:
             return None
-        key = season_key(series_id, number)
-        season_id = kodi.write_season(None, show['kodi_id'], number,
-                                      mapping.season_name({'season_number': number}))
-        self.db.put(content_id=key, kind='season', library_id=show['library_id'], parent_id=series_id,
-                    season_number=number, kodi_id=season_id)
+        season_id = kodi.season_of(show['kodi_id'], number, mapping.season_name({'season_number': number}))
+        records = [row for row in self.db.children(series_id, 'season') if row['season_number'] == number]
+        for row in records:
+            if row['kodi_id'] != season_id:
+                self.db.put(**dict(row, kodi_id=season_id))
+        if not records:
+            self.db.put(content_id=season_key(series_id, number), kind='season', library_id=show['library_id'],
+                        parent_id=series_id, season_number=number, kodi_id=season_id)
         return season_id
 
     def write_episodes(self, kodi, series_id, season_number, episodes, cards=None):

@@ -222,6 +222,33 @@ class SyncDB(object):
         """A title with no Kodi row of its own: the next sync writes it, with a new one."""
         self._write('UPDATE items SET kodi_id = NULL, fingerprint = NULL WHERE content_id = ?', (content_id,))
 
+    def drop_duplicate_seasons(self):
+        """Delete each season:<series>:<n> record of a season also recorded
+        under Silo's id (same show and number), and returns how many: the
+        same Kodi row recorded twice, which let a show's write delete the
+        row through one record while the other still named it."""
+        with self._lock:
+            ids = [row[0] for row in self._conn.execute(
+                "SELECT content_id FROM items AS dup WHERE kind = 'season' AND substr(content_id, 1, 7) = 'season:' "
+                "AND EXISTS (SELECT 1 FROM items AS own WHERE own.kind = 'season' AND own.parent_id = dup.parent_id "
+                "AND own.season_number IS dup.season_number AND substr(own.content_id, 1, 7) != 'season:')")]
+            self._conn.executemany('DELETE FROM items WHERE content_id = ?', [(i,) for i in ids])
+            self._conn.executemany('DELETE FROM art WHERE content_id = ?', [(i,) for i in ids])
+            self._commit()
+        return len(ids)
+
+    def forget_shows(self, kodi_ids):
+        """Clear the fingerprints of the shows with these Kodi ids and of
+        their episodes, so the next sync writes them all again; returns how
+        many shows."""
+        with self._lock:
+            shows = [row[0] for kodi_id in kodi_ids for row in self._conn.execute(
+                "SELECT content_id FROM items WHERE kind = 'tvshow' AND kodi_id = ?", (kodi_id,))]
+            self._conn.executemany('UPDATE items SET fingerprint = NULL WHERE content_id = ? OR parent_id = ?',
+                                   [(show, show) for show in shows])
+            self._commit()
+        return len(shows)
+
     def forget_titles(self):
         """Clear films' and shows' fingerprints (not episodes'), so the next
         sync writes them again from their details: for what Silo's catalog

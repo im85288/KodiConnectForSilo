@@ -543,20 +543,51 @@ class KodiVideoDB(object):
             self.remove_path_if_unused(path_id)
 
     def write_season(self, season_id, show_id, number, name):
-        if season_id is None:
-            self.cursor.execute('SELECT idSeason FROM seasons WHERE idShow = ? AND season = ?', (show_id, number))
-            row = self.cursor.fetchone()
-            season_id = row[0] if row else None
-        if season_id is None:
-            self.cursor.execute('INSERT INTO seasons(idShow, season, name) VALUES (?, ?, ?)', (show_id, number, name))
-            return self.cursor.lastrowid
-        self.cursor.execute('UPDATE seasons SET idShow = ?, season = ?, name = ? WHERE idSeason = ?',
-                            (show_id, number, name, season_id))
+        """A show's season row, named; returns its id. season_id (the one
+        recorded) is only a hint: a row since deleted, or now another show's
+        or season's (Kodi reuses freed ids), is left alone, not taken over."""
+        if season_id is not None:
+            self.cursor.execute('UPDATE seasons SET name = ? WHERE idSeason = ? AND idShow = ? AND season IS ?',
+                                (name, season_id, show_id, number))
+            if self.cursor.rowcount:
+                return season_id
+        season_id = self.season_of(show_id, number, name)
+        self.cursor.execute('UPDATE seasons SET name = ? WHERE idSeason = ?', (name, season_id))
         return season_id
+
+    def season_of(self, show_id, number, name):
+        """The id of a show's season row, made (named name) if it has none;
+        an existing row keeps its name."""
+        self.cursor.execute('SELECT idSeason FROM seasons WHERE idShow = ? AND season IS ? ORDER BY idSeason LIMIT 1',
+                            (show_id, number))
+        row = self.cursor.fetchone()
+        if row:
+            return row[0]
+        self.cursor.execute('INSERT INTO seasons(idShow, season, name) VALUES (?, ?, ?)', (show_id, number, name))
+        return self.cursor.lastrowid
 
     def remove_season(self, season_id):
         self.cursor.execute('DELETE FROM seasons WHERE idSeason = ?', (season_id,))
         self.cursor.execute("DELETE FROM art WHERE media_id = ? AND media_type = 'season'", (season_id,))
+
+    def remove_show_season(self, show_id, number, keep=()):
+        """Delete a show's season row(s) of that number, but any whose id is in
+        keep (still recorded for a season that stays)."""
+        self.cursor.execute('SELECT idSeason FROM seasons WHERE idShow = ? AND season IS ?', (show_id, number))
+        for season_id in [row[0] for row in self.cursor.fetchall() if row[0] not in keep]:
+            self.remove_season(season_id)
+
+    def misplaced_episode_shows(self):
+        """Kodi ids of shows with an episode whose season row is gone, or is
+        another show's or season's: Kodi lists such an episode nowhere, or
+        in the wrong place (an old season bookkeeping bug, 0.67.0 and before)."""
+        self.cursor.execute('''
+            SELECT DISTINCT episode.idShow FROM episode
+            LEFT JOIN seasons ON seasons.idSeason = episode.idSeason
+            WHERE seasons.idSeason IS NULL OR seasons.idShow IS NOT episode.idShow
+               OR seasons.season IS NOT CAST(episode.c12 AS INTEGER)
+        ''')
+        return [row[0] for row in self.cursor.fetchall()]
 
     def write_episode(self, kodi_id, file_id, fields, rating_id, unique_id, people, show_id, season_id,
                       filename, path_id):
