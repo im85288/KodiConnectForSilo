@@ -3,7 +3,7 @@
 the Cameras page and the Home page."""
 import pytest
 
-from resources.lib.silokodi import cameras, house, kodi
+from resources.lib.silokodi import cameras, house, iplayer, kodi
 
 GRID = 'http://cams:8098/grid.ts'
 
@@ -224,3 +224,84 @@ def test_the_home_page_asks_and_tidies_once(monkeypatch, tmp_path):
     assert asked == ['http://cams:8098/home.json']  # never the chart
     assert props['house.battery'] == '59%' and props['house.on'] == '1' and 'house.plan.picture' not in props
     assert not (tmp_path / house.OLD_CHARTS).exists()
+
+
+# ----- iPlayer: what's kept, and one connection -----
+
+class IblSession(object):
+    """ibl through a stand-in for requests.Session: answers by path, each address asked noted."""
+
+    def __init__(self, answers):
+        self.answers, self.asked = answers, []
+
+    def get(self, url, timeout=None):
+        self.asked.append(url)
+        path = url[len(iplayer.IBL):].split('?')[0]
+        answer = self.answers(path) if callable(self.answers) else self.answers.get(path, {})
+
+        class Reply(object):
+            def json(self):
+                return answer
+        return Reply()
+
+
+
+def test_the_uhd_scan_keeps_no_pages(monkeypatch):
+    def answers(path):
+        if path == 'categories/films/programmes':
+            return {'category_programmes': {'count': 1, 'elements': [{
+                'id': 'm002m3tl', 'title': 'Mr Burton', 'count': 1, 'initial_children': [{
+                    'id': 'm002m3tle', 'versions': [{'uhd': True, 'availability': {'start': '2026-01-01'}}]}]}]}}
+        return {'category_programmes': {'count': 0, 'elements': []}}
+    ibl = IblSession(answers)
+    monkeypatch.setattr(iplayer, 'SESSIONS', [ibl])
+    monkeypatch.setattr(iplayer, 'CACHE', {})
+    monkeypatch.setattr(iplayer, 'UHD', {})
+    assert [i['title'] for i in iplayer.uhd_programmes()] == ['Mr Burton']
+    assert len(ibl.asked) == len(iplayer.UHD_CATEGORIES) and iplayer.CACHE == {}
+
+
+def test_kept_answers_go_once_past_their_keep(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(iplayer.time, 'time', lambda: clock[0])
+    monkeypatch.setattr(iplayer, 'SESSIONS', [IblSession({'groups/popular/episodes': {'group_episodes': {}}})])
+    monkeypatch.setattr(iplayer, 'CACHE', {})
+    iplayer.get('episodes/a', keep=60)
+    iplayer.get('groups/popular/episodes')
+    clock[0] += 61
+    iplayer.get('episodes/b', keep=60)
+    assert sorted(url[len(iplayer.IBL):] for url in iplayer.CACHE) == ['episodes/b', 'groups/popular/episodes']
+    clock[0] += iplayer.KEEP
+    iplayer.get('episodes/c')
+    assert [url[len(iplayer.IBL):] for url in iplayer.CACHE] == ['episodes/c']
+
+
+def test_an_episodes_programme_is_asked_once(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(iplayer.time, 'time', lambda: clock[0])
+    ibl = IblSession(lambda path: {'episodes': [{'id': 'm0035mc', 'tleo_id': 'm0035m9'}]}
+                     if path == 'episodes/m0035mc' else {})
+    monkeypatch.setattr(iplayer, 'SESSIONS', [ibl])
+    monkeypatch.setattr(iplayer, 'CACHE', {})
+    monkeypatch.setattr(iplayer, 'PROGRAMMES', {})
+    path = iplayer.episode_path('m0035mc', 'Kin')
+    assert iplayer.programme_of(path) == 'm0035m9'
+    clock[0] += iplayer.KEEP * 4  # an hour of TV page refreshes
+    assert iplayer.programme_of(path) == 'm0035m9'
+    assert len(ibl.asked) == 1
+    unknown = iplayer.episode_path('m00zzzz', 'Gone')
+    assert iplayer.programme_of(unknown) == '' and 'm00zzzz' not in iplayer.PROGRAMMES
+
+
+def test_ibl_is_asked_through_one_session(monkeypatch):
+    made = []
+    import requests
+
+    class Session(object):
+        def __init__(self):
+            made.append(self)
+            self.headers = {}
+    monkeypatch.setattr(requests, 'Session', Session)
+    monkeypatch.setattr(iplayer, 'SESSIONS', [])
+    assert iplayer.session() is iplayer.session() and len(made) == 1
+    assert made[0].headers['User-Agent'] == iplayer.AGENT['User-Agent']

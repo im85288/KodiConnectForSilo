@@ -45,7 +45,12 @@ UHD_KEEP = 6 * 3600
 UHD_CARDS = 30
 UHD = {}
 AGENT = {'User-Agent': 'Mozilla/5.0 (Linux; Kodi) KodiConnectForSilo'}
-CACHE = {}
+CACHE = {}  # address: (when, answer, kept for): what get() keeps, each until its own keep
+SESSIONS = []  # one requests.Session for ibl: a call reuses its connection (each was a new TLS handshake)
+# Episode pid: its programme (ibl's tleo_id), for the service's life: an episode's never changes, and
+# Continue watching's were asked again every KEEP. At most PROGRAMMES_MOST (past that it starts again).
+PROGRAMMES = {}
+PROGRAMMES_MOST = 1000
 
 
 def installed():
@@ -57,19 +62,34 @@ def installed():
     return bool((details.get('addon') or {}).get('enabled'))
 
 
-def get(path, keep=KEEP, **query):
-    """An ibl answer, kept keep seconds; {} when it can't be read."""
-    import requests
+def session():
+    if not SESSIONS:
+        import requests
+        made = requests.Session()
+        made.headers.update(AGENT)
+        SESSIONS[:] = [made]
+    return SESSIONS[0]
+
+
+def get(path, keep=KEEP, store=True, **query):
+    """An ibl answer, kept keep seconds; {} when it can't be read. store False: read and not
+    kept (the UHD scan's pages: 200 programmes each, and UHD keeps what it needs of them).
+    Answers past their keep go as another is kept (all were kept for good)."""
     url = IBL + path + ('?' + urlencode(query) if query else '')
+    now = time.time()
     kept = CACHE.get(url)
-    if kept and time.time() - kept[0] < keep:
+    if kept and now - kept[0] < keep:
         return kept[1]
     try:
-        answer = requests.get(url, headers=AGENT, timeout=15).json()
+        answer = session().get(url, timeout=15).json()
     except Exception as error:
         kodi.log_warning('iPlayer: %s: %s' % (path, error))
         answer = {}
-    CACHE[url] = (time.time(), answer)
+    if store:
+        for old, (at, _, kept_for) in list(CACHE.items()):
+            if now - at >= kept_for:
+                CACHE.pop(old, None)
+        CACHE[url] = (now, answer, keep)
     return answer
 
 
@@ -248,8 +268,8 @@ def uhd_programmes():
     for category in UHD_CATEGORIES:
         page = 1
         while True:
-            listing = get('categories/%s/programmes' % category, rights='web', per_page=UHD_PAGE, page=page,
-                          sort='title').get('category_programmes') or {}
+            listing = get('categories/%s/programmes' % category, store=False, rights='web', per_page=UHD_PAGE,
+                          page=page, sort='title').get('category_programmes') or {}
             for programme in listing.get('elements') or []:
                 item = uhd_programme(programme)
                 if item and item['programme'] not in found:
@@ -338,8 +358,15 @@ def programme_of(path):
     found = EPISODE_PID.search(''.join(parse_qs(urlsplit(path).query).get('url') or []))
     if not found:
         return ''
-    episode = ((get('episodes/%s' % found.group(1), rights='web').get('episodes') or [{}])[0]) or {}
-    return episode.get('tleo_id') or ''
+    pid = found.group(1)
+    if pid not in PROGRAMMES:
+        episode = ((get('episodes/%s' % pid, rights='web').get('episodes') or [{}])[0]) or {}
+        if not episode.get('tleo_id'):
+            return ''  # ibl didn't say: asked again (its {} is kept KEEP)
+        if len(PROGRAMMES) >= PROGRAMMES_MOST:
+            PROGRAMMES.clear()
+        PROGRAMMES[pid] = episode['tleo_id']
+    return PROGRAMMES[pid]
 
 
 def remove_watching(programme):

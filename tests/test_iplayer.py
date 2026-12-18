@@ -189,8 +189,12 @@ def test_match_of_the_day_is_asked_again_sooner_than_other_lists(monkeypatch):
     class Answer(object):
         def json(self):
             return {}
-    import requests
-    monkeypatch.setattr(requests, 'get', lambda url, **kwargs: asked.append(url) or Answer())
+
+    class Session(object):
+        def get(self, url, **kwargs):
+            asked.append(url)
+            return Answer()
+    monkeypatch.setattr(iplayer, 'SESSIONS', [Session()])
     clock = [1000.0]
     monkeypatch.setattr(iplayer.time, 'time', lambda: clock[0])
     iplayer.episodes()
