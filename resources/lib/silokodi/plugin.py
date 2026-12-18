@@ -1188,10 +1188,9 @@ def info(kind, dbid, how='fresh', restore=None):
         content_id = mapping.content_id_from_path(url)
         if not content_id and kind == 'tvshow':
             # A show opens from its library path (videodb://), which has no
-            # Silo id; its folder in Kodi (KodiConnectForSilo's) has.
-            show = (kodi.jsonrpc('VideoLibrary.GetTVShowDetails', tvshowid=int(dbid), properties=['file'])
-                    or {}).get('tvshowdetails') or {}
-            content_id = mapping.content_id_from_path(show.get('file') or '')
+            # Silo id; its folder in Kodi (KodiConnectForSilo's) has, and its
+            # details (library.SHOW_FIELDS) already hold that.
+            content_id = mapping.content_id_from_path(details.get('file') or '')
         if content_id:
             extra = ask_service('command/tint', timeout=5, id=content_id, videos=1, also_in=1, tracks=1)
             videos = extra.get('videos') or []

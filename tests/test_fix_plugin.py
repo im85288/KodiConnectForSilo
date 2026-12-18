@@ -109,3 +109,45 @@ def test_marking_a_show_writes_only_the_episodes_that_change_and_clears_resume_p
     del written[:]
     plugin.mark('tvshow', '5', 'unwatched')
     assert [w[:2] for w in written] == [(1, 0), (2, 0), (4, 0)]
+
+
+def test_a_shows_page_finds_its_silo_id_in_the_details_it_already_has(monkeypatch):
+    """No second GetTVShowDetails for the show's folder."""
+    from resources.lib.silokodi import infotrail
+    show = {'tvshowid': 268, 'title': 'Slow Horses', 'cast': [], 'episode': 24, 'watchedepisodes': 6,
+            'file': 'plugin://plugin.video.kodiconnectforsilo/tvshows/series-9/'}
+    item, asked, calls = Item(), [], []
+    monkeypatch.setattr(plugin, 'details_of', lambda kind, dbid: (dict(show), None))
+    monkeypatch.setattr(plugin, 'library_item', lambda kind, dbid, cached=None: (
+        'videodb://tvshows/titles/268/', item, True))
+    monkeypatch.setattr(plugin, 'ask_service', lambda path, **query: asked.append(query['id']) or {})
+    monkeypatch.setattr(plugin.kodi, 'jsonrpc', lambda method, **params: calls.append(method))
+    monkeypatch.setattr(plugin, 'info_lists', lambda *args: None)
+    monkeypatch.setattr(plugin.xbmcgui, 'Window', Window)
+    monkeypatch.setattr(infotrail, 'shown', lambda *args: None)
+    monkeypatch.setattr(plugin.xbmcgui, 'Dialog', lambda: type('D', (), {'info': lambda self, li: None})())
+    plugin.info('tvshow', '268')
+    assert asked == ['series-9'] and item.props['silo.content_id'] == 'series-9'
+    assert 'VideoLibrary.GetTVShowDetails' not in calls
+
+
+class Item(object):
+    def __init__(self):
+        self.props = {}
+
+    def setProperty(self, key, value):
+        self.props[key] = value
+
+    def setProperties(self, values):
+        self.props.update(values)
+
+    def setPath(self, path):
+        pass
+
+
+class Window(object):
+    def __init__(self, *args):
+        pass
+
+    def clearProperty(self, key):
+        pass
