@@ -779,3 +779,39 @@ def test_no_strptime_in_the_sports_and_iplayer_modules():
     from resources.lib.silokodi import catchup, dates, matchcentre, multiview, sportsdb
     for module in (iplayer, dates, sportshub, matchcentre, sportsdb, cameras, house, multiview, catchup):
         assert 'strptime(' not in inspect.getsource(module), module.__name__
+
+
+# ----- a card's reminder is its own match's -----
+
+def test_a_cards_reminder_is_asked_for_by_its_channels_and_title(monkeypatch):
+    import calendar
+    import time
+    from resources.lib.silokodi import tvrows
+    asked = []
+    monkeypatch.setattr(tvrows, 'reminded_near', lambda start, reminded, ids=None, title=None:
+                        asked.append((start, reminded, ids, title)) or True)
+    monkeypatch.setattr(kodi, 'clock', lambda moment: '15:00')
+    kick_off = calendar.timegm((2026, 12, 19, 15, 0, 0))
+    channels = {'Sky Sports Main Event': {'channelid': 11, 'label': 'Sky Sports Main Event', 'icon': ''}}
+    reminders = {str(kick_off): {'title': 'Napoli v AC Milan', 'ids': ['11']}}
+    shows = [{'title': 'Napoli v AC Milan', 'start': kick_off, 'stop': kick_off + 7200,
+              'channels': ['Sky Sports Main Event']}]
+    card, = sportshub.upcoming_cards(shows, channels, reminders, kick_off - 86400)
+    assert asked == [(kick_off, reminders, ['11'], 'Napoli v AC Milan')] and card['reminded'] == '1'
+    del asked[:]
+    side = lambda name: {'name': name, 'words': sorted(sportshub.words(name)), 'badge': '', 'big_badge': ''}  # noqa
+    fixture = {'start': kick_off, 'when': time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(kick_off)),
+               'competition': 'Serie A', 'venue': 'Maradona', 'home': side('Napoli'), 'away': side('AC Milan')}
+    card, = sportshub.fixture_cards([fixture], shows, channels, reminders, kick_off - 86400)
+    assert asked == [(kick_off, reminders, ['11'], 'Napoli v AC Milan')] and card['reminded'] == '1'
+
+
+def test_the_sports_pass_hands_on_the_reminders_with_their_titles(hub, monkeypatch):
+    from resources.lib.silokodi import tvrows
+    reminders = {'1000': {'title': 'Napoli v AC Milan', 'ids': ['11']}}
+    monkeypatch.setattr(tvrows, 'load_reminders', lambda path=None: reminders)
+    handed = []
+    monkeypatch.setattr(sportshub, 'upcoming_cards', lambda shows, by_name, reminded, now, skip=():
+                        handed.append(reminded) or [])
+    sportshub.gather()
+    assert handed == [reminders]

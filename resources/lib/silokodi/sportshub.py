@@ -532,7 +532,9 @@ def guide_sport(now, groups, names, guide):
 def upcoming_cards(shows, by_name, reminded, now, skip=()):
     """On TV's cards after what's on: the guide's live sport to come (shows,
     guide_sport's), skip's titles (title_key) left out; OK sets or removes
-    its reminder."""
+    its reminder. reminded: the reminders (tvrows.load_reminders()); a card
+    says it has one when it's for its match (tvrows.reminded_near: on its
+    channels or between its sides), not for any match near it in time."""
     from . import tvrows
     cards = []
     for show in shows:
@@ -540,7 +542,7 @@ def upcoming_cards(shows, by_name, reminded, now, skip=()):
         if show['start'] <= now or not names or title_key(show['title']) in skip:
             continue
         ids = [str(by_name[n]['channelid']) for n in names]
-        reminder = tvrows.reminded_near(show['start'], reminded)
+        reminder = tvrows.reminded_near(show['start'], reminded, ids, show['title'])
         cards.append({'title': show['title'], 'channel': names[0], 'logo': by_name[names[0]].get('icon') or '',
                       'sub': '%s  ·  %s%s' % (when_text(show['start'], now), names[0],
                                               '  ·  reminder set' if reminder else ''),
@@ -554,7 +556,8 @@ def fixture_cards(found, shows, by_name, reminded, now):
     """Fixtures' values (found: fixtures()'s): when, the sides and badges,
     the channel once the guide lists the match (shows: what's on and
     guide_sport's); OK watches it while it's on, else sets or removes its
-    reminder (by kick-off: the guide's card for it shares it)."""
+    reminder (reminded: upcoming_cards'; the guide's card for the match
+    shares it)."""
     from . import tvrows
     cards = []
     for fixture in found:
@@ -563,7 +566,7 @@ def fixture_cards(found, shows, by_name, reminded, now):
         ids = [str(by_name[n]['channelid']) for n in names]
         title = '%s v %s' % (fixture['home']['name'], fixture['away']['name'])
         on = fixture['start'] <= now and bool(ids)
-        reminder = tvrows.reminded_near(fixture['start'], reminded)
+        reminder = tvrows.reminded_near(fixture['start'], reminded, ids, title)
         cards.append({
             'title': title, 'start': fixture['start'],
             'time': kodi.clock(fixture['start']),
@@ -1132,7 +1135,7 @@ def gather(online=True):
     shows = store.made('guide', GUIDE_TTL, read_guide)
     live = live_cards(found, playing, groups, scores, now, soon_too=shows is None)
     by_name = {c.get('label'): c for c in found if not c.get('hidden') and c.get('label')}
-    reminded = list(tvrows.load_reminders())
+    reminded = tvrows.load_reminders()  # with each's title and channels: see upcoming_cards
     on_now = [{'title': c['title'], 'start': c['start'], 'channels': [c['channel']]} for c in live
               if c.get('tag') == 'LIVE']
     live += upcoming_cards(shows or [], by_name, reminded, now, {title_key(c['title']) for c in live})
