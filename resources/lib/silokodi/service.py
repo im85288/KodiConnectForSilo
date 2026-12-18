@@ -10,12 +10,14 @@ import os
 import queue
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
 import requests
 import xbmc
 import xbmcgui
+from urllib3.exceptions import HTTPError as Urllib3Error
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
 from . import bigart, cameras, channels, commands, customrows, house, display, errors, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
@@ -59,6 +61,22 @@ COMING_DAYS = 14
 
 # Tasks the worker takes before the others queued (see Service.tasks).
 URGENT_TASKS = ('homecards',)
+# Silo's routes for a playback session's media, which the relay's /media
+# passes on with this device's sign-in: the session's id is the whole path
+# segment after one of them (media_allowed).
+MEDIA_ROUTES = ('/api/v2/stream/', '/api/v2/playback/transcode/')
+# Errors from asking over the network, logged by their kind alone (described).
+UPSTREAM_ERRORS = (Urllib3Error, requests.RequestException, OSError)
+
+
+def described(error):
+    """An error for the log, as the relay's: one from asking over the network
+    by its kind alone. Its text holds the address asked for, whose query can
+    be a signed token (an avatar's link) or an IPTV login (a playlist's), and
+    Kodi's log gets pasted in public."""
+    if isinstance(error, UPSTREAM_ERRORS):
+        return type(error).__name__
+    return str(error)
 
 
 def kind_of(task):
@@ -113,11 +131,17 @@ PRELOAD_SETTLE = 0.3
 PRELOAD_HOLD = 4
 CARDS_GAP = 8  # seconds at least between two publishes: changes come in bursts
 ROWS_SETTLE = 2  # seconds after a library change before the rows reload (note_refresh)
-TV_REFRESH = 300  # seconds between the TV page's rows (Skyline): what's on, and live matches
+TV_REFRESH = 300  # seconds between the TV page's rows (Skyline) while it shows: what's on, and live matches
+TV_OPEN_FRESH = 60  # seconds: rows built this recently aren't built again as the TV page opens
 TV_AFTER_STOP = 10  # seconds after playback stops: the TV page's rows again
 SWITCHED_FOR = 20  # seconds Skyline may wait for Kodi's banner after a Live TV start (onPlayBackStarted)
-GUIDE_LOGO_EVERY = 0.1  # seconds between looks at the guide's focused channel (watch_guide_logo)
+GUIDE_LOGO_EVERY = 0.1  # seconds between looks at the guide's focused channel (watch_guide_logo)...
+GUIDE_LOGO_IDLE = 0.5  # ...and for the guide opening, while it's closed
+RESTART_EVERY = 60  # seconds between the guide's restart rows while it's open
 TV_WATCHED_WAIT = 5  # seconds after a channel is watched before On now is rebuilt
+TV_NOTE_TRIES = 10  # seconds a channel gone full screen has for Kodi to say which it is (note_tv_watched)
+PLAYLIST_EVERY = 900  # seconds between reads of Live TV's playlist for its other screens (publish_playlist_facts)
+REMINDER_CHANNELS_AHEAD = 1200  # seconds before kick-off a reminder without channels has the TV rows built
 # The playing title's details for a skin's player (silokodi.playing.*).
 PLAYING_FIELDS = ('rating.imdb', 'rating.tmdb', 'rating.rtcritic', 'badge1', 'badge2', 'badge3', 'dv', 'mpaa',
                   'air_date')
@@ -386,6 +410,23 @@ def requested_available(card):
 class Service(object):
     # Each row's thread's timings for its log line: Silo's time, details' (time, asked of Kodi).
     row_timing = threading.local()
+    # The layout's Home window properties as last set (show_layout), and the
+    # lock that keeps the main loop's and the worker's sets from interleaving.
+    layout_shown = None
+    layout_lock = threading.Lock()
+    native_token = None  # the refresh token native_counts' answers are for
+    art_pruned = 0  # when art_attempts last lost its old entries
+    cards_unsaved = False  # the TV page's rows changed since home_cards was last saved
+    # Live TV's screens: the TV page's rows (tick_tv_rows), the playlist's
+    # facts, the guide's restart row and a channel watched full screen.
+    tv_publishing = False  # the TV page's rows are being built
+    tv_rows_at = 0  # when they last started
+    tv_page_shown = False  # as the main loop last saw it
+    playlist_reading, playlist_read_at = False, 0  # publish_playlist_facts
+    restart_publishing, restart_published = False, 0  # publish_restart_cards_soon
+    restart_shown = None  # the restart row's properties as last set
+    tv_watching_seen = ('', False)  # tv_watching as the main loop last saw it
+    tv_note_tries = 0  # seconds left to note the channel gone full screen as watched
 
     def __init__(self):
         self.monitor = Monitor(self)
@@ -441,7 +482,8 @@ class Service(object):
         # current again. key -> the retry mark in that address.
         self.art_turned_away = set()
         self.art_retry = {}
-        self.art_locks, self.art_locks_lock = {}, threading.Lock()  # one refresh per item at a time
+        # One refresh per item at a time: content id -> (its lock, threads using it).
+        self.art_locks, self.art_locks_lock = {}, threading.Lock()
         self.progress_dialog = None
         self.next_sync = 0
         self.next_progress = 0
@@ -465,7 +507,7 @@ class Service(object):
         self.kept_rows = {}  # (row id, library id) -> (when, Silo's items): KEPT_SECTIONS, ROW_KEEP
         self.cards_lock = threading.Lock()
         self.preloads = 0  # preload_pictures' rounds: a later one keeps its pictures up
-        self.native_counts = {}  # (Kodi library row path, refresh token) -> has items
+        self.native_counts = {}  # Kodi library row path -> has items, for native_token
         self.native_recheck = False  # set by a library change while a row is held back
         self.next_recheck = None  # when to confirm the details loaded from disk
         self.next_save = 0
@@ -628,13 +670,18 @@ class Service(object):
         # The overlay's previous / next channel cards: what's on them changes on its own.
         if ticks % 30 == 15 and (getattr(self, 'tv_playing', None) or ('', ''))[1]:
             self.publish_neighbours(self.tv_playing[1])
-        # The guide's restart row: each minute, and as the guide opens.
-        guide_open = xbmc.getCondVisibility('Window.IsActive(tvguide)')
-        if ticks % 60 == 7 or (guide_open and not getattr(self, 'guide_was_open', False)):
-            self.publish_restart_cards()
-        self.guide_was_open = guide_open
-        if ticks % 2 == 0:
-            self.note_tv_watched()
+        # The guide's restart row, at most a minute old while the guide is open:
+        # as it opens (unless built in the last minute), then each minute.
+        if time.time() - self.restart_published >= RESTART_EVERY \
+                and xbmc.getCondVisibility('Window.IsActive(tvguide)'):
+            self.publish_restart_cards_soon()
+        # A channel the TV page previewed, now watched full screen, counts as
+        # watched: noted as it goes full screen (tv_watching), not every 2 s.
+        if self.tv_watching != self.tv_watching_seen:
+            self.tv_watching_seen = self.tv_watching
+            self.tv_note_tries = TV_NOTE_TRIES if self.tv_watching[1] else 0
+        if self.tv_note_tries:
+            self.tv_note_tries = 0 if self.note_tv_watched() else self.tv_note_tries - 1
         try:
             self.tv_follower.tick(time.time())
         except Exception as error:  # never let it stop the service
@@ -642,9 +689,7 @@ class Service(object):
         if self.tv_rows_due and time.time() >= self.tv_rows_due:
             self.tv_rows_due = 0
             kodi.set_property('tv.refresh', '1')
-        if ticks % TV_REFRESH == 5 or kodi.get_property('tv.refresh'):
-            kodi.set_property('tv.refresh', '')
-            self.publish_tv_cards_soon()
+        self.tick_tv_rows(ticks)
         # Skyline's Sports Hub or Sports page, while it's open: the scores, clocks
         # and what's on; a live match's centre: its stats and timeline.
         if ticks % 30 == 20 and xbmc.getCondVisibility('Window.IsVisible(1184) | Window.IsVisible(1186)'):
@@ -818,7 +863,19 @@ class Service(object):
         self.tasks.put((0 if kind_of(task) in URGENT_TASKS else 1, next(self.task_number), task))
 
     def work(self):
-        """One worker, so Kodi database writes never overlap."""
+        """One worker, so Kodi database writes never overlap. A failure past a
+        task's own handling (in a handler, or the art and library refresh after
+        a task) is logged and the worker goes on: one that died left every later
+        task queued, and nothing synced or published until Kodi restarted."""
+        while True:
+            try:
+                return self._work()
+            except Exception:
+                kodi.log_error('Worker: %s' % traceback.format_exc())
+                if self.monitor.abortRequested():
+                    return
+
+    def _work(self):
         while True:
             task = self.tasks.get()[2]
             with self.queued_lock:
@@ -832,7 +889,7 @@ class Service(object):
             except SignedOut:
                 self.signed_out()
             except (ApiError, requests.RequestException) as error:
-                kodi.log_warning('Task %s failed: %s' % (task, error))
+                kodi.log_warning('Task %s failed: %s' % (task, described(error)))
                 self.sync_failed(task, error)
             except Exception as error:
                 kodi.log_error('Task %s crashed: %s' % (task, error))
@@ -860,7 +917,7 @@ class Service(object):
     def do(self, task):
         if not self.store.signed_in:
             return
-        kind = task[0] if isinstance(task, tuple) else task
+        kind = kind_of(task)
         if kind in ('sync', 'fullsync', 'library') and self.playing():
             # A big sync during playback can starve a small device of memory
             # (Android killed Kodi mid-film on a 2 GB SHIELD). Wait until it stops.
@@ -990,6 +1047,7 @@ class Service(object):
                 self.progress_dialog = None
         self.db.set_meta('history_since', self.syncer.sync_history(self.db.meta('history_since')))
         self.publish_layout_safely()
+        self.home_cards_soon()  # the cards for the layout's rows, once (not after each layout)
         self.publish_library_facts()
         kodi.log('Sync finished in %.0f s' % (time.time() - started))
         if first:
@@ -1059,7 +1117,12 @@ class Service(object):
                 return
             self.personal_events.add('personal')
             content_id = data.get('content_id') or data.get('series_id')
-            if content_id:
+            # Not the playing title's: Silo sends its change with each progress
+            # report, and each asked Silo for the title and wrote its resume
+            # point to Kodi's database mid-film. Kodi writes its own as it
+            # stops, and Silo's change after the stop comes through.
+            playing = getattr(getattr(self, 'playback', None), 'active', None)
+            if content_id and content_id != getattr(playing, 'content_id', None):
                 self.enqueue(('state', content_id))
         elif channel == 'notifications' and event == 'notification.created':
             self.show_notice(data)
@@ -1134,7 +1197,7 @@ class Service(object):
             self.db.set_state(content_id, '1' if watched else '0')
             kodi.log('Marked %s %s on Silo' % (content_id, 'watched' if watched else 'unwatched'))
         except (ApiError, requests.RequestException) as error:
-            kodi.log_warning('Could not update watched state on Silo: %s' % error)
+            kodi.log_warning('Could not update watched state on Silo: %s' % described(error))
 
     # ----- relay callbacks -----
 
@@ -1165,7 +1228,7 @@ class Service(object):
             self.signed_out()
             return {'error': kodi.string(30122)}
         except (ApiError, requests.RequestException) as error:
-            kodi.log_warning('Playback start failed: %s' % error)
+            kodi.log_warning('Playback start failed: %s' % described(error))
             return {'error': kodi.string(30124)}
 
     def command(self, name, query):
@@ -1392,11 +1455,11 @@ class Service(object):
         try:
             self.publish_layout()
         except (ApiError, requests.RequestException) as error:
-            kodi.log_warning('Could not read Silo\'s home layout: %s' % error)
+            kodi.log_warning('Could not read Silo\'s home layout: %s' % described(error))
         try:
             self.publish_avatar()
         except (ApiError, requests.RequestException, IOError) as error:
-            kodi.log_warning('Could not read the profile\'s avatar: %s' % error)
+            kodi.log_warning('Could not read the profile\'s avatar: %s' % described(error))
 
     def publish_avatar(self):
         """The profile's name, initial and picture for a Silo-style skin's menu
@@ -1473,16 +1536,20 @@ class Service(object):
         self.apply_layout()
         self.db.set_meta('layout', self.layout)
         self.db.set_meta('ranked', sorted(self.ranked))
-        kodi.set_property('layout_updated', str(int(time.time())))
-        self.home_cards_soon()  # the cards for this layout's rows (a profile's own)
+        # The cards for this layout's rows are the caller's: the layout task
+        # publishes them at once, a sync once it's done (run_sync).
 
     def apply_layout(self, page=None):
         """Set the layout's Home window properties: all of them, or (page) only
         that page's row paths. A row's path under its style is held back until
         its page has been viewed, so Kodi doesn't load the rows of pages the
         viewer hasn't opened (each row costs about a second on a SHIELD)."""
-        home = xbmcgui.Window(10000)
         self.refresh_token = kodi.get_property('library_updated')
+        if self.refresh_token != self.native_token:
+            # The library changed: each Kodi row is asked again (native_has_items).
+            self.native_counts.clear()
+            self.native_token = self.refresh_token
+        values = {}
         for key, value in self.layout.items():
             row_page = page_of(key)
             if page is not None and row_page != page:
@@ -1499,25 +1566,39 @@ class Service(object):
                 # part-watched) has no path, so the skin hides it at once
                 # rather than showing its title while the page loads.
                 value = ''
-            home.setProperty(key, value)
+            values[key] = value
+        self.show_layout(values)
         # A skin hides empty rows, and Kodi never loads a hidden list whose path
         # changed: silo.<page>.loading keeps a page's rows shown while they load.
+        home = xbmcgui.Window(10000)
         for viewed in ([page] if page is not None else list(self.viewed_pages)):
             home.setProperty('silo.%s.loading' % viewed, '1')
             self.loading_until[viewed] = time.time() + PAGE_LOADING
 
+    def show_layout(self, values):
+        """Set the layout's properties whose value isn't the one last set: the
+        layout is about a thousand values, each set takes Kodi's GUI lock, and
+        a library change or a sync's layout changes a few dozen at most."""
+        home = xbmcgui.Window(10000)
+        with self.layout_lock:
+            if self.layout_shown is None:
+                self.layout_shown = {}
+            for key, value in values.items():
+                if self.layout_shown.get(key) != value:
+                    home.setProperty(key, value)
+                    self.layout_shown[key] = value
+
     def native_has_items(self, path):
         """Whether a Kodi library row's path lists anything; asked once per
-        path until the library changes."""
-        key = (path, self.refresh_token)
-        if key not in self.native_counts:
+        path until the library changes (apply_layout forgets the answers)."""
+        if path not in self.native_counts:
             try:
                 result = kodi.jsonrpc('Files.GetDirectory', directory=path, media='video',
                                       limits={'start': 0, 'end': 1}) or {}
-                self.native_counts[key] = bool((result.get('limits') or {}).get('total'))
+                self.native_counts[path] = bool((result.get('limits') or {}).get('total'))
             except Exception:  # an unanswered row stays: Kodi loads it as before
-                self.native_counts[key] = True
-        return self.native_counts[key]
+                self.native_counts[path] = True
+        return self.native_counts[path]
 
     def end_loading(self):
         now = time.time()
@@ -1580,18 +1661,69 @@ class Service(object):
         with self.cards_lock:  # the worker's and a stopped player's never overlap
             self._publish_home_cards()
 
+    def tick_tv_rows(self, ticks):
+        """Skyline's TV page's rows (publish_tv_cards): as the page opens, unless
+        built in the last TV_OPEN_FRESH; each TV_REFRESH while it shows with
+        nothing playing but Live TV (its preview); and when asked (tv.refresh: a
+        channel watched, playback stopped, a reminder set...). They were built
+        each TV_REFRESH all day, films included, and a build reads the guide and
+        runs the iPlayer add-on, a second or two of the device's time, for rows
+        only that page shows. What other screens took from a build comes from
+        the playlist alone now (publish_playlist_facts)."""
+        shown = xbmc.getCondVisibility(tvrows.TV_PAGE_SHOWN)
+        opened, self.tv_page_shown = shown and not self.tv_page_shown, shown
+        if not self.tv_publishing:  # else tv.refresh waits for the build in progress to end
+            age = time.time() - self.tv_rows_at
+            if kodi.get_property('tv.refresh'):
+                kodi.set_property('tv.refresh', '')
+                self.publish_tv_cards_soon()
+            elif (opened and age >= TV_OPEN_FRESH) or (shown and age >= TV_REFRESH and self.only_live_tv()):
+                self.publish_tv_cards_soon()
+        if ticks % 60 == 5 and not self.playlist_reading and self.only_live_tv() \
+                and time.time() - max(self.playlist_read_at, self.tv_rows_at) >= PLAYLIST_EVERY:
+            self.playlist_reading = True
+            kodi.background('tv-playlist', self.publish_playlist_facts)
+
+    def only_live_tv(self):
+        """Whether nothing plays but Live TV (the TV page's preview, or a channel)."""
+        return not self.playing() or xbmc.getCondVisibility('VideoPlayer.Content(LiveTV)')
+
+    def publish_playlist_facts(self):
+        """What Live TV's other screens take from its playlist, which the TV
+        page's rows also read (tvrows.gather): its UHD channels (tv.uhd: the
+        guide's and the banner's UHD) and every channel's group (tvrows.GROUPS:
+        the overlay's Sports Hub button). Read alone, the playlist is a moment's
+        work; nothing changes when it can't be read."""
+        try:
+            playlist, _ = tvrows.sources(kodi.addon_data_dir())
+            text = tvrows.read(playlist).decode('utf-8', 'replace') if playlist else ''
+            groups = tvrows.all_groups(text)
+            if groups:
+                tvrows.GROUPS.clear()
+                tvrows.GROUPS.update(groups)
+                uhd = tvrows.playlist_uhd(text)
+                if kodi.get_property('tv.uhd') != uhd:
+                    kodi.set_property('tv.uhd', uhd)
+                self.publish_sport_flag()
+        except Exception as error:  # the screens keep what they had
+            kodi.log_warning('Live TV playlist: %s' % described(error))
+        finally:
+            self.playlist_read_at = time.time()
+            self.playlist_reading = False
+
     def publish_tv_cards_soon(self):
         """Skyline's TV page's rows (tvrows.py), off the main loop: reading the
         guide takes a second or two."""
         if self.tv_publishing or not xbmc.getCondVisibility('PVR.HasTVChannels'):
             return
         self.tv_publishing = True
+        self.tv_rows_at = time.time()
         kodi.background('tv-rows', self.publish_tv_cards)
 
     def publish_tv_cards(self):
         try:
             started = time.time()
-            reminded = set(tvrows.load_reminders())
+            reminded = tvrows.load_reminders()  # start -> reminder: matched by channel and teams too
             teams = tvrows.team_names(kodi.setting('tv_teams'))
             cards = tvrows.gather(teams, reminded)
             titles = cards.pop(tvrows.TITLES, {})
@@ -1616,12 +1748,21 @@ class Service(object):
                     if self.home_cards.get(key) != value:
                         home.setProperty(key, value)
                         changed += 1
+                # The TV page's values this build no longer has (a field or a
+                # row not published now) go: each Home publish copied them
+                # forward, and each start set them again.
+                for key in [key for key in self.home_cards if key.startswith('silo.tv.') and key not in props]:
+                    home.clearProperty(key)
+                    del self.home_cards[key]
+                    changed += 1
                 self.home_cards.update(props)
+                if changed:
+                    self.cards_unsaved = True  # saved with Home's rows' next publish
             kodi.log('TV page: %s (%d values changed) in %.1f s' % (
                 ', '.join('%s %d' % (key, len(cards.get(key) or [])) for key, _ in tvrows.ROWS), changed,
                 time.time() - started))
         except Exception as error:  # never let it stop the service
-            kodi.log_warning('TV page rows: %s' % error)
+            kodi.log_warning('TV page rows: %s' % described(error))
         finally:
             self.tv_publishing = False
 
@@ -1739,46 +1880,66 @@ class Service(object):
         banner.clear_if_stale(xbmc.getCondVisibility('Window.IsActive(%d)' % banner.WINDOW))
 
     def watch_guide_logo(self):
-        """Each tenth of a second (a second's tick showed the channel's name
-        before its logo): the guide's focused channel logo."""
-        while not self.monitor.waitForAbort(GUIDE_LOGO_EVERY):
+        """The guide's focused channel logo, each tenth of a second while the
+        guide is open (a second's tick showed the channel's name before its
+        logo); while it's closed, a look each GUIDE_LOGO_IDLE for it opening.
+        Each look takes Kodi's GUI lock: ten a second all day, before."""
+        wait = GUIDE_LOGO_IDLE
+        while not self.monitor.waitForAbort(wait):
             try:
-                self.publish_guide_logo()
+                wait = GUIDE_LOGO_EVERY if self.publish_guide_logo() else GUIDE_LOGO_IDLE
             except Exception as error:  # never let it stop the service
                 kodi.log_warning('TV guide logo: %s' % error)
+                wait = GUIDE_LOGO_IDLE
 
     def publish_guide_logo(self):
         """The TV guide's focused channel logo, for Skyline's details at its top
         (guide.logo, with guide.logo_for naming its channel: the skin shows the
-        logo, or the name when the channel has none, only once it matches)."""
-        name = xbmc.getInfoLabel('Container(51).ListItem.ChannelName') \
-            if xbmc.getCondVisibility('Window.IsActive(tvguide)') else ''
-        if name == getattr(self, 'guide_logo_for', ''):
+        logo, or the name when the channel has none, only once it matches).
+        Whether the guide is open."""
+        shown = xbmc.getCondVisibility('Window.IsActive(tvguide)')
+        name = xbmc.getInfoLabel('Container(51).ListItem.ChannelName') if shown else ''
+        if name != getattr(self, 'guide_logo_for', ''):
+            self.guide_logo_for = name
+            try:
+                logo = tvrows.channel_logo(name) if name else ''
+            except Exception as error:  # the skin shows the channel's name
+                kodi.log_warning('TV guide logo: %s' % error)
+                logo = ''
+            kodi.set_property('guide.logo', logo)
+            kodi.set_property('guide.logo_for', name)
+        return shown
+
+    def publish_restart_cards_soon(self):
+        """publish_restart_cards on a thread of its own: what's on each catch-up
+        channel takes Kodi a while, and the main loop's second (Kodi's and the
+        player's callbacks) waited for it, each minute, guide open or not."""
+        if self.restart_publishing:
             return
-        self.guide_logo_for = name
-        try:
-            logo = tvrows.channel_logo(name) if name else ''
-        except Exception as error:  # the skin shows the channel's name
-            kodi.log_warning('TV guide logo: %s' % error)
-            logo = ''
-        kodi.set_property('guide.logo', logo)
-        kodi.set_property('guide.logo_for', name)
+        self.restart_publishing = True
+        self.restart_published = time.time()
+        kodi.background('restart-row', self.publish_restart_cards)
 
     def publish_restart_cards(self):
         """Skyline's guide's Restart what's on now (plugin.restart_cards) as
-        silokodi.restart.N.*, only what changed."""
+        silokodi.restart.N.*, only what changed since the last publish
+        (restart_shown: reading each property back took Kodi's GUI lock 264 times)."""
         from . import plugin
         try:
             cards = plugin.restart_cards()
+            if self.restart_shown is None:
+                self.restart_shown = {}
+            for n in range(1, plugin.RESTART_CARDS + 1):
+                card = cards[n - 1] if len(cards) >= n else {}
+                for field in plugin.RESTART_FIELDS:
+                    key, value = 'restart.%d.%s' % (n, field), card.get(field, '')
+                    if self.restart_shown.get(key) != value:
+                        kodi.set_property(key, value)
+                        self.restart_shown[key] = value
         except Exception as error:  # the row stays as it was
             kodi.log_warning('Restart row: %s' % error)
-            return
-        for n in range(1, plugin.RESTART_CARDS + 1):
-            card = cards[n - 1] if len(cards) >= n else {}
-            for field in plugin.RESTART_FIELDS:
-                key, value = 'restart.%d.%s' % (n, field), card.get(field, '')
-                if kodi.get_property(key) != value:
-                    kodi.set_property(key, value)
+        finally:
+            self.restart_publishing = False
 
     def tick_live_prompts(self, channel):
         """Sky's notes over full-screen Live TV (liveprompts.py)."""
@@ -1804,16 +1965,19 @@ class Service(object):
 
     def note_tv_watched(self):
         """A channel the TV page previewed, now watched full screen: it counts
-        as watched (channels.note_watched)."""
+        as watched (channels.note_watched). Whether that's settled: not while
+        Kodi doesn't yet say which channel plays."""
         if not xbmc.getCondVisibility('Window.IsActive(fullscreenvideo) + VideoPlayer.Content(LiveTV)'):
-            return
+            return True
         try:
             if channels.load_previews():
                 playing = tvrows.playing_channel()
-                if playing:
-                    channels.note_watched(playing)
+                if not playing:
+                    return False
+                channels.note_watched(playing)
         except Exception as error:  # never let it stop the service
             kodi.log_warning('TV previews: %s' % error)
+        return True
 
     def remind_tv(self):
         """A match with a reminder (Skyline's TV page) is starting: say so,
@@ -1833,8 +1997,23 @@ class Service(object):
                     else:  # the guide never listed its channels: find it there
                         xbmc.executebuiltin('ActivateWindow(TVGuide)')
             kodi.background('tv-reminder', ask)
-        if due:
+        if due or self.reminder_lacks_channels(time.time()):
             kodi.set_property('tv.refresh', '1')
+
+    def reminder_lacks_channels(self, now):
+        """Whether a reminder set before the guide listed its match (no channels
+        yet) kicks off within REMINDER_CHANNELS_AHEAD, with the TV page's rows,
+        which give it them (tvrows.fill_reminders), last built over TV_REFRESH
+        ago: they're built only for that page now, which may not open first."""
+        if now - self.tv_rows_at < TV_REFRESH:
+            return False
+        try:
+            return any(str(start).isdigit() and 0 <= int(start) - now <= REMINDER_CHANNELS_AHEAD
+                       and not [i for i in reminder.get('ids') or [] if i]
+                       for start, reminder in tvrows.load_reminders().items())
+        except Exception as error:  # never let it stop the service
+            kodi.log_warning('TV reminders: %s' % error)
+            return False
 
     def _publish_home_cards(self):
         started = time.time()
@@ -1859,7 +2038,7 @@ class Service(object):
             try:
                 cards = self.page_cards(page, row_id, library_id, keep=job in keep, reused=reused)
             except (ApiError, requests.RequestException) as error:
-                kodi.log_warning('%s row %s: %s' % (page, row_id, error))
+                kodi.log_warning('%s row %s: %s' % (page, row_id, described(error)))
                 return None
             took[job] = time.time() - row_started
             if discover_row(page, row_id):
@@ -1895,7 +2074,7 @@ class Service(object):
                 key = 'silo.%s.%d.title' % (page, row)
                 if title and self.layout and self.layout.get(key) not in (None, title):
                     self.layout[key] = title
-                    home.setProperty(key, title)
+                    self.show_layout({key: title})
                     retitled = True
         if retitled:
             self.db.set_meta('layout', self.layout)
@@ -1907,14 +2086,19 @@ class Service(object):
                 changed += 1
         # The TV page's rows are publish_tv_cards': kept as they are.
         props.update({key: value for key, value in self.home_cards.items() if key.startswith('silo.tv.')})
-        for key in set(self.home_cards) - set(props):
+        gone = set(self.home_cards) - set(props)
+        for key in gone:
             home.clearProperty(key)
         if os.path.isdir(self.row_folder(create=False)):
             files = {value for cards in (self.home_cards, props) for key, value in cards.items()
                      if key.endswith('.file') and value}
             home_cards.prune_row_files(self.row_folder(), files)
         self.home_cards = props
-        self.db.set_meta('home_cards', props)
+        if changed or gone or self.cards_unsaved:
+            # Saved for the next start (start_quickly) only when something
+            # changed: the copy is about a megabyte (some 29,000 values).
+            self.cards_unsaved = False
+            self.db.set_meta('home_cards', props)
         self.cards_published = time.time()
         asked = {job: seconds for job, seconds in took.items() if (job[1], job[2] or None) not in reused}
         slowest = max(asked, key=asked.get) if asked else None
@@ -2004,11 +2188,6 @@ class Service(object):
                 if placed and number <= home_cards.PLACES:
                     card['place'] = str(number)
         return cards
-
-    def section_type(self, row_id):
-        """A Home row's Silo type (continue_watching...), from the rows last published."""
-        return next((row.get('section_type') or '' for row in self.home_rows
-                     if str(row.get('id')) == str(row_id)), '')
 
     def silo_row(self, row_id, library_id, keep=False, reused=None):
         """Silo's answer for a published row (widget_items), kept ROW_KEEP when
@@ -2128,7 +2307,7 @@ class Service(object):
             page = self.client.discover_page()
             mine = self.client.my_requests()
         except (ApiError, requests.RequestException) as error:
-            kodi.log('No Requests page: %s' % error)
+            kodi.log('No Requests page: %s' % described(error))
             return None
         kodi.set_property('requests_mine', str(len(mine)))
         filled = {item.get('key') for item in page.get('items') or [] if item.get('results')}
@@ -2198,7 +2377,12 @@ class Service(object):
         return {'state': mapping.REQUEST_STATES.get(answer.get('state'), 'Requested'), 'title': detail.get('title')}
 
     def media_allowed(self, path):
-        return any(session_id in path for session_id in self.playback.session_ids())
+        """Whether a relay /media path is one of Silo's media routes for a
+        playback session this add-on started (MEDIA_ROUTES). The id anywhere
+        in the path let any of Silo's routes through, asked with this
+        device's sign-in; the relay refuses '.' and '..' segments first."""
+        route = next((route for route in MEDIA_ROUTES if path.startswith(route)), None)
+        return bool(route) and path[len(route):].split('/', 1)[0] in self.playback.session_ids()
 
     def check_big_art(self):
         try:
@@ -2228,14 +2412,32 @@ class Service(object):
         the refresh in progress (then find its links) rather than being turned
         away as tried recently, which Kodi showed as a blank picture."""
         with self.art_locks_lock:
-            lock = self.art_locks.setdefault(content_id, threading.Lock())
-        with lock:
-            self._refresh_art(content_id)
+            lock, users = self.art_locks.get(content_id) or (threading.Lock(), 0)
+            self.art_locks[content_id] = (lock, users + 1)
+        try:
+            with lock:
+                self._refresh_art(content_id)
+        finally:
+            # The last one out takes the lock away: one was kept for every
+            # item ever refreshed, for as long as Kodi ran.
+            with self.art_locks_lock:
+                lock, users = self.art_locks[content_id]
+                if users > 1:
+                    self.art_locks[content_id] = (lock, users - 1)
+                else:
+                    del self.art_locks[content_id]
 
     def _refresh_art(self, content_id):
-        if time.time() - self.art_attempts.get(content_id, 0) < ART_RETRY:
+        now = time.time()
+        if now - self.art_attempts.get(content_id, 0) < ART_RETRY:
             return
-        self.art_attempts[content_id] = time.time()
+        if now - self.art_pruned >= ART_RETRY:
+            # Only the last ART_RETRY's attempts count: the rest go, once
+            # that long (they were kept for every item ever refreshed).
+            self.art_pruned = now
+            self.art_attempts = {key: when for key, when in list(self.art_attempts.items())
+                                 if now - when < ART_RETRY}
+        self.art_attempts[content_id] = now
         if content_id.startswith('row:'):
             # A row card's own art (series_art): publishing the rows again
             # brings Silo's current URL, under a new address (Kodi was

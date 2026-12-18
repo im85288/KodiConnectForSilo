@@ -8,10 +8,7 @@ import json
 import threading
 import time
 
-try:
-    from urllib.parse import urlsplit, urlunsplit
-except ImportError:  # pragma: no cover
-    raise
+from urllib.parse import urlsplit, urlunsplit
 
 import websocket
 

@@ -164,9 +164,10 @@ def jsonrpc(method, **params):
 
 def forget_textures(urls):
     """Drop images from Kodi's texture cache, so Kodi fetches them again
-    the next time they show. Returns how many were cached."""
+    the next time they show. Returns how many were cached. urls is copied
+    first: the rows' publish may add to the set while this runs."""
     dropped = 0
-    for url in urls:
+    for url in list(urls):
         found = jsonrpc('Textures.GetTextures', properties=['url'],
                         filter={'field': 'url', 'operator': 'is', 'value': url}) or {}
         for texture in found.get('textures') or []:
