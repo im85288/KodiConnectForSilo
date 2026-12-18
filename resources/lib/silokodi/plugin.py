@@ -427,12 +427,10 @@ def tv_channels(fields=None):
 
 
 def playing_channel():
-    """The Live TV channel playing, by its Kodi id, or None."""
-    for player in kodi.jsonrpc('Player.GetActivePlayers') or []:
-        item = (kodi.jsonrpc('Player.GetItem', playerid=player['playerid'], properties=[]) or {}).get('item') or {}
-        if item.get('type') == 'channel':
-            return item.get('id')
-    return None
+    """The Live TV channel playing, by its Kodi id, or None (tvrows', which
+    the service uses; imported here only when a route needs it)."""
+    from .tvrows import playing_channel as playing
+    return playing()
 
 
 def channel_item(base, channel):
@@ -591,11 +589,7 @@ def restart_choices(found, watched, now, earlier=None):
 def ended_before(channel, start):
     """The channel's programme that ended as the one on now started (Kodi's
     guide), for restart_choices; None if the guide has a gap there."""
-    from .channels import utc_seconds
-    broadcasts = (kodi.jsonrpc('PVR.GetBroadcasts', channelid=channel['channelid'],
-                               properties=['title', 'plot', 'thumbnail', 'genre', 'starttime', 'endtime']) or {}) \
-        .get('broadcasts') or []
-    return next((b for b in broadcasts if b.get('endtime') and abs(utc_seconds(b['endtime']) - start) <= 60), None)
+    return next((b for b in channels.channel_broadcasts(channel) if abs(b['end'] - start) <= 60), None)
 
 
 RESTART_FIELDS = ('title', 'started', 'thumb', 'logo', 'plot', 'minutes', 'length', 'quality', 'live', 'channelid', 'start')
@@ -1302,8 +1296,7 @@ def play_item(kind, dbid):
     if kind == 'tvshow':
         episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=int(dbid),
                                  properties=['playcount', 'season', 'episode']) or {}).get('episodes') or []
-        episode = shuffle.next_episode(episodes) or shuffle.next_episode(
-            [dict(e, playcount=0) for e in episodes])
+        episode = shuffle.show_next(episodes)
         if not episode:
             return kodi.notify(kodi.string(30211))
         chosen = {'episodeid': episode['episodeid']}
@@ -1399,18 +1392,15 @@ TRACK_HEADINGS = {'audio': 'Audio', 'subtitles': 'Subtitles'}
 
 
 def next_episode_file(tvshowid):
-    """The file of the episode a show's Play would start: the one part
-    watched, else the first unwatched (specials last), else the first."""
+    """The file of the episode a show's Play would start (shuffle.show_next,
+    as play_item and Skyline's Play button choose it), else its first (a show
+    of only specials)."""
+    from . import shuffle
     episodes = (kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=int(tvshowid),
-                             properties=['file', 'playcount', 'resume', 'season'],
+                             properties=['file', 'playcount', 'season', 'episode'],
                              sort={'method': 'episode', 'order': 'ascending'}) or {}).get('episodes') or []
-    episodes.sort(key=lambda e: (e.get('season') == 0, e.get('season') or 0))
-    for wanted in (lambda e: (e.get('resume') or {}).get('position'),
-                   lambda e: not e.get('playcount') and e.get('season'), lambda e: True):
-        found = next((e for e in episodes if wanted(e)), None)
-        if found:
-            return found.get('file') or ''
-    return ''
+    found = shuffle.show_next(episodes) or (episodes[0] if episodes else {})
+    return found.get('file') or ''
 
 
 def choose_track(kind, content_id, kind_of_page, dbid):
