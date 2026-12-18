@@ -156,3 +156,107 @@ def test_episodes_a_lost_season_row_hid_are_put_back_once(syncer, silo, query, o
     assert listed(query, 'Andor') == [('1', '1')]
     fetched = [c for c in silo.calls if c[0] in ('item', 'season_episodes')]
     assert ('item', 'series-1') in fetched and not any('series-2' in c for c in fetched)
+
+
+# ----- Kodi ids another title took -----
+
+def remove_in_kodi(open_kodi, title='Severance'):
+    """Kodi's Remove from library: the show and its episodes (its triggers
+    take the seasons); its files stay, as Kodi's own removal leaves them."""
+    with open_kodi() as kodi:
+        kodi.cursor.execute('SELECT idShow FROM tvshow WHERE c00 = ?', (title,))
+        show = kodi.cursor.fetchone()[0]
+        kodi.cursor.execute('DELETE FROM episode WHERE idShow = ?', (show,))
+        kodi.cursor.execute('DELETE FROM tvshow WHERE idShow = ?', (show,))
+
+
+def shows_of_episodes(query):
+    return sorted(query('SELECT t.c00, e.c12, e.c13 FROM episode e JOIN tvshow t USING (idShow)'))
+
+
+def test_a_full_resync_leaves_alone_the_rows_another_show_took(syncer, silo, query, open_kodi):
+    syncer.sync()
+    remove_in_kodi(open_kodi)
+    add_andor(silo)
+    syncer.sync()  # Andor is handed Severance's freed ids
+    assert syncer.db.get('series-2')['kodi_id'] == syncer.db.get('series-1')['kodi_id']
+    assert syncer.db.get('series-2-s1e1')['kodi_id'] == syncer.db.get('series-1-s1e1')['kodi_id']
+    syncer.db.forget_fingerprints()
+    syncer.sync()  # a full resync, to get Severance back
+    assert shows_of_episodes(query) == [('Andor', '1', '1'), ('Severance', '1', '1'), ('Severance', '2', '1')]
+    assert listed(query, 'Andor') == [('1', '1')]
+    assert listed(query) == [('1', '1'), ('2', '1')]
+
+
+def test_a_new_episode_waits_while_its_shows_kodi_row_is_anothers(syncer, silo, query, open_kodi):
+    syncer.sync()
+    remove_in_kodi(open_kodi)
+    add_andor(silo)
+    syncer.sync()
+    silo.episodes_of[('series-1', 2)].append(episode('series-1', 2, 2))  # its show's card unchanged
+    syncer.sync()
+    assert shows_of_episodes(query) == [('Andor', '1', '1')]  # not written into Andor
+    syncer.sync()  # the show first, then its episodes
+    assert listed(query) == [('1', '1'), ('2', '1'), ('2', '2')]
+    assert listed(query, 'Andor') == [('1', '1')]
+
+
+@pytest.fixture
+def films(open_kodi, tmp_path):
+    from silo_fakes import movie
+    fake = FakeSilo()
+    fake.add_movie(movie('movie-1', 'Heat'))
+    fake.add_movie(movie('movie-2', 'Thief', imdb_id='tt0083190'))
+    syncer = Syncer(fake, SyncDB(str(tmp_path)), open_kodi, PORT)
+    syncer.sync()
+    return fake, syncer
+
+
+def hand_on_film_row(syncer, open_kodi):
+    """Thief's Kodi row deleted in Kodi, and its recorded id now Heat's (as
+    when Kodi hands a freed id to the next film)."""
+    heat, thief = syncer.db.get('movie-1'), syncer.db.get('movie-2')
+    with open_kodi() as kodi:
+        kodi.cursor.execute('DELETE FROM movie WHERE idMovie = ?', (thief['kodi_id'],))
+    syncer.db.put(**dict(thief, kodi_id=heat['kodi_id']))
+    return heat, thief
+
+
+def test_an_event_for_a_film_whose_kodi_id_another_has_gives_it_a_row_of_its_own(films, open_kodi, query):
+    silo, syncer = films
+    heat, thief = hand_on_film_row(syncer, open_kodi)
+    syncer.resync_item('movie-2', '1')
+    assert sorted(query('SELECT c00 FROM movie')) == [('Heat',), ('Thief',)]
+    assert query('SELECT c00 FROM movie WHERE idMovie = ?', (heat['kodi_id'],)) == [('Heat',)]
+    assert syncer.db.get('movie-2')['kodi_id'] != heat['kodi_id']
+
+
+def test_removing_a_film_leaves_the_row_another_film_took(films, open_kodi, query):
+    silo, syncer = films
+    heat, thief = hand_on_film_row(syncer, open_kodi)
+    del silo.movies['movie-2']
+    syncer.resync_item('movie-2', '1')  # Silo answers 404: removed
+    assert query('SELECT c00 FROM movie') == [('Heat',)]
+    assert query('SELECT COUNT(*) FROM files WHERE idFile = ?', (heat['kodi_file_id'],)) == [(1,)]
+    assert query('SELECT COUNT(*) FROM files WHERE idFile = ?', (thief['kodi_file_id'],)) == [(0,)]
+
+
+def test_removing_an_episode_leaves_the_row_another_episode_took(syncer, silo, query, open_kodi):
+    syncer.sync()
+    first, second = syncer.db.get('series-1-s1e1'), syncer.db.get('series-1-s2e1')
+    with open_kodi() as kodi:
+        kodi.cursor.execute('DELETE FROM episode WHERE idEpisode = ?', (second['kodi_id'],))
+    syncer.db.put(**dict(second, kodi_id=first['kodi_id']))
+    syncer.remove_item('series-1-s2e1')
+    assert listed(query) == [('1', '1')]
+
+
+def test_removing_a_show_leaves_the_rows_another_show_took(syncer, silo, query, open_kodi):
+    syncer.sync()
+    remove_in_kodi(open_kodi)
+    add_andor(silo)
+    syncer.sync()  # Andor is handed Severance's freed ids
+    syncer.remove_item('series-1')
+    assert listed(query, 'Andor') == [('1', '1')]
+    assert query('SELECT c00 FROM tvshow') == [('Andor',)]
+    assert syncer.db.children('series-1') == [] and syncer.db.get('series-1') is None

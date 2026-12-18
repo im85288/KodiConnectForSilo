@@ -561,9 +561,9 @@ class Syncer(object):
         file_id = kodi.add_file(filename, path_id, fields['date_added'])
         if row.get('kodi_file_id') and row['kodi_file_id'] != file_id:
             kodi.remove_file(row['kodi_file_id'])
-        kodi_id = row.get('kodi_id') or self._existing(kodi, 'movie', 'idMovie', file_id) \
-            or kodi.new_id('movie', 'idMovie')
-        self.added_or_removed |= not row.get('kodi_id')
+        kodi_id = self._own(kodi, 'movie', row.get('kodi_id'), (file_id, row.get('kodi_file_id'))) \
+            or self._existing(kodi, 'movie', 'idMovie', file_id) or kodi.new_id('movie', 'idMovie')
+        self.added_or_removed |= kodi_id != row.get('kodi_id')
         people = mapping.people(item, self.port)
         rating_id = kodi.set_rating(kodi_id, 'movie', mapping.ratings(item, self.rating_order))
         unique_id = kodi.set_unique_ids(kodi_id, 'movie', mapping.unique_ids(item))
@@ -596,7 +596,10 @@ class Syncer(object):
 
     def _remove_movie(self, kodi, row):
         if row.get('kodi_id'):
-            kodi.remove_movie(row['kodi_id'], row['kodi_file_id'])
+            if self._own(kodi, 'movie', row['kodi_id'], (row['kodi_file_id'],)):
+                kodi.remove_movie(row['kodi_id'], row['kodi_file_id'])
+            else:  # its Kodi row is another title's now: only its own file goes
+                kodi.remove_file(row['kodi_file_id'])
         self.db.remove(row['content_id'])
         self.changed = self.added_or_removed = self.rewrote = True
 
@@ -863,8 +866,9 @@ class Syncer(object):
         fields = mapping.show_fields(item)
         path = mapping.show_path(series_id)
         path_id = kodi.add_path(path, date_added=fields['date_added'])
-        kodi_id = row.get('kodi_id') or self._show_for_path(kodi, path_id) or kodi.new_id('tvshow', 'idShow')
-        self.added_or_removed |= not row.get('kodi_id')
+        kodi_id = self._show_for_path(kodi, path_id) or self._own(kodi, 'tvshow', row.get('kodi_id'), path_id=path_id) \
+            or kodi.new_id('tvshow', 'idShow')
+        self.added_or_removed |= kodi_id != row.get('kodi_id')
         people = mapping.people(item, self.port)
         rating_id = kodi.set_rating(kodi_id, 'tvshow', mapping.ratings(item, self.rating_order))
         unique_id = kodi.set_unique_ids(kodi_id, 'tvshow', mapping.unique_ids(item))
@@ -920,8 +924,10 @@ class Syncer(object):
         by another show or season) is written again by this sync, its
         episodes too, which puts them back in their season."""
         dropped = self.db.drop_duplicate_seasons()
-        shows = self.db.forget_shows(kodi.misplaced_episode_shows())
-        self.log('Seasons: %d duplicate records dropped, %d shows to write again' % (dropped, shows))
+        shows = [row['content_id'] for row in (self.db.by_kodi('tvshow', kodi_id)
+                                               for kodi_id in kodi.misplaced_episode_shows()) if row]
+        self.db.forget_shows(shows)
+        self.log('Seasons: %d duplicate records dropped, %d shows to write again' % (dropped, len(shows)))
 
     def _season_has_episodes(self, season_row):
         return any(row['season_number'] == season_row['season_number']
@@ -952,6 +958,15 @@ class Syncer(object):
         show = self.db.get(series_id)
         if not show:
             return
+        kodi.cursor.execute('SELECT 1 FROM tvshowlinkpath WHERE idShow = ? AND idPath = ?',
+                            (show['kodi_id'], show['kodi_path_id']))
+        if kodi.cursor.fetchone() is None:
+            # The show's Kodi row is gone, or another show's now (Kodi hands a
+            # freed id on): the episodes would be hidden, or join that show.
+            # The next sync writes the show again, then its episodes.
+            self.log('Season %s of %s waits: its show has no Kodi row of its own' % (season_number, series_id))
+            self.db.forget_shows([series_id])
+            return
         path = mapping.show_path(series_id)
         season_id = self._season_id(kodi, series_id, season_number)
         for episode in episodes:
@@ -965,9 +980,9 @@ class Syncer(object):
             file_id = kodi.add_file(filename, show['kodi_path_id'], fields['date_added'])
             if row.get('kodi_file_id') and row['kodi_file_id'] != file_id:
                 kodi.remove_file(row['kodi_file_id'])
-            kodi_id = row.get('kodi_id') or self._existing(kodi, 'episode', 'idEpisode', file_id) \
-                or kodi.new_id('episode', 'idEpisode')
-            self.added_or_removed |= not row.get('kodi_id')
+            kodi_id = self._own(kodi, 'episode', row.get('kodi_id'), (file_id, row.get('kodi_file_id'))) \
+                or self._existing(kodi, 'episode', 'idEpisode', file_id) or kodi.new_id('episode', 'idEpisode')
+            self.added_or_removed |= kodi_id != row.get('kodi_id')
             people = mapping.people(episode, self.port)
             rating_id = kodi.set_rating(kodi_id, 'episode', mapping.ratings(episode, self.rating_order))
             unique_id = kodi.set_unique_ids(kodi_id, 'episode', mapping.unique_ids(episode))
@@ -992,18 +1007,27 @@ class Syncer(object):
         self.changed = True
 
     def _remove_episode(self, kodi, row):
-        if row.get('kodi_id'):
-            kodi.remove_episode(row['kodi_id'], row['kodi_file_id'])
+        self._remove_episode_row(kodi, row)
         self.db.remove(row['content_id'])
         self.changed = self.added_or_removed = self.rewrote = True
 
+    def _remove_episode_row(self, kodi, row):
+        if row.get('kodi_id'):
+            if self._own(kodi, 'episode', row['kodi_id'], (row['kodi_file_id'],)):
+                kodi.remove_episode(row['kodi_id'], row['kodi_file_id'])
+            else:  # its Kodi row is another title's now: only its own file goes
+                kodi.remove_file(row['kodi_file_id'])
+
     def _remove_show(self, kodi, row):
         for child in self.db.children(row['content_id']):
-            if child['kind'] == 'episode' and child.get('kodi_id'):
-                kodi.remove_episode(child['kodi_id'], child['kodi_file_id'])
+            if child['kind'] == 'episode':
+                self._remove_episode_row(kodi, child)
             self.db.remove(child['content_id'])
         if row.get('kodi_id'):
-            kodi.remove_show(row['kodi_id'], row.get('kodi_path_id'))
+            if self._own(kodi, 'tvshow', row['kodi_id'], path_id=row.get('kodi_path_id')):
+                kodi.remove_show(row['kodi_id'], row.get('kodi_path_id'))
+            elif row.get('kodi_path_id'):  # its Kodi row is another show's now
+                kodi.remove_path_if_unused(row['kodi_path_id'])
         self.db.remove(row['content_id'])
         self.changed = self.added_or_removed = self.rewrote = True
 
@@ -1179,6 +1203,26 @@ class Syncer(object):
         kodi.cursor.execute('SELECT %s FROM %s WHERE idFile = ?' % (column, table), (file_id,))
         found = kodi.cursor.fetchone()
         return found[0] if found else None
+
+    def _own(self, kodi, kind, kodi_id, files=(), path_id=None):
+        """kodi_id, the Kodi id recorded for a title, while Kodi's row with it
+        is still the title's (a film's or episode's holds one of its files, a
+        show's is linked to its folder) or is gone (written again with it);
+        None once another title has it, as Kodi hands a freed id to the next
+        title added: writing it would overwrite that title, deleting it
+        would take it out of Kodi."""
+        if not kodi_id:
+            return None
+        if kind == 'tvshow':
+            kodi.cursor.execute('SELECT EXISTS (SELECT 1 FROM tvshow WHERE idShow = ?), '
+                                'EXISTS (SELECT 1 FROM tvshowlinkpath WHERE idShow = ? AND idPath = ?)',
+                                (kodi_id, kodi_id, path_id))
+            exists, linked = kodi.cursor.fetchone()
+            return kodi_id if linked or not exists else None
+        table, column = ('movie', 'idMovie') if kind == 'movie' else ('episode', 'idEpisode')
+        kodi.cursor.execute('SELECT idFile FROM %s WHERE %s = ?' % (table, column), (kodi_id,))
+        found = kodi.cursor.fetchone()
+        return kodi_id if found is None or found[0] in files else None
 
     def _show_for_path(self, kodi, path_id):
         kodi.cursor.execute('SELECT idShow FROM tvshowlinkpath WHERE idPath = ?', (path_id,))

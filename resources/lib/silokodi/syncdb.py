@@ -237,17 +237,13 @@ class SyncDB(object):
             self._commit()
         return len(ids)
 
-    def forget_shows(self, kodi_ids):
-        """Clear the fingerprints of the shows with these Kodi ids and of
-        their episodes, so the next sync writes them all again; returns how
-        many shows."""
+    def forget_shows(self, series_ids):
+        """Clear these shows' fingerprints and their episodes', so the next
+        sync writes them all again."""
         with self._lock:
-            shows = [row[0] for kodi_id in kodi_ids for row in self._conn.execute(
-                "SELECT content_id FROM items WHERE kind = 'tvshow' AND kodi_id = ?", (kodi_id,))]
             self._conn.executemany('UPDATE items SET fingerprint = NULL WHERE content_id = ? OR parent_id = ?',
-                                   [(show, show) for show in shows])
+                                   [(series_id, series_id) for series_id in series_ids])
             self._commit()
-        return len(shows)
 
     def forget_titles(self):
         """Clear films' and shows' fingerprints (not episodes'), so the next
