@@ -553,3 +553,94 @@ def test_a_team_kept_without_its_youtube_address_is_asked_again(tmp_path):
     assert db.team('Arsenal')['youtube'] == 'www.youtube.com/arsenal' and len(calls) == 1
     assert db.team('Arsenal')['youtube'] == 'www.youtube.com/arsenal' and len(calls) == 1  # kept now
     assert sportsdb.team_record({'idTeam': '1', 'strTeam': 'Fulham'})['youtube'] == ''
+
+
+# ----- properties set only when they change -----
+
+@pytest.fixture
+def writes(monkeypatch):
+    """Home's properties (props) and every set or clear made (writes)."""
+    props, made = {}, []
+
+    def set_property(key, value):
+        made.append((key, value))
+        props[key] = value
+
+    def clear_property(key):
+        made.append((key, None))
+        props.pop(key, None)
+    monkeypatch.setattr(kodi, 'set_property', set_property)
+    monkeypatch.setattr(kodi, 'clear_property', clear_property)
+    monkeypatch.setattr(kodi, 'get_property', lambda key: props.get(key, ''))
+    return props, made
+
+
+def test_shown_sets_only_what_changed(writes):
+    from resources.lib.silokodi.shown import Shown
+    props, made = writes
+    shown = Shown()
+    assert shown.update({'a': '1', 'b': ''}) == 2  # the first time: each, '' cleared
+    assert made == [('a', '1'), ('b', None)]
+    assert shown.update({'a': '1', 'b': ''}) == 0 and len(made) == 2
+    assert shown.set('a', '2') and not shown.set('a', '2') and props['a'] == '2'
+    assert shown.set('a', '') and 'a' not in props
+
+
+def test_the_camera_list_again_sets_nothing(writes, monkeypatch):
+    props, made = writes
+    monkeypatch.setattr(kodi, 'setting', lambda key: 'http://cams:8098' if key == 'cameras_server' else '')
+    listed = {'cameras': [{'id': 'front-door', 'name': 'Front Door', 'kind': 'doorbell'},
+                          {'id': 'garage', 'name': 'Garage', 'kind': 'camera'}],
+              'recent': {'ring': {'kind': 'ring', 'name': 'Front Door', 'at': 1}}}
+
+    class Reply(object):
+        def json(self):
+            return listed
+    cams = cameras.Cameras(monitor=None)
+    monkeypatch.setattr(cams, 'get', lambda *a, **k: Reply())
+    cams.refresh_list(force=True)
+    first = len(made)
+    assert props['cam.count'] == '2' and props['cam.2.name'] == 'Garage'
+    cams.refresh_list(force=True)  # the page's strip, 30 s on: the same list
+    assert len(made) == first
+    listed['cameras'] = listed['cameras'][:1]  # the garage's camera gone
+    cams.refresh_list(force=True)
+    assert props['cam.count'] == '1' and 'cam.2.name' not in props
+    assert {key for key, _ in made[first:]} == {'cam.count', 'cam.2.id', 'cam.2.name', 'cam.2.kind'}
+
+
+def test_multiviews_poll_sets_nothing_while_nothing_changes(writes, monkeypatch):
+    from resources.lib.silokodi import multiview
+    props, made = writes
+    monkeypatch.setattr(multiview, 'kodi_channels', lambda: [])
+    mv = multiview.Multiview(monitor=None)
+    answer = {'tiles': 4, 'layout': 'side', 'audio': 0, 'chosen': ['a', 'b'], 'down': ['b'],
+              'channels': [{'key': 'a', 'name': 'Sky Sports Main Event'}, {'key': 'b', 'name': 'TNT Sports 1'}]}
+    monkeypatch.setattr(mv, 'call', lambda path, timeout=10, post=False, **form: dict(answer))
+    mv.poll()  # first: all of it
+    assert props['mv.2.down'] == '1' and props['mv.count'] == '2' and props['mv.sound'] == '1'
+    first = len(made)
+    for _ in range(5):  # 15 s of the page's polls
+        mv.poll()
+    assert len(made) == first
+    answer['down'] = []  # the tile's feed back
+    mv.poll()
+    assert made[first:] == [('mv.2.down', None)]
+
+
+def test_the_sound_follows_the_focus_once(writes, monkeypatch):
+    from resources.lib.silokodi import multiview
+    props, made = writes
+    told = []
+    monkeypatch.setattr(multiview.xbmc, 'getInfoLabel', lambda label: focus[0])
+    monkeypatch.setattr(kodi, 'background', lambda name, target, *args: told.append(args))
+    focus = ['2']
+    mv = multiview.Multiview(monitor=None)
+    mv.tiles = [{'key': 'a'}, {'key': 'b'}]
+    mv.shown.set('mv.sound', '1')
+    mv.follow_focus()
+    mv.follow_focus()
+    assert props['mv.sound'] == '2' and told == [(2,)]
+    focus[0] = '1'
+    mv.follow_focus()
+    assert props['mv.sound'] == '1' and told == [(2,), (1,)]

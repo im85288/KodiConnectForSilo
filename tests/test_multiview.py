@@ -321,7 +321,7 @@ def test_no_server_says_so(mv, monkeypatch):
     monkeypatch.setattr(multiview, 'server_address', lambda: '')
     mv.opened()
     assert mv.props['mv.note'] == 'Multiview needs Live TV from the IPTV playlist server'
-    assert mv.props['mv.count'] == '' and not mv.played
+    assert mv.props.get('mv.count', '') == '' and not mv.played
 
 
 def test_tile_controls_match_the_skins():

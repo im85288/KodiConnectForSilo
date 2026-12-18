@@ -41,6 +41,7 @@ import xbmc
 import xbmcgui
 
 from . import kodi
+from .shown import Shown
 
 PAGE = 1179              # Skyline's Multiview page
 MOST = 4                 # tiles at most (the server's MOST)
@@ -274,6 +275,9 @@ class Multiview(object):
         self.polled = 0          # when the page last asked the server (poll())
         self.resting = None      # (Spotlight's small tile focused, since when): follow_spotlight()
         self.swapping = False
+        # The choice's properties (publish's, and the tiles' down every POLL_EVERY), set only
+        # when they change; mv.sound too, which the focus moves (follow_focus).
+        self.shown = Shown()
 
     # ----- the playlist server -----
 
@@ -331,16 +335,15 @@ class Multiview(object):
         self.tiles = tiles_of(status, kodi_channels() if status else [])
         count = len(self.tiles) if len(self.tiles) >= 2 else 0
         layout = status.get('layout') if status.get('layout') in LAYOUTS else 'side'
-        kodi.set_property('mv.count', str(count) if count else '')
-        kodi.set_property('mv.shape', shape(layout, count))
-        kodi.set_property('mv.layout', layout)
-        kodi.set_property('mv.most', str(status.get('tiles') or ''))
-        kodi.set_property('mv.sound', str(int(status.get('audio') or 0) + 1) if count else '')
+        values = {'mv.count': str(count) if count else '', 'mv.shape': shape(layout, count), 'mv.layout': layout,
+                  'mv.most': str(status.get('tiles') or ''),
+                  'mv.sound': str(int(status.get('audio') or 0) + 1) if count else ''}
         for n in range(1, MOST + 1):
             tile = self.tiles[n - 1] if n <= count else {}
-            kodi.set_property('mv.%d.name' % n, tile.get('name', ''))
-            kodi.set_property('mv.%d.now' % n, tile.get('now', ''))
-            kodi.set_property('mv.%d.logo' % n, tile.get('logo', ''))
+            values['mv.%d.name' % n] = tile.get('name', '')
+            values['mv.%d.now' % n] = tile.get('now', '')
+            values['mv.%d.logo' % n] = tile.get('logo', '')
+        self.shown.update(values)
         self.publish_down(status)
         if status and not count:
             kodi.set_property('mv.note', 'Choose 2 to %s channels' % (status.get('tiles') or MOST))
@@ -467,9 +470,8 @@ class Multiview(object):
         if focus == self.heard:
             return
         self.heard = focus
-        if focus == kodi.get_property('mv.sound'):
-            return
-        kodi.set_property('mv.sound', focus)
+        if not self.shown.set('mv.sound', focus):
+            return  # heard already
         kodi.background('multiview-sound', self.tell_sound, int(focus))
 
     def follow_spotlight(self):
@@ -651,10 +653,7 @@ class Multiview(object):
         down = set(status.get('down') or [])
         for n in range(1, MOST + 1):
             tile = self.tiles[n - 1] if n <= len(self.tiles) else {}
-            if tile.get('key') in down:
-                kodi.set_property('mv.%d.down' % n, '1')
-            else:
-                kodi.clear_property('mv.%d.down' % n)
+            self.shown.set('mv.%d.down' % n, '1' if tile.get('key') in down else '')
 
     def full(self, n):
         """OK on tile n (from 1), in either layout: its channel full screen, once the

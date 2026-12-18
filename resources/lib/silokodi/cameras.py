@@ -40,6 +40,7 @@ import xbmcvfs
 
 from . import kodi
 from .house import at
+from .shown import Shown
 
 PAGE, PANEL = 1185, 1196         # Skyline's Cameras page and doorbell panel
 MOST = 6                         # tiles in the grid (the server's GRID_MOST)
@@ -141,6 +142,9 @@ class Cameras(object):
         self.came_back = None      # what was playing before a camera from the panel: put back after
         self.grid_tries = []       # when the grid was started on this visit to the page
         self.folder = xbmcvfs.translatePath(FOLDER)
+        # The list's properties (refresh_list's), set only when they change: the list is
+        # asked for every 30 s while the page shows, and is nearly always the same.
+        self.shown = Shown()
 
     # ----- the camera server -----
 
@@ -163,15 +167,17 @@ class Cameras(object):
                 kodi.log_warning('Cameras: no list from the camera server: %s' % error)
                 cameras = self.cameras if server == self.listed_from else []
         self.cameras, self.listed_at, self.listed_from = cameras, time.time(), server
+        values = {}
         for n in range(1, MOST + 1):
             camera = cameras[n - 1] if n <= len(cameras) else None
-            kodi.set_property('cam.%d.id' % n, camera['id'] if camera else '')
-            kodi.set_property('cam.%d.name' % n, camera['name'] if camera else '')
-            kodi.set_property('cam.%d.kind' % n, camera.get('kind', '') if camera else '')
-        kodi.set_property('cam.count', str(len(cameras)) if cameras else '')
+            values['cam.%d.id' % n] = camera['id'] if camera else ''
+            values['cam.%d.name' % n] = camera['name'] if camera else ''
+            values['cam.%d.kind' % n] = camera.get('kind', '') if camera else ''
+        values['cam.count'] = str(len(cameras)) if cameras else ''
         if recent is not None or not cameras:
             for slot, text in recent_texts(recent, time.time()).items():
-                kodi.set_property('cam.recent.' + slot, text)
+                values['cam.recent.' + slot] = text
+        self.shown.update(values)
         return cameras
 
     def refresh_recent(self):
