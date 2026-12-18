@@ -378,6 +378,7 @@ class Service(object):
     layout_lock = threading.Lock()
     native_token = None  # the refresh token native_counts' answers are for
     art_pruned = 0  # when art_attempts last lost its old entries
+    cards_unsaved = False  # the TV page's rows changed since home_cards was last saved
 
     def __init__(self):
         self.monitor = Monitor(self)
@@ -1640,6 +1641,8 @@ class Service(object):
                         home.setProperty(key, value)
                         changed += 1
                 self.home_cards.update(props)
+                if changed:
+                    self.cards_unsaved = True  # saved with Home's rows' next publish
             kodi.log('TV page: %s (%d values changed) in %.1f s' % (
                 ', '.join('%s %d' % (key, len(cards.get(key) or [])) for key, _ in tvrows.ROWS), changed,
                 time.time() - started))
@@ -1935,14 +1938,19 @@ class Service(object):
                 changed += 1
         # The TV page's rows are publish_tv_cards': kept as they are.
         props.update({key: value for key, value in self.home_cards.items() if key.startswith('silo.tv.')})
-        for key in set(self.home_cards) - set(props):
+        gone = set(self.home_cards) - set(props)
+        for key in gone:
             home.clearProperty(key)
         if os.path.isdir(self.row_folder(create=False)):
             files = {value for cards in (self.home_cards, props) for key, value in cards.items()
                      if key.endswith('.file') and value}
             home_cards.prune_row_files(self.row_folder(), files)
         self.home_cards = props
-        self.db.set_meta('home_cards', props)
+        if changed or gone or self.cards_unsaved:
+            # Saved for the next start (start_quickly) only when something
+            # changed: the copy is about a megabyte (some 29,000 values).
+            self.cards_unsaved = False
+            self.db.set_meta('home_cards', props)
         self.cards_published = time.time()
         asked = {job: seconds for job, seconds in took.items() if (job[1], job[2] or None) not in reused}
         slowest = max(asked, key=asked.get) if asked else None

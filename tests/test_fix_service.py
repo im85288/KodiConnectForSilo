@@ -277,3 +277,69 @@ def test_art_attempts_older_than_the_retry_wait_are_dropped(monkeypatch):
     clock[0] += service_module.ART_RETRY / 2 + 1
     service._refresh_art('row:episode-0')  # retried: a fresh hour
     assert sorted(service.art_attempts) == ['row:episode-0', 'row:episode-50']
+
+
+# ----- saving the published cards -----
+
+def cards_service(monkeypatch, folder):
+    HomeWindow.sets = []
+    monkeypatch.setattr(service_module.xbmcgui, 'Window', HomeWindow)
+    monkeypatch.setattr(kodi, 'log', lambda message: None)
+    saved = []
+    service = bare_service(
+        db=type('Db', (), {'set_meta': lambda self, key, value: saved.append((key, dict(value)))})(),
+        home_cards={}, cards_lock=threading.Lock(), discover_rows={}, kept_rows={}, cards_published=0,
+        priority_cards=False, row_titles={}, layout={'silo.home.1.title': 'Continue Watching'},
+        page_sources={'home': [('row1', None)], 'requests': [], 'movies': [], 'series': []})
+    service.row_cards = [{'type': 'movie', 'label': 'Heat'}]
+    service.page_cards = lambda page, row_id, library_id, keep=False, reused=None: list(service.row_cards)
+    service.row_folder = lambda create=True: str(folder)
+    return service, saved
+
+
+def test_the_cards_are_saved_only_when_they_changed(monkeypatch, tmp_path):
+    # About a megabyte written to the database on every publish, most of
+    # which changed nothing.
+    service, saved = cards_service(monkeypatch, tmp_path)
+    service.publish_home_cards()
+    assert len(saved) == 1 and saved[0][1]['silo.home.1.1.label'] == 'Heat'
+    service.publish_home_cards()
+    assert len(saved) == 1  # nothing changed
+    service.row_cards = [{'type': 'movie', 'label': 'Ronin'}]
+    service.publish_home_cards()
+    assert len(saved) == 2 and saved[1][1]['silo.home.1.1.label'] == 'Ronin'
+
+
+def test_the_tv_pages_new_rows_are_saved_with_the_next_publish(monkeypatch, tmp_path):
+    service, saved = cards_service(monkeypatch, tmp_path)
+    service.publish_home_cards()
+    with service.cards_lock:  # as publish_tv_cards leaves it
+        service.home_cards['silo.tv.1.1.label'] = 'Sky Sports News'
+        service.cards_unsaved = True
+    service.publish_home_cards()
+    assert len(saved) == 2 and saved[1][1]['silo.tv.1.1.label'] == 'Sky Sports News'
+    service.publish_home_cards()
+    assert len(saved) == 2
+
+
+def test_a_tv_publish_that_changed_something_marks_the_cards_unsaved(monkeypatch, tmp_path):
+    from resources.lib.silokodi import iplayer, tvrows
+    service, saved = cards_service(monkeypatch, tmp_path)
+    on_now = [{'label': 'Sky Sports News'}]
+    monkeypatch.setattr(tvrows, 'load_reminders', lambda: {})
+    monkeypatch.setattr(tvrows, 'gather', lambda teams, reminded: {tvrows.ROWS[0][0]: list(on_now)})
+    monkeypatch.setattr(tvrows, 'fill_reminders', lambda cards: None)
+    monkeypatch.setattr(tvrows, 'saved_titles', lambda: {})
+    monkeypatch.setattr(iplayer, 'rows', lambda teams, mentions: {})
+    monkeypatch.setattr(kodi, 'setting', lambda key: '')
+    monkeypatch.setattr(kodi, 'log_warning', lambda message: warned(message))
+    service.publish_sport_flag = lambda: None
+    service.publish_tv_cards()
+    assert service.cards_unsaved
+    service.cards_unsaved = False
+    service.publish_tv_cards()  # the same rows
+    assert not service.cards_unsaved
+
+
+def warned(message):
+    raise AssertionError(message)
