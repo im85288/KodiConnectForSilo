@@ -845,7 +845,7 @@ class Service(object):
     def do(self, task):
         if not self.store.signed_in:
             return
-        kind = task[0] if isinstance(task, tuple) else task
+        kind = kind_of(task)
         if kind in ('sync', 'fullsync', 'library') and self.playing():
             # A big sync during playback can starve a small device of memory
             # (Android killed Kodi mid-film on a 2 GB SHIELD). Wait until it stops.
@@ -975,6 +975,7 @@ class Service(object):
                 self.progress_dialog = None
         self.db.set_meta('history_since', self.syncer.sync_history(self.db.meta('history_since')))
         self.publish_layout_safely()
+        self.home_cards_soon()  # the cards for the layout's rows, once (not after each layout)
         self.publish_library_facts()
         kodi.log('Sync finished in %.0f s' % (time.time() - started))
         if first:
@@ -1458,8 +1459,8 @@ class Service(object):
         self.apply_layout()
         self.db.set_meta('layout', self.layout)
         self.db.set_meta('ranked', sorted(self.ranked))
-        kodi.set_property('layout_updated', str(int(time.time())))
-        self.home_cards_soon()  # the cards for this layout's rows (a profile's own)
+        # The cards for this layout's rows are the caller's: the layout task
+        # publishes them at once, a sync once it's done (run_sync).
 
     def apply_layout(self, page=None):
         """Set the layout's Home window properties: all of them, or (page) only
@@ -1993,11 +1994,6 @@ class Service(object):
                 if placed and number <= home_cards.PLACES:
                     card['place'] = str(number)
         return cards
-
-    def section_type(self, row_id):
-        """A Home row's Silo type (continue_watching...), from the rows last published."""
-        return next((row.get('section_type') or '' for row in self.home_rows
-                     if str(row.get('id')) == str(row_id)), '')
 
     def silo_row(self, row_id, library_id, keep=False, reused=None):
         """Silo's answer for a published row (widget_items), kept ROW_KEEP when
