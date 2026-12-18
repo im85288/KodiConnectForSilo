@@ -11,7 +11,9 @@ its file (.../live.m3u), so there's no setting.
 
 - The page plays the picture in its video window, the whole screen, and draws
   each channel's name and the focus over its tile. The sound follows the focus
-  onto a tile (the skin sets silo.mv.focus; the service tells the server). OK on a tile
+  onto a tile (the skin sets silo.mv.focus; the service tells the server). OK on
+  one of Spotlight's small tiles makes it the big one, its sound and the focus
+  with it. OK on any other tile
   plays that channel full screen: the server first lets its connections go (the
   account allows one a tile, and the channel needs one more). Back from it
   comes back to the page, and the picture starts again.
@@ -24,8 +26,9 @@ its file (.../live.m3u), so there's no setting.
   or why there's no picture), and silokodi.mv.<n>.name / .now / .logo.
 
 The picture plays through inputstream.ffmpegdirect in timeshift mode, as the
-playlist's channels do: a change of channels or layout restarts the server's
-FFmpeg (about 4 s), and Kodi's own player stalled for minutes on that. It isn't
+playlist's channels do: a change of channels, layout or Spotlight's big tile
+starts the server's picture again (under a second; a new channel a few), and
+Kodi's own player stalled for minutes on that. It isn't
 a channel: Kodi would keep it among the recent ones.
 """
 import threading
@@ -460,7 +463,10 @@ class Multiview(object):
             kodi.clear_property('mv.note')
 
     def full(self, n):
-        """OK on tile n (from 1): that channel full screen, once the server has let its connections go."""
+        """OK on tile n (from 1): Spotlight's small tile becomes the big one; the big
+        one (any in Side by side) full screen, once the server has let its connections go."""
+        if self.status.get('layout') == 'spotlight' and 2 <= n <= len(self.tiles):
+            return self.swap_in(n)
         tile = self.tiles[n - 1] if 1 <= n <= len(self.tiles) else None
         if not tile or not tile.get('channelid'):
             kodi.notify('Not one of Kodi\'s TV channels', heading='Multiview')
@@ -475,6 +481,15 @@ class Multiview(object):
         self.ours.update(at=time.time(), waiting=False)
         kodi.clear_property('mv.note')
         kodi.jsonrpc('Player.Open', item={'channelid': int(tile['channelid'])})
+
+    def swap_in(self, n):
+        """Spotlight's tile n (from 2) the big one, its sound with it, and the focus on it there."""
+        keys = spotlit([t['key'] for t in self.tiles], n)
+        kodi.log('Multiview: %s big' % self.tiles[n - 1]['name'])
+        self.choose(keys=','.join(keys), layout='spotlight', audio='0')
+        control = tile_control(kodi.get_property('mv.shape'), 1)
+        if control:
+            xbmc.executebuiltin('SetFocus(%d)' % control)
 
     def release(self):
         try:

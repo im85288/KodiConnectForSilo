@@ -368,3 +368,20 @@ def test_the_note_lasts_as_long_as_the_server_takes():
     assert multiview.change_wait(spot, ('spotlight', ['b', 'a'])) == 2  # another big tile: starts again
     assert multiview.change_wait(side, spot) == 2                     # a layout: the picture starts again
     assert multiview.change_wait(spot, ('spotlight', ['a', 'c'])) == 6  # a channel opens first
+
+
+def test_ok_on_a_small_spotlight_tile_makes_it_the_big_one(mv):
+    mv.state['status'] = dict(mv.state['status'], layout='spotlight')
+    mv.opened()
+    mv.full(2)
+    assert ('post', '/multiview/set', {'keys': 'sky-sports-premier-league,sky-sports-main-event',
+                                       'layout': 'spotlight', 'audio': '0'}) in mv.calls
+    assert mv.props['mv.1.name'] == 'Sky Sports Premier League'
+    assert not mv.channel_opens and '/multiview/release' not in [c[1] for c in mv.calls]
+
+
+def test_ok_on_the_big_spotlight_tile_plays_it_full_screen(mv):
+    mv.state['status'] = dict(mv.state['status'], layout='spotlight')
+    mv.opened()
+    mv.full(1)
+    assert mv.channel_opens == [{'item': {'channelid': 11}}]
