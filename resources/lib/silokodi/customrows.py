@@ -22,12 +22,13 @@ from urllib.parse import quote, unquote
 from . import fileio, kodi
 
 REFRESH = 10 * 60
+FORGET = 24 * 60 * 60  # a row the menus don't list, not asked for this long, is no longer kept
 SAVED = 'custom_rows.json'  # the kept rows, so they're ready at once after Kodi restarts
 LIMIT = 40
 CACHED = ('plugin://', 'nfs://', 'smb://', '/')
 WIDGET = re.compile(r'^widgetPath(\.\d+)?$')
 RELOAD = re.compile(r'([?&]reload=)[^&]*')
-FIELDS = ['title', 'art', 'plot', 'runtime', 'playcount', 'resume']
+FIELDS = ['title', 'art', 'plot', 'runtime']  # what entries reads
 
 
 def cacheable(path):
@@ -105,6 +106,7 @@ class CustomRows(object):
         self.playing = playing or (lambda: False)
         self.saved = saved
         self.kept = {}  # path: (when listed, items)
+        self.asked = {}  # path: when the skin last asked for it (FORGET)
         self.listing = {}  # path: an Event set once its listing ends (one listing a row at a time)
         self.lock = threading.Lock()
         self.read_saved()
@@ -118,18 +120,21 @@ class CustomRows(object):
         try:
             with open(self.saved_path(), encoding='utf-8') as handle:
                 saved = json.load(handle)
-            kept = {}
-            for path, (when, items) in saved.items():  # one row saved under two addresses: its newest listing
+            kept, asked = {}, {}
+            for path, entry in saved.items():  # one row saved under two addresses: its newest listing
+                when, items = float(entry[0]), entry[1]
                 path = row_path(path)
-                if path not in kept or float(when) > kept[path][0]:
-                    kept[path] = (float(when), items)
-            self.kept = kept
-        except (OSError, ValueError, TypeError):
-            self.kept = {}
+                if path not in kept or when > kept[path][0]:
+                    kept[path] = (when, items)
+                # Saved by an earlier version without it: as asked when last listed.
+                asked[path] = max(asked.get(path, 0.0), float(entry[2]) if len(entry) > 2 else when)
+            self.kept, self.asked = kept, asked
+        except (OSError, ValueError, TypeError, IndexError, AttributeError):
+            self.kept, self.asked = {}, {}
 
     def save(self):
         with self.lock:
-            kept = dict(self.kept)
+            kept = {path: [when, items, self.asked.get(path, when)] for path, (when, items) in self.kept.items()}
         try:
             fileio.write_json(self.saved_path(), kept)
         except OSError as error:
@@ -153,41 +158,62 @@ class CustomRows(object):
                 kept = self.kept.get(path)
             return kept[1] if kept else None
         started = time.time()
+        kind = path.split('://')[0] if '://' in path else 'folder'
         try:
-            items = entries(self.list_directory(path))
-        except Exception as error:  # the row keeps what it had
+            listing = self.list_directory(path)
+        except Exception as error:
             kodi.log_warning('Custom row: listing failed: %s' % error)
-            items = None
+            listing = None
         with self.lock:
-            if items is not None:
-                self.kept[path] = (time.time(), items)
+            # Kodi answers None when the listing fails (the NAS asleep, the
+            # add-on's error): that emptied the row and saved it so, until it
+            # was listed again (REFRESH), after a restart too. It keeps what it
+            # had, tried again after REFRESH as a listed row is (not each minute).
+            kept = self.kept.get(path)
+            items = entries(listing) if listing is not None else kept[1] if kept else []
+            self.kept[path] = (time.time(), items)
             self.listing.pop(path).set()
-        if items is None:
-            return None
+        if listing is None:
+            kodi.log_warning('Custom row: not listed (%s): kept as it was' % kind)
+            return items
         self.save()
-        kodi.log('Custom row: %d items listed in %.1f s (%s)' % (len(items), time.time() - started,
-                                                                path.split('://')[0] if '://' in path else 'folder'))
+        kodi.log('Custom row: %d items listed in %.1f s (%s)' % (len(items), time.time() - started, kind))
         return items
 
     def items(self, path):
         """A row's items: kept ones at once, else listed now (and kept)."""
         path = row_path(path)
         with self.lock:
+            self.asked[path] = time.time()
             kept = self.kept.get(path)
         if kept:
             return kept[1]
         return self.load(path) or []
 
-    def paths(self):
-        """The menus' widget paths, then any other row asked for."""
+    def paths(self, now=None):
+        """The menus' widget paths, then any other row asked for within FORGET."""
         try:
             with open(os.path.join(kodi.addon_data_dir(), 'script.skinshortcuts', 'skin.silo.skyline.properties'),
                       encoding='utf-8') as handle:
                 known = widget_paths(handle.read())
         except OSError:
-            known = []
+            known = None  # unread (Skin Shortcuts writing it): nothing is forgotten
+        now = now or time.time()
         with self.lock:
-            return known + [p for p in self.kept if p not in known]
+            # A row the skin asks with a path that then changes, or a page no
+            # longer opened, was listed every REFRESH (its add-on's Python run
+            # each time) and saved for as long as the add-on ran.
+            gone = [p for p in self.kept if known is not None and p not in known
+                    and now - self.asked.get(p, 0.0) >= FORGET]
+            known = known or []
+            for path in gone:
+                del self.kept[path]
+                self.asked.pop(path, None)
+            others = [p for p in self.kept if p not in known]
+        if gone:
+            kodi.log('Custom rows: %d no longer asked for, not kept' % len(gone))
+            self.save()
+        return known + others
 
     def refresh(self, now=None):
         """List every row not listed within REFRESH (not while a video plays)."""

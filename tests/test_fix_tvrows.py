@@ -294,3 +294,47 @@ def test_the_overlays_refresh_reads_the_channels_once_and_writes_only_changes(mo
     service.publish_neighbours('Channel 2')  # the 30-second refresh
     assert sorted(asked) == ['PVR.GetChannels', 'Player.GetActivePlayers', 'Player.GetItem']
     assert home.writes == []  # nothing changed
+
+
+# ----- custom rows: a failed listing, and rows no longer asked for -----
+
+def test_a_custom_row_keeps_its_items_when_kodi_cannot_list_it(monkeypatch, tmp_path):
+    from resources.lib.silokodi import customrows
+    import json
+    answers, asked = [{'files': [{'label': 'A film', 'file': 'nfs://nas/share/a.mkv', 'filetype': 'file'}]}], []
+    rows = customrows.CustomRows(list_directory=lambda path: asked.append(path) or answers.pop(0),
+                                 saved=str(tmp_path / 'rows.json'))
+    monkeypatch.setattr(rows, 'paths', lambda: ['nfs://nas/share/'])
+    rows.refresh(now=1)
+    saved = (tmp_path / 'rows.json').read_text()
+    answers.append(None)  # the NAS asleep: Kodi's JSON-RPC error
+    rows.kept['nfs://nas/share/'] = (0, rows.kept['nfs://nas/share/'][1])  # REFRESH old
+    rows.refresh()
+    assert len(asked) == 2 and [i['label'] for i in rows.items('nfs://nas/share/')] == ['A film']
+    assert (tmp_path / 'rows.json').read_text() == saved  # not saved empty
+    rows.refresh()  # the next minute: not tried again until REFRESH
+    assert len(asked) == 2 and json.loads(saved)['nfs://nas/share/'][1][0]['label'] == 'A film'
+
+
+def test_a_row_no_longer_asked_for_is_forgotten_and_menu_rows_stay(monkeypatch, tmp_path):
+    from resources.lib.silokodi import customrows
+    saved = str(tmp_path / 'rows.json')
+    listing = {'files': [{'label': 'A', 'file': 'f', 'filetype': 'file'}]}
+    rows = customrows.CustomRows(list_directory=lambda path: listing, saved=saved)
+    monkeypatch.setattr(customrows, 'widget_paths', lambda text: ['plugin://menu/'])
+    monkeypatch.setattr(customrows.kodi, 'addon_data_dir', lambda: str(tmp_path))
+    (tmp_path / 'script.skinshortcuts').mkdir()
+    (tmp_path / 'script.skinshortcuts' / 'skin.silo.skyline.properties').write_text('[]')
+    for path in ('plugin://menu/', 'plugin://asked/?day=1', 'plugin://asked/?day=2'):
+        rows.items(path)
+    now = rows.asked['plugin://asked/?day=2']
+    rows.asked['plugin://asked/?day=1'] -= customrows.FORGET  # asked for a day ago, not since
+    rows.asked['plugin://menu/'] -= customrows.FORGET
+    assert rows.paths(now) == ['plugin://menu/', 'plugin://asked/?day=2']
+    assert sorted(rows.kept) == ['plugin://asked/?day=2', 'plugin://menu/']
+    again = customrows.CustomRows(list_directory=lambda path: 1 / 0, saved=saved)  # Kodi restarted
+    assert again.asked['plugin://asked/?day=2'] == now  # its ask kept with it
+    (tmp_path / 'script.skinshortcuts' / 'skin.silo.skyline.properties').unlink()  # being written
+    assert again.paths(now + customrows.FORGET) == ['plugin://menu/', 'plugin://asked/?day=2']
+    (tmp_path / 'script.skinshortcuts' / 'skin.silo.skyline.properties').write_text('[]')
+    assert again.paths(now + customrows.FORGET) == ['plugin://menu/']
