@@ -370,10 +370,44 @@ def test_the_note_lasts_as_long_as_the_server_takes():
     assert multiview.change_wait(spot, ('spotlight', ['a', 'c'])) == 6  # a channel opens first
 
 
-def test_ok_on_a_small_spotlight_tile_plays_it_full_screen(mv):
+def test_ok_on_a_small_spotlight_tile_makes_it_the_big_one(mv):
     mv.state['status'] = dict(mv.state['status'], layout='spotlight')
     mv.opened()
     mv.full(2)
+    assert ('post', '/multiview/set', {'keys': 'sky-sports-premier-league,sky-sports-main-event',
+                                       'layout': 'spotlight', 'audio': '0'}) in mv.calls
+    assert mv.channel_opens == [] and not mv.swapping
+
+
+def test_a_second_ok_before_the_swap_is_done_swaps_nothing(mv):
+    mv.state['status'] = dict(mv.state['status'], layout='spotlight')
+    mv.opened()
+    mv.swapping = True  # the first OK's swap on its way
+    mv.full(2)
+    assert not [c for c in mv.calls if c[1] == '/multiview/set'] and mv.channel_opens == []
+
+
+def test_a_small_spotlight_tile_focused_is_heard_and_stays_small(mv):
+    mv.state['status'] = dict(mv.state['status'], layout='spotlight')
+    mv.opened()
+    mv.labels['Window(Home).Property(silo.mv.focus)'] = '2'
+    for _ in range(3):
+        mv.follow_focus()
+    assert [c for c in mv.calls if c[1] == '/multiview/audio'] == [('post', '/multiview/audio', {'n': '1'})]
+    assert not [c for c in mv.calls if c[1] == '/multiview/set']
+
+
+def test_the_tile_menus_full_screen_plays_a_small_spotlight_tile(mv, monkeypatch):
+    mv.state['status'] = dict(mv.state['status'], layout='spotlight')
+    mv.opened()
+    mv.labels['Window(Home).Property(silo.mv.focus)'] = '2'
+
+    class Dialog(object):
+        def select(self, heading, items, useDetails=False, preselect=-1):
+            return [i.label for i in items].index('Full screen')
+
+    monkeypatch.setattr(multiview.xbmcgui, 'Dialog', Dialog)
+    mv.menu()
     assert mv.channel_opens == [{'item': {'channelid': 12}}]
     assert not [c for c in mv.calls if c[1] == '/multiview/set']
 
@@ -506,47 +540,6 @@ def test_a_tile_whose_feed_is_down_says_reconnecting(mv):
     assert 'mv.2.down' not in mv.props
 
 
-def test_spotlight_follows_a_small_tile_rested_on(mv, monkeypatch):
-    mv.state['status'] = status(chosen=('sky-sports-main-event', 'sky-sports-premier-league', 'sky-news'),
-                                layout='spotlight')
-    mv.opened()
-    clock = [1000.0]
-    monkeypatch.setattr(multiview.time, 'time', lambda: clock[0])
-    focus = 'Window(Home).Property(silo.mv.focus)'
-    mv.labels[focus] = '2'
-    mv.follow_spotlight()
-    clock[0] += 1.0
-    mv.labels[focus] = '3'  # moved on before it swapped
-    mv.follow_spotlight()
-    clock[0] += 1.0
-    mv.follow_spotlight()
-    assert not [c for c in mv.calls if c[1] == '/multiview/set']
-    clock[0] += 0.6
-    mv.follow_spotlight()
-    assert ('post', '/multiview/set', {'keys': 'sky-news,sky-sports-main-event,sky-sports-premier-league',
-                                       'layout': 'spotlight', 'audio': '0'}) in mv.calls
-    assert not mv.swapping
-
-
-def test_spotlight_leaves_the_big_tile_and_side_by_side_alone(mv, monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(multiview.time, 'time', lambda: clock[0])
-    focus = 'Window(Home).Property(silo.mv.focus)'
-    mv.state['status'] = status(layout='side')
-    mv.opened()
-    mv.labels[focus] = '2'
-    for _ in range(3):
-        mv.follow_spotlight()
-        clock[0] += 1.0
-    mv.state['status'] = status(layout='spotlight')
-    mv.refresh()
-    mv.labels[focus] = '1'
-    for _ in range(3):
-        mv.follow_spotlight()
-        clock[0] += 1.0
-    assert not [c for c in mv.calls if c[1] == '/multiview/set']
-
-
 def test_no_answer_asks_again_soon(mv, monkeypatch):
     clock = [5000.0]
     monkeypatch.setattr(multiview.time, 'time', lambda: clock[0])
@@ -558,16 +551,3 @@ def test_no_answer_asks_again_soon(mv, monkeypatch):
     mv.check()
     assert 'mv.on' not in mv.props
     assert clock[0] - mv.checked == multiview.CHECK_EVERY - multiview.CHECK_AGAIN
-
-
-def test_no_swap_while_oks_channel_opens(mv, monkeypatch):
-    mv.state['status'] = dict(mv.state['status'], layout='spotlight')
-    mv.opened()
-    clock = [1000.0]
-    monkeypatch.setattr(multiview.time, 'time', lambda: clock[0])
-    mv.labels['Window(Home).Property(silo.mv.focus)'] = '2'
-    mv.full(2)
-    for _ in range(3):
-        mv.follow_spotlight()
-        clock[0] += 1.0
-    assert not [c for c in mv.calls if c[1] == '/multiview/set']
