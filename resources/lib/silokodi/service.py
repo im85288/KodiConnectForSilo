@@ -872,10 +872,10 @@ class Service(object):
                 self.next_recheck = time.time() + STARTUP_QUIET  # interrupted: again after playback
             kodi.log('Checked the saved library details in %.0f s' % (time.time() - started))
         elif kind == 'item':
-            self.syncer.resync_item(task[1], task[2])
+            self.syncer.resync_item(task[1], task[2], self.excluded())
         elif kind == 'library':
-            library = self.syncer.library_by_id(task[1])
-            if library and str(library['id']) not in self.excluded():
+            library = self.syncer.library_by_id(task[1], self.excluded())
+            if library:
                 self.syncer.sync_library(library)
         elif kind == 'state':
             self.syncer.refresh_state(task[1])

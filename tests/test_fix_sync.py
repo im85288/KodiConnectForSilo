@@ -260,3 +260,52 @@ def test_removing_a_show_leaves_the_rows_another_show_took(syncer, silo, query, 
     assert listed(query, 'Andor') == [('1', '1')]
     assert query('SELECT c00 FROM tvshow') == [('Andor',)]
     assert syncer.db.children('series-1') == [] and syncer.db.get('series-1') is None
+
+
+# ----- realtime events: excluded libraries, household profiles -----
+
+def film_syncer(open_kodi, tmp_path):
+    from silo_fakes import movie
+    fake = FakeSilo()
+    fake.add_movie(movie('movie-1', 'Heat'))
+    return fake, Syncer(fake, SyncDB(str(tmp_path)), open_kodi, PORT)
+
+
+def test_an_event_for_a_film_of_an_excluded_library_writes_nothing(open_kodi, tmp_path, query):
+    silo, syncer = film_syncer(open_kodi, tmp_path)
+    syncer.sync(excluded=('1',))
+    syncer.resync_item('movie-1', '1', excluded=['1'])
+    assert query('SELECT COUNT(*) FROM movie') == [(0,)]
+    assert syncer.library_by_id('1', ['1']) is None
+    silo.libraries_list[0]['enabled'] = False  # nor of a library turned off in Silo
+    syncer.resync_item('movie-1', '1')
+    assert query('SELECT COUNT(*) FROM movie') == [(0,)]
+
+
+def test_an_event_on_a_household_profile_finds_its_library_in_its_own_list(open_kodi, tmp_path, query):
+    from resources.lib.silokodi.api import ApiError
+    silo, syncer = film_syncer(open_kodi, tmp_path)
+
+    def refused():
+        raise ApiError(403, 'permission_denied', "Admin access requires the account's primary profile")
+    silo.libraries = refused
+    syncer.resync_item('movie-1', '1')  # before any sync has found out
+    assert query('SELECT c00 FROM movie') == [('Heat',)]
+    assert syncer.household is True
+    assert syncer.library_by_id('1')['name'] == 'Movies'
+
+
+def test_the_services_event_tasks_leave_excluded_libraries_out(open_kodi, tmp_path, query):
+    import queue
+    from resources.lib.silokodi import service as service_module
+    silo, syncer = film_syncer(open_kodi, tmp_path)
+    service = service_module.Service.__new__(service_module.Service)
+    excluded = ['1']
+    service.__dict__.update(store=type('Store', (), {'signed_in': True})(), syncer=syncer, deferred=[],
+                            tasks=queue.PriorityQueue(), playing=lambda: False, excluded=lambda: excluded)
+    service.do(('item', 'movie-1', '1'))
+    service.do(('library', '1'))
+    assert query('SELECT COUNT(*) FROM movie') == [(0,)]
+    excluded[:] = []
+    service.do(('library', '1'))
+    assert query('SELECT c00 FROM movie') == [('Heat',)]

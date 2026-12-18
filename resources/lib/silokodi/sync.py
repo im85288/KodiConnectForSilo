@@ -473,8 +473,18 @@ class Syncer(object):
         if kind in SHOW_LIBRARY_TYPES:
             self.sync_shows(library)
 
-    def library_by_id(self, library_id):
-        for library in self.client.libraries():
+    def library_by_id(self, library_id, excluded=()):
+        """The library an event's title is written for, if the sync writes
+        it: enabled and not excluded. A household profile can't list every
+        library (Silo answers 403): its own list then, as sync() does."""
+        try:
+            libraries = self.libraries(excluded, primary=not self.household)
+        except ApiError as error:
+            if error.status != 403:
+                raise
+            libraries = self.libraries(excluded, primary=False)
+            self.household = True
+        for library in libraries:
             if str(library['id']) == str(library_id):
                 return library
         return None
@@ -1047,8 +1057,9 @@ class Syncer(object):
         if previous == signature and self.added_or_removed == structural:
             self.changed = changed
 
-    def resync_item(self, content_id, library_id=None):
-        """Rewrite one title after Silo reports it changed."""
+    def resync_item(self, content_id, library_id=None, excluded=()):
+        """Rewrite one title after Silo reports it changed (not one of a
+        library the sync leaves out: excluded, as for sync)."""
         try:
             item = self.client.item(content_id)
         except ApiError as error:
@@ -1060,13 +1071,13 @@ class Syncer(object):
         kind = item.get('type')
         row = self.db.get(content_id) or {}
         if kind == 'movie':
-            library = self.library_by_id(library_id or row.get('library_id'))
+            library = self.library_by_id(library_id or row.get('library_id'), excluded)
             if library:
                 with self.quiet_unless_shown_changed(content_id, mapping.details_fingerprint(item)):
                     with self.writing() as kodi:
                         self.write_movie(kodi, item, library)
         elif kind == 'series':
-            library = self.library_by_id(library_id or row.get('library_id'))
+            library = self.library_by_id(library_id or row.get('library_id'), excluded)
             if library:
                 seasons = self.client.seasons(content_id)
                 numbers = [s['season_number'] for s in seasons if s.get('season_number') is not None]
@@ -1080,7 +1091,7 @@ class Syncer(object):
                         self.resync_season(content_id, number, episodes[number])
         elif kind == 'episode' and item.get('series_id'):
             if not self.db.get(item['series_id']):
-                self.resync_item(item['series_id'], library_id)
+                self.resync_item(item['series_id'], library_id, excluded)
             else:
                 self.resync_season(item['series_id'], item.get('season_number'))
 
