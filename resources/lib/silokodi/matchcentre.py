@@ -9,7 +9,9 @@ the match gives:
 - Lineups: each side's starting eleven in its formation's lines (the skin
   draws them on a pitch) and the substitutes who came on, with the minute;
 - Stats: ten of ESPN's team stats, each side's share for the skin's bars;
-- Timeline: goals, cards and substitutions by minute;
+- Timeline: goals, cards and substitutions by minute, each with ESPN's
+  time of it to the second: OK on one plays the match's catch-up from just
+  before it (moments.py);
 - Form: each side's last five results; Head to head: their last meetings;
   Table: the league table around the two sides. A fixture's centre opens on
   these (there are no lineups or stats yet).
@@ -157,9 +159,25 @@ def stats(boxscore, home_id, away_id):
     return found
 
 
+def wall_seconds(stamp):
+    """ESPN's time of a moment ('2026-08-23T15:36:04Z', a key event's
+    wallclock: to the second, where stamp_seconds' kick-offs have minutes)
+    as epoch seconds, or 0."""
+    import calendar
+    found = re.match(r'(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d))?', stamp or '')
+    if not found:
+        return 0
+    try:
+        return calendar.timegm(tuple(int(part or 0) for part in found.groups()))
+    except (ValueError, OverflowError):
+        return 0
+
+
 def timeline(key_events, home_id, most=EVENTS):
     """Goals, cards and substitutions: [{'minute', 'side' ('home'/'away'),
-    'kind' ('goal', 'yellow', 'red', 'sub'), 'text'}]."""
+    'kind' ('goal', 'yellow', 'red', 'sub'), 'text', 'who' (the player's
+    name), 'at' (when, epoch seconds; 0 if ESPN didn't say)}]. An own goal
+    is the side's it counts for (ESPN's team for it)."""
     found = []
     for event in key_events or []:
         kind_text = ((event.get('type') or {}).get('text') or '')
@@ -184,7 +202,8 @@ def timeline(key_events, home_id, most=EVENTS):
         else:
             text = names[0] if names else kind_text
         found.append({'minute': ((event.get('clock') or {}).get('displayValue') or ''),
-                      'side': 'home' if str(team.get('id')) == home_id else 'away', 'kind': kind, 'text': text})
+                      'side': 'home' if str(team.get('id')) == home_id else 'away', 'kind': kind, 'text': text,
+                      'who': names[0] if names else '', 'at': wall_seconds(event.get('wallclock'))})
     return found[:most]
 
 
@@ -396,6 +415,8 @@ def summary_values(answer):
         event = events[n - 1] if n <= len(events) else {}
         for field in ('minute', 'side', 'kind', 'text'):
             out['ev.%d.%s' % (n, field)] = event.get(field, '')
+        # OK on the row plays the match from it (moments.from_centre); not before kick-off.
+        out['ev.%d.at' % n] = str(event['at']) if event.get('at') and state != 'pre' else ''
     for side, team_id in (('home', home_id), ('away', away_id)):
         rows = form(answer.get('lastFiveGames'), team_id)
         for n in range(1, FORM + 1):

@@ -737,3 +737,31 @@ msgstr ""
 msgctxt "#30303"
 msgid "Home panel server"
 msgstr ""
+
+msgctxt "#30304"
+msgid "From kick-off"
+msgstr ""
+
+msgctxt "#30305"
+msgid "Second half"
+msgstr ""
+
+msgctxt "#30306"
+msgid "Goals"
+msgstr ""
+
+msgctxt "#30307"
+msgid "Back"
+msgstr ""
+
+msgctxt "#30308"
+msgid "This match isn't in catch-up"
+msgstr ""
+
+msgctxt "#30309"
+msgid "Couldn't play the match from there"
+msgstr ""
+
+msgctxt "#30310"
+msgid "That programme is no longer in the guide"
+msgstr ""

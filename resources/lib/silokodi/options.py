@@ -3,12 +3,15 @@
 a programme (the banner's, the guide's, a TV page card's, or the one on now)
 opens it with only the actions that apply, the likeliest first:
 
+- a football match that has kicked off, with catch-up: From kick-off,
+  Second half, and Goals, which lists them in the panel (moments.py)
 - under way: Start over (fromstart.py), Watch live
 - finished: Watch on iPlayer (a BBC channel), Watch from catch-up
 - not started: Remind me, or Remove reminder (the TV page's reminders)
 - a Recent channels card: Remove from Recent channels too
 
-open() publishes the programme and its actions (silokodi.opt.*) and opens
+open() publishes the programme and its actions (silokodi.opt.*: each's
+label, its label2 shown on the right, such as a time, and icon) and opens
 the window; run() does the one chosen (OK on it: the plugin's option)."""
 import json
 import time
@@ -16,7 +19,8 @@ import time
 from . import kodi
 
 WINDOW = 1181
-SLOTS = 6  # Skyline's options list holds as many
+LIST = 5690  # Skyline's options list
+SLOTS = 10  # it holds as many: a match's goals and Back
 ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplayer': 'silo/play_circle.png',
          'catchup': 'silo/play_circle.png', 'remind': 'silo/icon_info.png', 'unremind': 'silo/icon_info.png',
          'remove_recent': 'silo/close.png', 'resume': 'silo/play_circle.png', 'play': 'silo/play_circle.png',
@@ -26,19 +30,30 @@ ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplay
          'silo_watched': 'silo/watched.png', 'silo_unwatched': 'silo/watched_on.png', 'not_interested': 'silo/close.png',
          'interested': 'silo/check.png', 'play_resume': 'silo/play_circle.png',
          'play_start': 'silo/start_over.png', 'more': 'silo/icon_info.png',
-         'request': 'silo/menu_watchlist_add.png', 'request_details': 'silo/icon_info.png'}
+         'request': 'silo/menu_watchlist_add.png', 'request_details': 'silo/icon_info.png',
+         'kick_off': 'silo/sports_hub.png', 'second_half': 'silo/menu_history.png', 'goals': 'silo/goal_net.png',
+         'goal': 'silo/sports_hub.png', 'back': 'silo/arrow_left.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
           'unremind': 30269, 'remove_recent': 30168, 'resume': 30195, 'play': 30194, 'watched': 30205,
           'unwatched': 30206, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
           'watchlist_add': 30202, 'watchlist_remove': 30203, 'rate': 30204, 'silo_watched': 30205,
           'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208, 'play_resume': 30278,
-          'play_start': 30279, 'more': 30280, 'request': 30219, 'request_details': 30220}
+          'play_start': 30279, 'more': 30280, 'request': 30219, 'request_details': 30220,
+          'kick_off': 30304, 'second_half': 30305, 'goals': 30306, 'back': 30307}
 IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
 
 
-def actions(when, archive, startable, bbc, reminded, recent):
-    """The actions for a programme (when: past, now or future), likeliest first."""
-    found = []
+def moment_actions(found):
+    """A match's moments that can be played (found: moments.match_moments')."""
+    return ((['kick_off'] if found.get('kick_off') else []) + (['second_half'] if found.get('second_half') else [])
+            + (['goals'] if found.get('goals') else []))
+
+
+def actions(when, archive, startable, bbc, reminded, recent, moments=None):
+    """The actions for a programme (when: past, now or future), likeliest
+    first: a match's moments (moments: its moments.match_moments, when it
+    has catch-up) before the rest."""
+    found = moment_actions(moments) if moments and when != 'future' else []
     if when == 'now':
         found += (['from_start'] if startable else []) + ['live']
     elif when == 'past':
@@ -54,19 +69,27 @@ def iplayer_actions(resumable, watched, continuing, programme):
             + (['remove_iplayer'] if continuing else []) + (['episodes'] if programme else []))
 
 
-def publish(values, found, labels=None):
+def publish(values, found, labels=None, label2s=None):
     # The panel's look: 'home' for Silo's cards (Home's menu colour), else Live TV's glass.
     values.setdefault('style', '')
     # Home's wash colour behind the panel, for any card it opens from (Home's rows, the TV page's).
     values.setdefault('tint', home_tint())
+    values.setdefault('list', '')  # 'goals' while it lists a match's goals (Back returns)
     for key, value in values.items():
         kodi.set_property('opt.' + key, value)
+    publish_slots(found, labels, label2s)
+
+
+def publish_slots(found, labels=None, label2s=None):
+    """The list's actions: each's key, label, label2 (on the right) and icon
+    (a goal's, goal.N, is goal's)."""
     for n in range(1, SLOTS + 1):
         key = found[n - 1] if n <= len(found) else ''
         kodi.set_property('opt.%d.key' % n, key)
-        label = (labels or {}).get(key) or (kodi.string(LABELS[key]) if key else '')
+        label = (labels or {}).get(key) or (kodi.string(LABELS[key]) if key in LABELS else '')
         kodi.set_property('opt.%d.label' % n, label)
-        kodi.set_property('opt.%d.icon' % n, ICONS.get(key, ''))
+        kodi.set_property('opt.%d.label2' % n, (label2s or {}).get(key) or '')
+        kodi.set_property('opt.%d.icon' % n, ICONS.get(key) or ICONS.get(key.partition('.')[0], ''))
 
 
 def open_iplayer_card(card):
@@ -277,11 +300,15 @@ def run_iplayer(key, target):
         iplayer.play(iplayer.programme_episodes_path(target['programme'], target.get('title') or ''))
 
 
-def note(when, startable, bbc):
-    """Where Start over plays from, under the list."""
-    if when != 'now' or not startable:
-        return ''
-    return kodi.string(30270) if bbc else kodi.string(30271)
+def note(when, startable, bbc, showing=None, channel_name=''):
+    """Where Start over (and a match's moments) play from, under the list:
+    another channel's catch-up (showing: the match's, moments.for_programme)
+    is named."""
+    if showing and showing.get('name') and showing['name'] != channel_name:
+        return '%s  ·  %s' % (kodi.string(30271), showing['name'])
+    if when == 'now' and startable:
+        return kodi.string(30270) if bbc else kodi.string(30271)
+    return kodi.string(30271) if showing else ''
 
 
 def open_for(name, start=None, recent='', now=None):
@@ -289,7 +316,7 @@ def open_for(name, start=None, recent='', now=None):
     None: the one on now). Whether it opened."""
     # Here, not at the top: the panel opens for Silo titles too (Home's,
     # the info page's Menu), which need neither.
-    from . import banner, fromstart
+    from . import banner, fromstart, moments
     now = now or time.time()
     channel = banner.shown_channel(name)
     show = fromstart.programme(banner.broadcasts(channel, now), start, now) if channel else None
@@ -305,30 +332,97 @@ def open_for(name, start=None, recent='', now=None):
     # the same match (tvrows.same_match), not just the same second.
     reminded = when == 'future' and tvrows.reminded_near(int(show['start']), tvrows.load_reminders(),
                                                          [str(channel['channelid'])], title)
-    found = actions(when, bool(channel.get('hasarchive')), startable, bbc, reminded, recent.isdigit())
+    # A match under way or over: its moments, and the catch-up they play from (its own, or
+    # another channel's showing it: Sky Sports Main Event keeps none), which Start over uses too.
+    found_moments, showing = moments.for_programme(channel, show, title, now) if when != 'future' else (None, None)
+    simulcast = showing if showing and showing['channelid'] != channel['channelid'] else None
+    startable = startable or (simulcast is not None and when == 'now')
+    found = actions(when, bool(channel.get('hasarchive')), startable, bbc, reminded, recent.isdigit(), found_moments)
+    label2s = moment_label2s(found_moments)
+    if 'from_start' in found or 'catchup' in found:
+        label2s['from_start'] = label2s['catchup'] = kodi.clock(int(show['start']))
     today = time.localtime(now)[:3]
     values = {'channel': name, 'title': title, 'plot': show.get('plot') or '',
               # The programme's picture (the guide's), else none; the channel's logo on it.
               'picture': show.get('thumbnail') or '', 'logo': channel.get('icon') or '',
               'times': '%s – %s' % (banner.at(show['start'], today), banner.at(show['end'], today)),
-              'live': '1' if when == 'now' else '', 'note': note(when, startable, bbc),
+              'live': '1' if when == 'now' else '', 'note': note(when, startable, bbc, showing, name),
               'target': json.dumps({'channel': name, 'channelid': channel['channelid'], 'start': int(show['start']),
-                                    'broadcastid': show.get('broadcastid'), 'title': title, 'recent': recent})}
-    publish(values, found)
+                                    'broadcastid': show.get('broadcastid'), 'title': title, 'recent': recent,
+                                    'keys': found, 'label2s': label2s, 'showing': showing, 'simulcast': bool(simulcast),
+                                    'moments': moment_target(found_moments)})}
+    publish(values, found, label2s=label2s)
     kodi.log('Options: %s on %s (%s): %s' % (title, name, when, ', '.join(found)))
     import xbmc
     xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
     return True
 
 
-def run(n):
-    """The chosen action (the panel's n-th), on the programme the panel shows."""
+def moment_label2s(found):
+    """The moments' label2s: when kick-off and the second half were, how many goals."""
+    if not found:
+        return {}
+    out = {key: kodi.clock(found[key]) for key in ('kick_off', 'second_half') if found.get(key)}
+    if found.get('goals'):
+        out['goals'] = str(len(found['goals']))
+    return out
+
+
+def moment_target(found):
+    """What run() needs of a match's moments (the panel's target)."""
+    if not found:
+        return None
+    return {'kick_off': found.get('kick_off') or 0, 'second_half': found.get('second_half') or 0,
+            'goals': [{key: goal[key] for key in ('at', 'minute', 'text', 'score')}
+                      for goal in found.get('goals') or []][:SLOTS - 1]}
+
+
+def show_goals(target):
+    """Goals: the panel lists the match's goals, each with the score after
+    it, then Back (Back on the remote too: Skyline's list sends it here
+    while opt.list is goals)."""
     import xbmc
-    key = kodi.get_property('opt.%s.key' % n)
+    goals = (target.get('moments') or {}).get('goals') or []
+    keys = ['goal.%d' % n for n in range(1, len(goals) + 1)] + ['back']
+    publish_slots(keys, {'goal.%d' % n: '%s  %s' % (g['minute'], g['text']) for n, g in enumerate(goals, 1)},
+                  {'goal.%d' % n: g['score'] for n, g in enumerate(goals, 1)})
+    kodi.set_property('opt.list', 'goals')
+    xbmc.executebuiltin('SetFocus(%d,0,absolute)' % LIST)
+
+
+def show_main(target):
+    """Back from the goals: the programme's actions again, Goals focused."""
+    import xbmc
+    keys = target.get('keys') or []
+    publish_slots(keys, label2s=target.get('label2s') or {})
+    kodi.set_property('opt.list', '')
+    xbmc.executebuiltin('SetFocus(%d,%d,absolute)' % (LIST, keys.index('goals') if 'goals' in keys else 0))
+
+
+def moment_at(key, target):
+    """When the moment an action plays happened (epoch seconds), or 0."""
+    found = target.get('moments') or {}
+    if key in ('kick_off', 'second_half'):
+        return found.get(key) or 0
+    goals = found.get('goals') or []
+    n = key.partition('.')[2]
+    return goals[int(n) - 1]['at'] if n.isdigit() and 0 < int(n) <= len(goals) else 0
+
+
+def run(n):
+    """The chosen action (the panel's n-th; 'back': Back pressed in the
+    goals), on the programme the panel shows. Goals and Back change the
+    list in the panel; any other closes it first."""
+    import xbmc
+    key = 'back' if n == 'back' else kodi.get_property('opt.%s.key' % n)
     try:
         target = json.loads(kodi.get_property('opt.target') or '{}')
     except ValueError:
         target = {}
+    if key == 'goals' and target:
+        return show_goals(target)
+    if key == 'back' and target:
+        return show_main(target)
     xbmc.executebuiltin('Dialog.Close(%d)' % WINDOW)
     if not key or not target:
         return
@@ -340,7 +434,19 @@ def run(n):
     if target.get('kind') == 'request':
         return run_request(key, target)
     from . import banner, fromstart  # a programme's actions (Live TV)
-    if key == 'from_start':
+    showing = target.get('showing') or {}
+    if key in ('kick_off', 'second_half') or key.startswith('goal.'):
+        from . import moments
+        at = moment_at(key, target)
+        if at and showing:
+            xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
+            moments.play(showing['channelid'], showing['start'], moments.start_at(at))
+    elif key == 'from_start' and target.get('simulcast') and showing:
+        # A channel keeping no catch-up: the same match's on another channel, from its start.
+        from . import moments
+        xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
+        moments.play(showing['channelid'], showing['start'])
+    elif key == 'from_start':
         if fromstart.play(target['channel'], target['start']):
             xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
     elif key == 'live':
