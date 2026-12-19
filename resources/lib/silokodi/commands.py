@@ -434,11 +434,15 @@ def camera(service, query):
 
 def multiview(service, query):
     """Skyline's Multiview page's buttons and tiles (multiview.py): Channels, Live now, a layout,
-    OK on a tile, Menu or a long OK on a tile (action=menu: the keymap).
+    OK on a tile, Menu or a long OK on a tile (action=menu: the keymap); and Multiview from
+    what's on (action=start: the Live TV overlay's button, the options panel's Watch in
+    Multiview with the programme's channel).
     On a thread: the channel list waits for the viewer, and a tile waits for the server."""
     action = query.get('action')
     if action == 'pick':
         kodi.background('multiview-pick', service.multiview.pick)
+    elif action == 'start':
+        kodi.background('multiview-start', service.multiview.start_from, query.get('channel') or '')
     elif action == 'layout':
         kodi.background('multiview-layout', service.multiview.set_layout, query.get('layout') or '')
     elif action == 'live':

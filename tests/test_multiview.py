@@ -551,3 +551,89 @@ def test_no_answer_asks_again_soon(mv, monkeypatch):
     mv.check()
     assert 'mv.on' not in mv.props
     assert clock[0] - mv.checked == multiview.CHECK_EVERY - multiview.CHECK_AGAIN
+
+
+# ----- Multiview from what's on: the Live TV overlay's button, the options panel's item -----
+
+def starting(monkeypatch, answer):
+    """The channel list answering answer(ticked) (None: Back), and the builtins run."""
+    asked, ran = [], []
+    monkeypatch.setattr(multiview, 'ask_channels',
+                        lambda items, keys, picked, most: asked.append(list(picked)) or answer(list(picked)))
+    monkeypatch.setattr(multiview.xbmc, 'executebuiltin', ran.append)
+    return asked, ran
+
+
+def test_multiview_from_the_channel_playing_puts_it_big_and_heard(mv, monkeypatch):
+    mv.labels['VideoPlayer.ChannelName'] = 'Sky News'
+    asked, ran = starting(monkeypatch, lambda ticked: ticked + ['sky-sports-main-event'])
+    mv.start_from()
+    assert asked == [['sky-news']]
+    # The channel first: Spotlight's big tile, with its sound; the rest in the guide's order.
+    assert ('post', '/multiview/set', {'keys': 'sky-news,sky-sports-main-event', 'layout': 'spotlight',
+                                       'audio': '0'}) in mv.calls
+    # The page focuses the tile focused last: the big one, so the sound stays put.
+    assert ran == ['SetProperty(silo.mv.last,1,home)', 'ActivateWindow(1179)']
+    assert mv.props['mv.shape'] == 'spot2'
+    mv.opened()  # the page: its picture takes the channel's place
+    assert mv.played[-1][:2] == (PICTURE, True)
+
+
+def test_watch_in_multiview_starts_from_the_programmes_channel(mv, monkeypatch):
+    mv.labels['VideoPlayer.ChannelName'] = 'Sky News'  # another channel plays
+    asked, _ = starting(monkeypatch, lambda ticked: ['sky-news'] + ticked)
+    mv.start_from('Sky Sports Premier League')
+    assert asked == [['sky-sports-premier-league']]
+    assert ('post', '/multiview/set', {'keys': 'sky-sports-premier-league,sky-news', 'layout': 'spotlight',
+                                       'audio': '0'}) in mv.calls
+
+
+def test_back_in_the_channel_list_leaves_what_plays(mv, monkeypatch):
+    mv.labels['VideoPlayer.ChannelName'] = 'Sky News'
+    asked, ran = starting(monkeypatch, lambda ticked: None)
+    mv.start_from()
+    assert asked == [['sky-news']] and ran == [] and mv.played == []
+    assert not [c for c in mv.calls if c[0] == 'post']
+
+
+def test_the_same_choice_opens_the_page_with_nothing_sent(mv, monkeypatch):
+    mv.state['status'] = status(chosen=('sky-news', 'sky-sports-main-event'), layout='spotlight')
+    _, ran = starting(monkeypatch, lambda ticked: ['sky-sports-main-event', 'sky-news'])
+    mv.start_from('Sky News')
+    assert not [c for c in mv.calls if c[0] == 'post'] and ran[-1] == 'ActivateWindow(1179)'
+
+
+def test_a_channel_multiview_hasnt_or_no_server_says_so(mv, monkeypatch):
+    asked, ran = starting(monkeypatch, lambda ticked: ticked)
+    mv.start_from('BBC One')
+    assert ('notify', "BBC One isn't one of Multiview's channels") in mv.calls
+
+    def down(url, timeout=None):
+        raise multiview.requests.ConnectionError('refused')
+    monkeypatch.setattr(multiview.requests, 'get', down)
+    mv.start_from('Sky News')
+    assert ('notify', 'No answer from the playlist server') in mv.calls
+    assert asked == [] and ran == []
+
+
+def test_a_tile_full_screen_hides_the_overlays_multiview_button(mv):
+    mv.opened()
+    mv.full(1)
+    assert mv.props['mv.full'] == '1'
+    mv.av_started('pvr://channels/tv/1.pvr')
+    mv.stopped()  # Back to the page
+    assert 'mv.full' not in mv.props
+    mv.props['mv.full'] = '1'  # left by a service that stopped with a tile full screen
+    multiview.Multiview(monitor=None)
+    assert 'mv.full' not in mv.props
+
+
+def test_the_overlay_and_the_panel_start_it_through_the_service(monkeypatch):
+    from types import SimpleNamespace
+    from resources.lib.silokodi import commands
+    started = []
+    service = SimpleNamespace(multiview=SimpleNamespace(start_from=started.append))
+    monkeypatch.setattr(kodi, 'background', lambda name, target, *args: target(*args))
+    commands.multiview(service, {'action': 'start'})  # the overlay: the channel playing
+    commands.multiview(service, {'action': 'start', 'channel': 'Sky News'})
+    assert started == ['', 'Sky News']

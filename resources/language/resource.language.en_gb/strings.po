@@ -765,3 +765,7 @@ msgstr ""
 msgctxt "#30310"
 msgid "That programme is no longer in the guide"
 msgstr ""
+
+msgctxt "#30311"
+msgid "Watch in Multiview"
+msgstr ""

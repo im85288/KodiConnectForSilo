@@ -454,6 +454,42 @@ def test_watch_live_on_the_channel_live_already_or_on_another_only_opens_it(monk
         assert calls == [('Player.Open', {'item': {'channelid': 2}})], (playing, behind)
 
 
+def test_watch_in_multiview_follows_watch_live_while_the_server_has_it():
+    assert options.actions('now', True, True, False, False, False, None, multiview=True) == [
+        'from_start', 'live', 'multiview']
+    assert options.actions('past', True, False, False, False, False, None, multiview=True) == ['catchup']
+    assert options.actions('future', True, False, False, False, False, None, multiview=True) == ['remind']
+
+
+def test_the_menu_offers_multiview_only_while_the_server_has_it(monkeypatch):
+    from resources.lib.silokodi import banner, iplayer, tvrows
+    news = channel(41, 'Sky News')
+    shows = [{'start': PROGRAMME, 'end': PROGRAMME + 3 * 3600, 'title': 'Sky News Today', 'broadcastid': 5}]
+    monkeypatch.setattr(banner, 'shown_channel', lambda name: news)
+    monkeypatch.setattr(banner, 'broadcasts', lambda ch, now=None: shows)
+    monkeypatch.setattr(iplayer, 'on_iplayer', lambda name: False)
+    monkeypatch.setattr(tvrows, 'load_reminders', lambda: {})
+    monkeypatch.setattr(moments, 'for_programme', lambda ch, show, title, now: (None, None))
+    monkeypatch.setattr(xbmc, 'executebuiltin', lambda command: None, raising=False)
+    monkeypatch.setattr(options, 'home_tint', lambda: '')
+    for on, keys in (('1', ['from_start', 'live', 'multiview']), ('', ['from_start', 'live', ''])):
+        props = {'mv.on': on}
+        monkeypatch.setattr(options.kodi, 'set_property', props.__setitem__)
+        monkeypatch.setattr(options.kodi, 'get_property', lambda key: props.get(key, ''))
+        assert options.open_for('Sky News', now=PROGRAMME + 60)
+        assert [props['opt.%d.key' % n] for n in range(1, 4)] == keys
+
+
+def test_watch_in_multiview_in_the_panel(monkeypatch):
+    from resources.lib.silokodi import serviceclient
+    props, ran = panel(monkeypatch, dict(TARGET, keys=TARGET['keys'] + ['multiview']))
+    asked = []
+    monkeypatch.setattr(serviceclient, 'ask_service', lambda path, **query: asked.append((path, query)) or {})
+    options.run('6')  # Watch in Multiview
+    assert ran[-2:] == ['Dialog.Close(1181)', 'Dialog.Close(1183)']
+    assert asked == [('command/multiview', {'timeout': 15, 'action': 'start', 'channel': 'Sky Sports Main Event'})]
+
+
 def test_watch_live_in_the_panel(monkeypatch):
     props, ran = panel(monkeypatch, TARGET)
     live = []

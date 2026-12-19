@@ -202,9 +202,11 @@ def run(argv):
         return
     if mode == 'multiview':
         # Skyline's Multiview page: Channels (action=pick), Side by side / Spotlight
-        # (action=layout&layout=...), OK on a tile (action=full&n=) (multiview.py).
+        # (action=layout&layout=...), OK on a tile (action=full&n=); the Live TV overlay's
+        # Multiview (action=start: from the channel playing, or channel=) (multiview.py).
         answer = ask_service('command/multiview', timeout=15, action=params.get('action', ''),
-                             layout=params.get('layout', ''), n=params.get('n', ''))
+                             layout=params.get('layout', ''), n=params.get('n', ''),
+                             channel=params.get('channel', ''))
         if answer.get('error'):
             kodi.notify(answer['error'])
         return

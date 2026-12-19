@@ -5,7 +5,9 @@ opens it with only the actions that apply, the likeliest first:
 
 - a football match that has kicked off, with catch-up: From kick-off,
   Second half, and Goals, which lists them in the panel (moments.py)
-- under way: Start over (fromstart.py), Watch live
+- under way: Start over (fromstart.py), Watch live, and Watch in Multiview
+  while the playlist server has Multiview (that channel big, the rest chosen
+  in its channel list: multiview.py's start_from)
 - finished: Watch on iPlayer (a BBC channel), Watch from catch-up
 - not started: Remind me, or Remove reminder (the TV page's reminders)
 - a Recent channels card: Remove from Recent channels too
@@ -32,14 +34,14 @@ ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplay
          'play_start': 'silo/start_over.png', 'more': 'silo/icon_info.png',
          'request': 'silo/menu_watchlist_add.png', 'request_details': 'silo/icon_info.png',
          'kick_off': 'silo/sports_hub.png', 'second_half': 'silo/menu_history.png', 'goals': 'silo/goal_net.png',
-         'goal': 'silo/sports_hub.png', 'back': 'silo/arrow_left.png'}
+         'goal': 'silo/sports_hub.png', 'back': 'silo/arrow_left.png', 'multiview': 'silo/multiview.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
           'unremind': 30269, 'remove_recent': 30168, 'resume': 30195, 'play': 30194, 'watched': 30205,
           'unwatched': 30206, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
           'watchlist_add': 30202, 'watchlist_remove': 30203, 'rate': 30204, 'silo_watched': 30205,
           'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208, 'play_resume': 30278,
           'play_start': 30279, 'more': 30280, 'request': 30219, 'request_details': 30220,
-          'kick_off': 30304, 'second_half': 30305, 'goals': 30306, 'back': 30307}
+          'kick_off': 30304, 'second_half': 30305, 'goals': 30306, 'back': 30307, 'multiview': 30311}
 IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
 
 
@@ -49,13 +51,13 @@ def moment_actions(found):
             + (['goals'] if found.get('goals') else []))
 
 
-def actions(when, archive, startable, bbc, reminded, recent, moments=None):
+def actions(when, archive, startable, bbc, reminded, recent, moments=None, multiview=False):
     """The actions for a programme (when: past, now or future), likeliest
     first: a match's moments (moments: its moments.match_moments, when it
-    has catch-up) before the rest."""
+    has catch-up) before the rest; multiview: the playlist server has it."""
     found = moment_actions(moments) if moments and when != 'future' else []
     if when == 'now':
-        found += (['from_start'] if startable else []) + ['live']
+        found += (['from_start'] if startable else []) + ['live'] + (['multiview'] if multiview else [])
     elif when == 'past':
         found += (['iplayer'] if bbc else []) + (['catchup'] if archive else [])
     else:
@@ -337,7 +339,8 @@ def open_for(name, start=None, recent='', now=None):
     found_moments, showing = moments.for_programme(channel, show, title, now) if when != 'future' else (None, None)
     simulcast = showing if showing and showing['channelid'] != channel['channelid'] else None
     startable = startable or (simulcast is not None and when == 'now')
-    found = actions(when, bool(channel.get('hasarchive')), startable, bbc, reminded, recent.isdigit(), found_moments)
+    found = actions(when, bool(channel.get('hasarchive')), startable, bbc, reminded, recent.isdigit(), found_moments,
+                    multiview=bool(kodi.get_property('mv.on')))
     label2s = moment_label2s(found_moments)
     if 'from_start' in found or 'catchup' in found:
         label2s['from_start'] = label2s['catchup'] = kodi.clock(int(show['start']))
@@ -453,6 +456,13 @@ def run(n):
         from . import moments
         xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
         moments.play_live(target['channelid'])
+    elif key == 'multiview':
+        # The service's: the channel list, then the page (multiview.py's start_from).
+        from .serviceclient import ask_service
+        xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
+        answer = ask_service('command/multiview', timeout=15, action='start', channel=target.get('channel') or '')
+        if answer.get('error'):
+            kodi.notify(answer['error'])
     elif key == 'iplayer':
         from . import iplayer
         if iplayer.play_programme(target['channel'], target['start']):

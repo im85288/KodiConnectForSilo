@@ -21,12 +21,18 @@ its file (.../live.m3u), so there's no setting.
 - Up from the tiles: Channels (choose 2 to as many as the account's
   connections, at most 4; any of the guide's channels), Side by side and
   Spotlight (the focused channel big).
+- From what's on, as YouTube TV's, Apple's and DAZN's start from the player:
+  Skyline's Live TV overlay's Multiview button (the channel playing) and the
+  options panel's Watch in Multiview (the programme's channel) tick that
+  channel in the channel list for the rest, then open the page in Spotlight
+  with it big and heard (start_from()).
 - Home properties for the skin: silokodi.mv.on (the server has Multiview, so the
   TV page's button shows; asked at start and every CHECK_EVERY), .count (2-4,
   else empty), .shape
   (side2..side4, spot2..spot4), .layout (side or spotlight), .sound
   (the tile heard, from 1), .live (the picture is up), .note (what's happening,
-  or why there's no picture), and silokodi.mv.<n>.name / .logo / .down.
+  or why there's no picture), .full (a tile plays full screen: the Live TV
+  overlay has no Multiview button then), and silokodi.mv.<n>.name / .logo / .down.
 
 The picture plays through inputstream.ffmpegdirect in timeshift mode, as the
 playlist's channels do: a change of channels, layout or Spotlight's big tile
@@ -255,6 +261,15 @@ def spotlit(keys, focus):
     return [keys[focus - 1]] + [k for n, k in enumerate(keys) if n != focus - 1]
 
 
+def channel_key(channels, name):
+    """The key of the server's channel Kodi names name (the playlist's names are
+    Kodi's, as tiles_of() takes them), or ''."""
+    for channel in channels:
+        if name and channel.get('name') == name:
+            return channel.get('key') or ''
+    return ''
+
+
 def kodi_channels():
     answer = kodi.jsonrpc('PVR.GetChannels', channelgroupid='alltv',
                           properties=['icon', 'channelnumber', 'hidden']) or {}
@@ -277,6 +292,9 @@ class Multiview(object):
         # The choice's properties (publish's, and the tiles' down every POLL_EVERY), set only
         # when they change; mv.sound too, which the focus moves (follow_focus).
         self.shown = Shown()
+        # A tile full screen (full()), till done(): Skyline's Live TV overlay hides its Multiview
+        # button then (Back returns to the page). None at a start, whatever a last run left.
+        kodi.clear_property('mv.full')
 
     # ----- the playlist server -----
 
@@ -478,15 +496,17 @@ class Multiview(object):
 
     # ----- the page's buttons -----
 
-    def pick(self, preset=None, layout=None):
+    def pick(self, preset=None, layout=None, audio=None):
         """Channels: any of the guide's, 2 to as many as the account allows; preset:
-        the keys ticked to begin with (Live now's), else those chosen."""
+        the keys ticked to begin with (Live now's, start_from()'s), else those chosen;
+        audio: the tile heard (from 0) with a new choice. Whether Done was pressed and
+        the choice stands (the same, or the server took it)."""
         if self.picking:
-            return
+            return False
         self.picking = True
         try:
             if preset is None and not self.refresh():
-                return
+                return False
             status = self.status
             most = int(status.get('tiles') or 2)
             choices = status.get('channels') or []
@@ -503,17 +523,19 @@ class Multiview(object):
             ticked = chosen if preset is None else preset
             picked = ask_channels(items, keys, [k for k in ticked if k in keys], most)
             if picked is None:
-                return
-            if preset is not None:  # Live now's order: your team's first
+                return False
+            if preset is not None:  # preset's order first (Live now's: your team's), then the guide's
                 wanted = [k for k in preset if k in picked] + [k for k in keys if k in picked and k not in preset]
             else:
                 wanted = ordered(chosen, [k for k in keys if k in picked])  # new ones in the guide's order
             if wanted == chosen and (layout is None or layout == status.get('layout')):
-                return
+                return True
             form = {'keys': ','.join(wanted)}
             if layout:
                 form['layout'] = layout
-            self.choose(**form)
+            if audio is not None:
+                form['audio'] = str(audio)
+            return self.choose(**form)
         finally:
             self.picking = False
 
@@ -530,22 +552,24 @@ class Multiview(object):
         self.choose(keys=','.join(keys), layout=layout)
 
     def choose(self, **form):
+        """The server told the choice (form: keys, layout, audio); whether it took it."""
         before = (self.status.get('layout'), list(self.status.get('chosen') or []))
         try:
             answer = self.call('/multiview/set', **form)
         except (requests.RequestException, ValueError) as error:
             kodi.notify('No answer from the playlist server', heading='Multiview')
             kodi.log_warning('Multiview: choice not sent: %s' % error)
-            return
+            return False
         if answer.get('error'):
             kodi.notify(answer['error'], heading='Multiview')
-            return
+            return False
         self.publish(answer)  # the server keeps the sound with its channel, wherever its tile is now
         wait = change_wait(before, (answer.get('layout'), list(answer.get('chosen') or [])))
         if wait and self.ours and self.ours['kind'] == 'picture':
             # The server starts its picture again; Kodi plays straight on.
             kodi.set_property('mv.note', 'Changing…')
             threading.Timer(wait, self.clear_note, args=('Changing…',)).start()
+        return True
 
     @staticmethod
     def clear_note(text):
@@ -567,6 +591,30 @@ class Multiview(object):
             return
         kodi.log('Multiview: live now %s' % ', '.join(c.get('name') or '' for c in picks))
         self.pick(preset=[c['key'] for c in picks], layout='spotlight' if yours else 'side')
+
+    def start_from(self, name=''):
+        """Multiview from what's on: the Live TV overlay's Multiview button (name empty:
+        the channel playing) or the options panel's Watch in Multiview (the programme's
+        channel). The channel list opens with that channel ticked, for the rest to be
+        chosen; Done puts it big in Spotlight, its sound heard, and opens the page, whose
+        picture takes the place of what plays. Back in the list changes nothing."""
+        name = name or xbmc.getInfoLabel('VideoPlayer.ChannelName')
+        if self.picking:
+            return
+        if not self.refresh():
+            kodi.notify('No answer from the playlist server', heading='Multiview')
+            return
+        key = channel_key(self.status.get('channels') or [], name)
+        if not key:
+            kodi.notify('%s isn\'t one of Multiview\'s channels' % name if name else 'No channel to start from',
+                        heading='Multiview')
+            return
+        kodi.log('Multiview: from %s' % name)
+        if not self.pick(preset=[key], layout='spotlight', audio=0):
+            return
+        # The page focuses the tile focused last: the big one, so the sound stays with this channel.
+        xbmc.executebuiltin('SetProperty(silo.mv.last,1,home)')
+        xbmc.executebuiltin('ActivateWindow(%d)' % PAGE)
 
     def menu(self):
         """Menu or a long OK on a tile: Full screen, Remove this channel, or another
@@ -648,6 +696,7 @@ class Multiview(object):
         kodi.log('Multiview: %s full screen' % tile['name'])
         self.ours = {'kind': 'channel', 'file': '', 'at': time.time(), 'started': False, 'shown': False,
                      'waiting': True}
+        kodi.set_property('mv.full', '1')
         kodi.set_property('mv.note', 'Opening %s…' % tile['name'])
         kodi.clear_property('mv.live')
         self.stop_picture()
@@ -706,3 +755,4 @@ class Multiview(object):
     def done(self):
         self.ours = None
         kodi.clear_property('mv.live')
+        kodi.clear_property('mv.full')
