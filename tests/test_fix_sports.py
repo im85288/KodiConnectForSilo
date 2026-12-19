@@ -452,6 +452,24 @@ def test_the_pass_reads_the_playlist_only_when_the_guide_is_due(hub, monkeypatch
     assert reads == ['http://playlist/live.m3u'] and guides == [{'Sky Sports Main Event': 'Sky Sports'}]
 
 
+def test_results_are_the_main_teams_alone(hub, monkeypatch):
+    """The user's choice (2026-12-19): Results hold Newcastle's season, not England's too; fixtures still both."""
+    teams = {'Newcastle United': {'id': '361', 'league': 'eng.1'}, 'England': {'id': '448', 'league': 'uefa.nations'}}
+    monkeypatch.setattr(sportshub, 'with_chosen', lambda chosen, names: list(teams))
+    monkeypatch.setattr(sportshub.Store, 'team', lambda self, name: teams.get(name))
+    asked = {'results': [], 'fixtures': []}
+    monkeypatch.setattr(sportshub, 'results',
+                        lambda store, given, most=0: asked['results'].append([t['id'] for t in given]) or [])
+    monkeypatch.setattr(sportshub, 'fixtures',
+                        lambda store, given, now, most=0: asked['fixtures'].append([t['id'] for t in given]) or [])
+    monkeypatch.setattr(sportshub, 'table', lambda store, league, ids: ('', []))
+    monkeypatch.setattr(sportshub, 'highlights', lambda: [])
+    monkeypatch.setattr(sportshub, 'club_highlights', lambda store, name, now: [])
+    monkeypatch.setattr(sportshub, 'backdrop', lambda store, given: '')
+    sportshub.gather()
+    assert asked == {'results': [['361']], 'fixtures': [['361', '448']]}
+
+
 def test_without_the_services_groups_the_pass_reads_the_playlist_once(hub):
     reads, guides = hub
     sportshub.gather()  # the plugin's run: the groups from the playlist, read once for them and the guide

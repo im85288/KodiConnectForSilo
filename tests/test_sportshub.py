@@ -101,13 +101,27 @@ def test_results_hold_the_whole_season_without_friendlies():
     events = [match(n, day) for n, day in enumerate(days, 1)]
     events.append(match(50, '10-29T19:45Z', 'eng.league_cup', 'Carabao Cup'))
     events += [match(60, '07-29T19:00Z', 'club.friendly', 'Club Friendly'),
-               match(61, '08-12T19:00Z', 'club.friendly', 'Club Friendly')]
+               match(61, '08-12T19:00Z', 'club.friendly', 'Club Friendly'),
+               match(62, '10-10T19:45Z', 'fifa.friendly', "Men's International Friendly")]
     found = sportshub.results(FakeStore({'schedule.361': {'events': events}}), [newcastle])
     assert len(found) == 14 > 6  # every competitive match this season, the friendlies left out
     assert found[0]['date'].endswith('28 Nov') and found[-1]['date'].endswith('22 Aug')
-    assert 'Club Friendly' not in [r['competition'] for r in found]
+    assert not {'Club Friendly', "Men's International Friendly"} & {r['competition'] for r in found}
     assert [r['competition'] for r in found].count('Carabao Cup') == 1
     assert sportshub.RESULTS >= 60  # a season's league and cup matches; Skyline's Results lists hold as many
+
+
+def test_a_schedule_kept_before_leagues_is_asked_for_again():
+    ttls = []
+
+    class TtlStore(FakeStore):
+        def answer(self, key, ttl, url, parse, **params):
+            ttls.append(ttl)
+            return []
+    sportshub.results(TtlStore({}), [{'id': '361', 'league': 'eng.1'}])
+    ttl = ttls[0]
+    assert ttl([{'id': '1', 'when': '2026-12-19T12:30Z'}]) == 0  # kept by the version before: asked now
+    assert ttl([{'id': '1', 'league': 'eng.1'}]) == sportshub.RESULTS_TTL == ttl(None)
 
 
 def test_results_kept_before_leagues_were_still_list():

@@ -43,7 +43,7 @@ REFRESH = 30  # the service's, while the panel is open
 # Skyline's lists hold as many. Results: the whole season (ESPN's team schedule is
 # this season's), so a kept match's highlights open from its match centre.
 LIVE, FIXTURES, RESULTS, TABLE, HIGHLIGHTS = 16, 8, 60, 24, 8
-FRIENDLIES = ('club.friendly',)  # ESPN's league for pre-season friendlies: not in Results
+FRIENDLIES = ('club.friendly', 'fifa.friendly')  # ESPN's leagues for friendlies: not in Results
 AHEAD = 3 * 3600  # live sport starting this soon is in On TV, the guide's unread
 ONTV_AHEAD = 2 * 86400  # On TV's reach (the guide's is about two days)
 LOGO_SIZE = 96
@@ -297,11 +297,14 @@ def side_record(side):
 
 
 def results(store, teams, most=RESULTS):
-    """The teams' (ESPN's: Store.team) matches this season, newest first, as
-    the Results tab's values; pre-season friendlies left out (FRIENDLIES)."""
+    """The teams' (ESPN's: Store.team; the Sports page's: its main team's
+    alone) matches this season, newest first, as the Results tab's values;
+    friendlies left out (FRIENDLIES)."""
+    def ttl(kept):  # one kept by the version before leagues: asked again now
+        return RESULTS_TTL if all('league' in match for match in kept or []) else 0
     found, seen = [], set()
     for team in teams:
-        for match in store.answer('schedule.%s' % team['id'], RESULTS_TTL,
+        for match in store.answer('schedule.%s' % team['id'], ttl,
                                   API + 'site/v2/sports/soccer/all/teams/%s/schedule' % team['id'], played) or []:
             # .get: a schedule kept by an earlier version (RESULTS_TTL) has no league yet
             if match['id'] in seen or match.get('league') in FRIENDLIES:
@@ -1074,8 +1077,9 @@ CLUB_LEAGUE = re.compile(r'^[a-z]{3}\.\d+$')
 def main_team(named):
     """The team the Sports page is about, (name, ESPN team) from My teams'
     [(name, team)]: the first club, else the first team with a league; its
-    league's table, its players' photo and its club's YouTube highlights.
-    The others' matches are still shown."""
+    league's table, its players' photo, its club's YouTube highlights and
+    Results (its alone: the user's choice, 2026-12-19). The others' fixtures
+    are still shown."""
     for name, team in named:
         if CLUB_LEAGUE.match(team.get('league') or ''):
             return name, team
@@ -1148,7 +1152,7 @@ def gather(online=True):
     known = [team for _, team in named]
     main_name, main = main_team(named)
     coming = fixture_cards(fixtures(store, known, now), on_now + (shows or []), by_name, reminded, now)
-    done = results(store, known)
+    done = results(store, [main] if main else [])  # Results: the main team's whole season alone
     league = main.get('league') or '' if main else ''
     league_name, rows = table(store, league, [t['id'] for t in known]) if league else ('', [])
     try:
