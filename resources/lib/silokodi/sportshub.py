@@ -40,7 +40,10 @@ TEAM_TTL = 30 * 86400
 MISS_TTL = 86400
 PAUSE = 300  # a failed call: no more for this long
 REFRESH = 30  # the service's, while the panel is open
-LIVE, FIXTURES, RESULTS, TABLE, HIGHLIGHTS = 16, 8, 6, 24, 8  # Skyline's lists hold as many
+# Skyline's lists hold as many. Results: the whole season (ESPN's team schedule is
+# this season's), so a kept match's highlights open from its match centre.
+LIVE, FIXTURES, RESULTS, TABLE, HIGHLIGHTS = 16, 8, 60, 24, 8
+FRIENDLIES = ('club.friendly',)  # ESPN's league for pre-season friendlies: not in Results
 AHEAD = 3 * 3600  # live sport starting this soon is in On TV, the guide's unread
 ONTV_AHEAD = 2 * 86400  # On TV's reach (the guide's is about two days)
 LOGO_SIZE = 96
@@ -268,8 +271,8 @@ def badge(team):
 
 def played(schedule):
     """A team's schedule's finished matches: [{'id', 'when', 'competition',
-    'home', 'away'}], a side {'id', 'name' (short: "Man United"), 'badge',
-    'goals', 'winner'}."""
+    'league' (ESPN's: 'eng.1'), 'home', 'away'}], a side {'id', 'name' (short:
+    "Man United"), 'badge', 'goals', 'winner'}."""
     found = []
     for event in (schedule or {}).get('events') or []:
         try:
@@ -283,7 +286,7 @@ def played(schedule):
         league = event.get('league') or {}
         found.append({'id': str(event.get('id') or ''), 'when': event.get('date') or '',
                       'competition': league.get('shortName') or league.get('name') or '',
-                      'home': side_record(home), 'away': side_record(away)})
+                      'league': league.get('slug') or '', 'home': side_record(home), 'away': side_record(away)})
     return found
 
 
@@ -294,13 +297,14 @@ def side_record(side):
 
 
 def results(store, teams, most=RESULTS):
-    """The teams' (ESPN's: Store.team) last matches, newest first, as the
-    Results tab's values."""
+    """The teams' (ESPN's: Store.team) matches this season, newest first, as
+    the Results tab's values; pre-season friendlies left out (FRIENDLIES)."""
     found, seen = [], set()
     for team in teams:
         for match in store.answer('schedule.%s' % team['id'], RESULTS_TTL,
                                   API + 'site/v2/sports/soccer/all/teams/%s/schedule' % team['id'], played) or []:
-            if match['id'] in seen:
+            # .get: a schedule kept by an earlier version (RESULTS_TTL) has no league yet
+            if match['id'] in seen or match.get('league') in FRIENDLIES:
                 continue
             seen.add(match['id'])
             home, away = match['home'], match['away']

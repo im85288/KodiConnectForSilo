@@ -62,8 +62,8 @@ class FakeStore(sportshub.Store):
         return self.known.get(name)
 
 
-def schedule_event(event_id, date, home, away, league='Premier League'):
-    return {'id': event_id, 'date': date, 'league': {'shortName': league},
+def schedule_event(event_id, date, home, away, league='Premier League', slug='eng.1'):
+    return {'id': event_id, 'date': date, 'league': {'shortName': league, 'slug': slug},
             'competitions': [{'status': {'type': {'completed': True}}, 'competitors': [home, away]}]}
 
 
@@ -87,6 +87,40 @@ def test_results_newest_first_with_the_teams_outcome():
     assert found[0]['home_badge'] == ('https://a.espncdn.com/combiner/i?img=/i/teamlogos/soccer/500/373.png'
                                       '&h=96&w=96')
     assert found[0]['competition'] == 'Premier League' and found[0]['date'].endswith('12 Dec')
+
+
+def test_results_hold_the_whole_season_without_friendlies():
+    newcastle = {'id': '361', 'league': 'eng.1'}
+
+    def match(n, day, slug='eng.1', league='Premier League'):
+        return schedule_event(str(n), '2026-%s' % day, side('home', 'Newcastle United', team_id='361',
+                                                           score={'displayValue': '2'}, winner=True),
+                              side('away', 'Fulham', team_id='370', score={'displayValue': '0'}), league, slug)
+    days = ['08-%02dT15:00Z' % d for d in (22, 29)] + ['09-%02dT15:00Z' % d for d in (5, 12, 19, 26)] \
+        + ['10-%02dT15:00Z' % d for d in (3, 17, 24, 31)] + ['11-%02dT15:00Z' % d for d in (7, 21, 28)]
+    events = [match(n, day) for n, day in enumerate(days, 1)]
+    events.append(match(50, '10-29T19:45Z', 'eng.league_cup', 'Carabao Cup'))
+    events += [match(60, '07-29T19:00Z', 'club.friendly', 'Club Friendly'),
+               match(61, '08-12T19:00Z', 'club.friendly', 'Club Friendly')]
+    found = sportshub.results(FakeStore({'schedule.361': {'events': events}}), [newcastle])
+    assert len(found) == 14 > 6  # every competitive match this season, the friendlies left out
+    assert found[0]['date'].endswith('28 Nov') and found[-1]['date'].endswith('22 Aug')
+    assert 'Club Friendly' not in [r['competition'] for r in found]
+    assert [r['competition'] for r in found].count('Carabao Cup') == 1
+    assert sportshub.RESULTS >= 60  # a season's league and cup matches; Skyline's Results lists hold as many
+
+
+def test_results_kept_before_leagues_were_still_list():
+    """A schedule the store kept from an earlier version (parsed, without 'league') is listed, not an error."""
+    kept = [{'id': '1', 'when': '2026-12-19T12:30Z', 'competition': 'Premier League',
+             'home': {'id': '337', 'name': 'Brentford', 'badge': '', 'goals': '1', 'winner': False},
+             'away': {'id': '361', 'name': 'Newcastle', 'badge': '', 'goals': '4', 'winner': True}}]
+
+    class KeptStore(FakeStore):
+        def answer(self, key, ttl, url, parse, **params):
+            return kept
+    found = sportshub.results(KeptStore({}), [{'id': '361', 'league': 'eng.1'}])
+    assert [(r['home'], r['score'], r['outcome']) for r in found] == [('Brentford', '1 – 4', 'W')]
 
 
 def test_the_table_marks_the_viewers_team():
