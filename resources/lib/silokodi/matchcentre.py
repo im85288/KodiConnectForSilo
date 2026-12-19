@@ -18,6 +18,9 @@ the match gives:
 - Team news, before kick-off: each Premier League side's injured, doubtful
   and suspended players, from the Fantasy Premier League's player list
   (ESPN lists none), and whether the lineups are out.
+- Watch highlights, once it's over: the button plays the match's highlights
+  if the IPTV playlist server kept them (highlights.py), which it does for
+  the team's matches after the catch-up has dropped them.
 
 open_match() publishes the values (silokodi.mc.*) and opens the window; the
 service republishes them while the centre is open (publish) and due(): while
@@ -440,15 +443,15 @@ def summary_values(answer):
 
 
 def publish(event_id=None):
-    """Fetch and set the match's values (the one open, by default); False if
-    ESPN didn't answer."""
+    """Fetch and set the match's values (the one open, by default): ESPN's
+    summary, or None if ESPN didn't answer."""
     from .sportshub import fetch
     event_id = event_id or kodi.get_property('mc.event')
     if not event_id:
         return False
     answer = fetch(SUMMARY, event=event_id)
     if not answer or not answer.get('header'):
-        return False
+        return None
     found = summary_values(answer)
     try:
         found.update(news_values(fpl_news() if found['state'] == 'pre' else None, abbreviations(answer)))
@@ -457,6 +460,26 @@ def publish(event_id=None):
     for key, value in found.items():
         if kodi.get_property('mc.' + key) != value:
             kodi.set_property('mc.' + key, value)
+    return answer
+
+
+def offer_highlights(answer, kept=None):
+    """A finished match's highlights kept by the playlist server: the centre's
+    button plays them (silokodi.mc.play, and mc.highlights for its label).
+    Whether it has them."""
+    from . import highlights
+    from .sportshub import stamp_seconds, team_words
+    competition = (((answer or {}).get('header') or {}).get('competitions') or [{}])[0]
+    sides = {c.get('homeAway'): c.get('team') or {} for c in competition.get('competitors') or []}
+    kickoff = stamp_seconds(competition.get('date'))
+    if not kickoff or not sides.get('home') or not sides.get('away'):
+        return False
+    item = highlights.find(highlights.listing() if kept is None else kept, team_words(sides['home']),
+                           team_words(sides['away']), kickoff)
+    if not item:
+        return False
+    kodi.set_property('mc.highlights', item['id'])
+    kodi.set_property('mc.play', highlights.play_url(item['id']))
     return True
 
 
@@ -499,10 +522,14 @@ def open_match(event_id, card=''):
     kodi.set_property('mc.event', event_id)
     for field in ('play', 'live', 'reminded', 'start'):
         kodi.set_property('mc.' + field, kodi.get_property('hub.%s.%s' % (card, field)) if card else '')
+    kodi.set_property('mc.highlights', '')
     started = time.time()
-    if not publish(event_id):
+    answer = publish(event_id)
+    if not answer:
         kodi.notify('Couldn\'t reach ESPN for this match. Try again later.')
         return
+    if kodi.get_property('mc.state') == 'post' and not kodi.get_property('mc.play'):
+        offer_highlights(answer)
     kodi.log('Match centre: %s in %.1f s' % (event_id, time.time() - started))
     xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
 
