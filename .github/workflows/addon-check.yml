@@ -6,6 +6,7 @@ jobs:
   addon-checker:
     name: Add-on checker (${{ matrix.kodi-branch }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -24,4 +25,12 @@ jobs:
       run: awk '/export-ignore/ { print $1 }' .gitattributes | xargs rm -rf --
       working-directory: plugin.video.kodiconnectforsilo
     - name: Run kodi-addon-checker
-      run: kodi-addon-checker --branch=${{ matrix.kodi-branch }} plugin.video.kodiconnectforsilo/
+      # It once hung 10+ minutes (normally under 1.5): each try stops after 5, a hang gets one more try.
+      run: |
+        for try in 1 2; do
+          timeout 300 kodi-addon-checker --branch=${{ matrix.kodi-branch }} plugin.video.kodiconnectforsilo/ && exit 0
+          status=$?
+          [ $status -eq 124 ] || exit $status
+          echo "::warning::kodi-addon-checker took over 5 minutes (try $try)"
+        done
+        exit 1
