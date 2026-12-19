@@ -251,6 +251,13 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.70.0 (2026-12-19)
+- **Multiview from what's on (Skyline 0.66.0):** the Live TV overlay's Multiview button, between Guide and Options,
+  and Watch in Multiview in Menu on a programme on now (both shown while the playlist server has Multiview) open
+  Multiview's channel list with that channel ticked first. Done starts Multiview in Spotlight with it big and its
+  sound on, the others in the guide's order; Back leaves what was playing. A channel Multiview doesn't carry says so.
+  While a Multiview tile plays full screen the overlay's button stays hidden (Back returns to the Multiview page).
+
 ### v0.69.0 (2026-12-19)
 - **A match's moments from catch-up (Skyline 0.65.0):** Menu on a football match that has kicked off offers From
   kick-off, Second half and Goals first, with their times (and how many goals) on the right. Goals lists each goal in
