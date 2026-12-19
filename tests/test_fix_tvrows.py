@@ -237,16 +237,24 @@ def test_a_theme_tune_kodi_never_starts_gives_the_volume_back(monkeypatch, tmp_p
 
 # ----- a Live TV channel change: Kodi's channels read once -----
 
+def guide_time(hours):
+    """Kodi's guide time (UTC) hours from the start of this hour. The guide here was
+    fixed times once (2026-12-19 14:00-17:00), and the test failed from 16:00 that day,
+    when the next programme had begun."""
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(int(time.time()) // 3600 * 3600 + hours * 3600))
+
+
 def live_tv(monkeypatch):
-    """A service watching Live TV, with Kodi's JSON-RPC counted."""
+    """A service watching Live TV, with Kodi's JSON-RPC counted: each channel's
+    programme on now began an hour before this hour, its next begins the next hour."""
     from resources.lib.silokodi import service as service_module
     from tests.test_service import bare_service
     asked = []
     found = [{'channelid': n, 'channelnumber': n, 'label': 'Channel %d' % n, 'icon': '%d.png' % n,
               'hasarchive': n == 2, 'hidden': False,
               'broadcastnow': {'title': 'Now %d' % n, 'thumbnail': 'now%d.jpg' % n, 'genre': ['Live'],
-                               'starttime': '2026-12-19 14:00:00', 'endtime': '2026-12-19 16:00:00'},
-              'broadcastnext': {'title': 'Next %d' % n, 'starttime': '2026-12-19 16:00:00'}} for n in range(1, 6)]
+                               'starttime': guide_time(-1), 'endtime': guide_time(1)},
+              'broadcastnext': {'title': 'Next %d' % n, 'starttime': guide_time(1)}} for n in range(1, 6)]
 
     def jsonrpc(method, **params):
         asked.append(method)
@@ -257,8 +265,8 @@ def live_tv(monkeypatch):
         if method == 'PVR.GetChannels':
             return {'channels': [dict(c) for c in found]}
         if method == 'PVR.GetBroadcasts':
-            return {'broadcasts': [{'title': 'Next %d' % params['channelid'], 'starttime': '2026-12-19 16:00:00',
-                                    'endtime': '2026-12-19 17:00:00'}]}
+            return {'broadcasts': [{'title': 'Next %d' % params['channelid'], 'starttime': guide_time(1),
+                                    'endtime': guide_time(2)}]}
         return None
     monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
     monkeypatch.setattr(banner, '_broadcasts', {})
