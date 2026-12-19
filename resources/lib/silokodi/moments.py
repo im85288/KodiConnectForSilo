@@ -35,8 +35,13 @@ ESPN_DAY = 5 * 3600  # ESPN's days are US Eastern's: a programme's is the UTC da
 BEHIND = 15  # seconds the catch-up's clock runs behind ESPN's (calibrated on the TV)
 BUILD_UP = 20  # seconds before a moment to play from, at least: the whole minute adds up to 59
 WAIT = 20  # seconds for catch-up to start playing before the seek
+# A programme's catch-up opens at its start; the picture's time is only believed within
+# this of it (IPTV Simple may open a few minutes early), as Kodi first says the live end.
+OPENED_NEAR = 10 * 60
 SETTLE = 12  # seconds for a seek to land
 OFF = 90  # seconds off the moment after a seek: tried once more
+LIVE_BEHIND = 15  # seconds behind now a channel's picture still counts as live (its stream's own delay)
+STOP_WAIT = 5  # seconds for a stopped picture to end before Watch live opens the channel
 NOT_IN_CATCHUP, NO_SEEK, NOT_IN_GUIDE = 30308, 30309, 30310
 # The Sports windows a match centre's moment closes: the centre, the Sports page, the Sports Hub.
 SPORTS_WINDOWS = (1187, 1186, 1184)
@@ -327,14 +332,46 @@ def play(channel_id, start, at=None):
             def onAVStarted(self):
                 self.began = True
         player = Started()
+        asked = time.time()
         kodi.jsonrpc('Player.Open', item={'broadcastid': broadcast})
         if not at:
             return True
-        landed = wait(WAIT, lambda: player.began and picture_time(at) is not None) and seek_to(at)
+        # Until the stream's first timestamps Kodi says the catch-up's live end is
+        # the picture's time (2026-12-19: 13:11:17 for a programme from 11:00), and a
+        # seek from there lands hours early (10:18), costing a second seek (~12 s):
+        # the seek waits for the time to be at the programme's start.
+        if wait(WAIT, lambda: player.began and opened(picture_time(at), start)):
+            kodi.log('Moments: catch-up playing from %s, %.1f s after it was asked' % (
+                kodi.clock(picture_time(at)), time.time() - asked))
+        landed = player.began and seek_to(at)
     kodi.log('Moments: channel %d from %s: %s' % (channel_id, kodi.clock(at), 'there' if landed else 'not there'))
     if not landed:
         kodi.notify(kodi.string(NO_SEEK))
     return landed
+
+
+def opened(position, start):
+    """Whether position (picture_time()) is where a programme's catch-up
+    opens, at its start (OPENED_NEAR either side), not Kodi's first answer."""
+    return position is not None and abs(position - start) <= OPENED_NEAR
+
+
+def play_live(channel_id):
+    """Play the channel live (the options panel's Watch live). Kodi takes
+    Player.Open for the channel it plays already as 'full screen', even
+    when it plays the channel's catch-up or a timeshift behind live: Watch
+    live from a goal's catch-up did nothing (2026-12-19). So a picture of
+    the channel more than LIVE_BEHIND s behind now is stopped first."""
+    from .tvrows import playing_channel
+    channel_id = int(channel_id)
+    if playing_channel() == channel_id:
+        now = time.time()
+        position = picture_time(now)
+        if position is not None and now - position > LIVE_BEHIND:
+            kodi.log('Watch live: channel %d is %d s behind live: stopped, then opened' % (channel_id, now - position))
+            kodi.jsonrpc('Player.Stop', playerid=1)
+            wait(STOP_WAIT, lambda: not kodi.jsonrpc('Player.GetActivePlayers'))
+    kodi.jsonrpc('Player.Open', item={'channelid': channel_id})
 
 
 def from_centre(n, now=None):

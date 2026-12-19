@@ -450,8 +450,9 @@ def run(n):
         if fromstart.play(target['channel'], target['start']):
             xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
     elif key == 'live':
+        from . import moments
         xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
-        kodi.jsonrpc('Player.Open', item={'channelid': int(target['channelid'])})
+        moments.play_live(target['channelid'])
     elif key == 'iplayer':
         from . import iplayer
         if iplayer.play_programme(target['channel'], target['start']):

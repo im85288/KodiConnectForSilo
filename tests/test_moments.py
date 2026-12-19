@@ -399,3 +399,64 @@ def test_menu_on_a_match_on_a_channel_without_catch_up(monkeypatch):
     assert props['opt.note'] == 'From catch-up  ·  Sky Sports Premier League'
     target = json.loads(props['opt.target'])
     assert target['showing'] == showing and target['simulcast'] and len(target['moments']['goals']) == 3
+
+
+def test_a_catch_up_is_seeked_from_its_start_not_kodis_first_answer(monkeypatch):
+    # Until the stream's first timestamps Kodi says the catch-up's live end: on
+    # 2026-12-19 a seek from it landed hours early and took a second seek.
+    picture = Picture(monkeypatch, playing=9, position=None)
+    live_end, answered = PROGRAMME + 3 * 3600, []
+
+    def picture_time(near):
+        if picture.playing == 2 and len(answered) < 2:
+            answered.append(live_end)
+            return live_end
+        return picture.position
+    monkeypatch.setattr(moments, 'picture_time', picture_time)
+    monkeypatch.setattr(moments, 'wait', lambda seconds, done: any(done() for _ in range(5)))
+    at = moments.start_at(SECOND_HALF)
+    assert moments.play(2, PROGRAMME, at) and picture.position == at
+    assert [c for c in picture.calls if c[0] == 'Player.Seek'] == [
+        ('Player.Seek', {'playerid': 1, 'value': {'seconds': at - PROGRAMME}})]
+
+
+def live_picture(monkeypatch, playing, behind):
+    """Kodi playing channel playing, its picture behind seconds behind now (None: no time)."""
+    calls = []
+
+    def jsonrpc(method, **params):
+        calls.append((method, params))
+        if method == 'Player.GetActivePlayers':
+            return [] if any(c[0] == 'Player.Stop' for c in calls) else [{'playerid': 1}]
+        return {}
+    monkeypatch.setattr(moments.kodi, 'jsonrpc', jsonrpc)
+    from resources.lib.silokodi import tvrows
+    monkeypatch.setattr(tvrows, 'playing_channel', lambda: playing)
+    now = time.time()
+    monkeypatch.setattr(moments, 'picture_time', lambda near: None if behind is None else now - behind)
+    monkeypatch.setattr(moments, 'wait', lambda seconds, done: done())
+    return calls
+
+
+def test_watch_live_from_the_channels_catch_up_stops_it_first(monkeypatch):
+    # Kodi takes Player.Open for the channel it plays as 'full screen', its
+    # catch-up too: Watch live from a goal's catch-up did nothing (2026-12-19).
+    calls = live_picture(monkeypatch, playing=2, behind=900)
+    moments.play_live(2)
+    assert [c[0] for c in calls] == ['Player.Stop', 'Player.GetActivePlayers', 'Player.Open']
+    assert calls[-1] == ('Player.Open', {'item': {'channelid': 2}})
+
+
+def test_watch_live_on_the_channel_live_already_or_on_another_only_opens_it(monkeypatch):
+    for playing, behind in ((2, 6), (2, None), (9, 900), (None, None)):
+        calls = live_picture(monkeypatch, playing, behind)
+        moments.play_live(2)
+        assert calls == [('Player.Open', {'item': {'channelid': 2}})], (playing, behind)
+
+
+def test_watch_live_in_the_panel(monkeypatch):
+    props, ran = panel(monkeypatch, TARGET)
+    live = []
+    monkeypatch.setattr(moments, 'play_live', live.append)
+    options.run('5')  # Watch live
+    assert ran[-2:] == ['Dialog.Close(1181)', 'Dialog.Close(1183)'] and live == [1]
