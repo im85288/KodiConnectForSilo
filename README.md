@@ -251,6 +251,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.69.0 (2026-12-19)
+- **A match's moments from catch-up (Skyline 0.65.0):** Menu on a football match that has kicked off offers From
+  kick-off, Second half and Goals first, with their times (and how many goals) on the right. Goals lists each goal in
+  the panel ("34'  Barnes", the score after it on the right); each row plays the match's catch-up from just before
+  that moment, timed by ESPN's match timeline, with one seek once the catch-up plays. A channel that keeps no
+  catch-up (Sky Sports Main Event, Football) plays the same match from a channel that does, and the panel's note
+  names that channel; Start over plays that one too.
+- **Match centre:** OK on a timeline row with ESPN's time plays the match's catch-up from just before that moment.
+- **Watch live** from a channel's own catch-up goes live. Before, it did nothing: Kodi took the channel as already
+  playing.
+
 ### v0.68.0 (2026-12-18)
 - **Multiview, Spotlight:** the focus on a small tile only brings its sound; it no longer becomes the big one after
   1.5 s. OK on a small tile makes it the big one (a second OK before that's done does nothing); OK on the big tile,
