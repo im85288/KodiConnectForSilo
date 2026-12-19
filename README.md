@@ -251,6 +251,18 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.71.0 (2026-12-19)
+- **Watch highlights (Skyline 0.67.0):** a finished match's centre offers the match's highlights when the IPTV
+  playlist server keeps them: its `highlights.py` saves the team's from the provider's catch-up after they air (Sky
+  Sports Premier League's "PL: X v Y Hlts", else TNT Sports' shorter replay) and keeps them once catch-up has dropped
+  them. `highlights.py` here reads the server's `/highlights.json`; the centre's button (`silokodi.mc.highlights`,
+  `mode=highlights&id=`) plays the kept file from its start, and Kodi seeks in it. One no longer kept says so.
+- **Results: your team's whole season (Skyline 0.67.0):** the Sports page's and the Sports Hub's Results hold every
+  competitive match of the main team's season (Your team, from ESPN's schedule), newest first, up to 60, instead of
+  the last six of every followed team, so an older match's centre (and its highlights) can be opened. Club and
+  international friendlies are left out; Fixtures still list every followed team's. A schedule kept by an earlier
+  version is asked for again at once.
+
 ### v0.70.0 (2026-12-19)
 - **Multiview from what's on (Skyline 0.66.0):** the Live TV overlay's Multiview button, between Guide and Options,
   and Watch in Multiview in Menu on a programme on now (both shown while the playlist server has Multiview) open

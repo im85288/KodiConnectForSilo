@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.70.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.71.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.70.0: Multiview from what's on (Skyline 0.66.0): the Live TV overlay's Multiview button, or Watch in Multiview in Menu on a programme on now, opens the channel list with that channel ticked; Done starts Multiview with it big and heard.
+    <news>0.71.0: A finished match's centre plays its highlights when the IPTV playlist server kept them (Sky Sports Premier League's, else TNT Sports' shorter replay), after catch-up has dropped them. Results hold your team's whole season, without friendlies.
+
+0.70.0: Multiview from what's on (Skyline 0.66.0): the Live TV overlay's Multiview button, or Watch in Multiview in Menu on a programme on now, opens the channel list with that channel ticked; Done starts Multiview with it big and heard.
 
 0.69.0: Menu on a football match that has kicked off offers From kick-off, Second half and each goal, played from catch-up just before the moment (through another channel's catch-up when the match's channel keeps none); OK on a match centre row plays from it too. Watch live from a channel's catch-up now goes live.
 
 0.68.0: Multiview's Spotlight: moving to a small tile only brings its sound; OK makes it the big one, OK on the big one plays it full screen. A review of the whole add-on: about 50 MB less memory, one Kodi row a season, the theme tune's volume lowered as set, reminders on their own match only, no signed addresses in the log.
 
-0.67.0: Skyline 0.63.0's Home page: a drawn house with the power flowing now (solar, battery, grid, heat pump, car) and tiles for solar, the home and the grid, on the weather's sky. The Cameras page's strip: the weather, the front door's lock, the doorbell's last ring and the last person or motion seen.
-
-0.66.0: Multiview's Spotlight follows you as the sound does: rest on a small tile and it becomes the big one. OK on any tile plays that channel full screen, as in Side by side. The Multiview button comes back a minute after the playlist server restarts, not half an hour.</news>
+0.67.0: Skyline 0.63.0's Home page: a drawn house with the power flowing now (solar, battery, grid, heat pump, car) and tiles for solar, the home and the grid, on the weather's sky. The Cameras page's strip: the weather, the front door's lock, the doorbell's last ring and the last person or motion seen.</news>
   </extension>
 </addon>
