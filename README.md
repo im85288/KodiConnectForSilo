@@ -114,10 +114,10 @@ the same properties.
   before the guide lists it), as `silo.tv.<n>.<card>.<field>`; the last channel watched plays behind the page,
   following the card you rest on. A match yet to start can have a reminder.
 - **Recents** (Skyline's Recents page): three rows as `silo.recents.<n>.<card>.<field>`: Pick Up Where You Left
-  Off (catch-up programmes and kept highlights stopped part-way, the BBC account's Continue watching on iPlayer
-  and Kodi's part-watched Silo titles: a show's newest episode only, none once a later one is watched; newest
-  first), Channels (the TV page's recent channels) and Places (Match centre, Sports, Multiview, Cameras, Skyline's
-  Home page and YouTube, as you open them; `tv.icon` and the weather's sky as `art.landscape`). Each card carries
+  Off (catch-up programmes stopped part-way, the BBC account's Continue watching on iPlayer and Kodi's
+  part-watched Silo titles: a show's newest episode only, none once a later one is watched; newest first),
+  Channels (the TV page's recent channels) and Places (Match centre, Sports and YouTube, as you open them;
+  `tv.icon`). Each card carries
   its hero's buttons: `recents.verb` (Resume, Watch or Open) for `tv.play`, `recents.start` (from the beginning)
   and `recents.remove` (an iPlayer programme leaves the BBC account's Continue watching too). A Silo title's card
   has Home's hero fields (`art.clearlogo`, `mpaa`, `badge1`-`3`, `dv`, the ratings and Home's `hero.detail`) and
@@ -127,61 +127,6 @@ the same properties.
   overlay, long OK the guide, Left recent channels, Right the mini guide), the player's (Back stops, or
   dismisses the pause screen), Home's (Menu and long OK open Silo's menu on every Skyline page) and the info
   page's Back (to the page it was reached from), and takes them away for any other skin.
-- **Cameras** (with a camera server set): `silokodi.cam.count` and `silokodi.cam.<n>.id` / `.name` / `.kind` /
-  `.image`, for Skyline's Cameras page (window 1185) and doorbell panel (window 1196, `silokodi.cam.door.*`).
-  See Cameras below.
-- **Multiview** (with Live TV from an IPTV playlist server that has it): `silokodi.mv.count`, `.shape`,
-  `.layout`, `.most`, `.sound`, `.live`, `.note` and `silokodi.mv.<n>.name` / `.now` / `.logo`, with a goal
-  in a tile's match as `silokodi.mv.<n>.goal` / `.goalscore` / `.goalnew`, for Skyline's Multiview page
-  (window 1179). See Multiview below.
-
-## Cameras
-
-Home cameras, as the Home app shows them on an Apple TV. The add-on talks to a camera server on your network
-(Settings -> Cameras -> Camera server), which needs:
-
-- `/cameras.json`: `{"cameras": [{"id", "name", "kind" ("camera" or "doorbell"), "live"}]}`, `live` being an
-  address Kodi can play (RTSP, HTTP);
-- `/grid.ts`: every camera in one live video, MPEG-TS over HTTP, 1920x1080, the cameras three a row in 576x324
-  tiles from (72, 216), 24 px apart (Skyline draws their names and focus there);
-- `/still/<id>.jpg`: a camera's newest still, with its age in seconds in `X-Still-Age`; `?cached=1` for the
-  last one kept, without starting the camera;
-- `/events?after=<n>&wait=<s>`: `{"events": [{"kind": "ring", "camera", "name", "at"}], "last"}`, held up to
-  `wait` seconds until there is one.
-
-The author's runs FFmpeg over Scrypted's rebroadcast streams, with a Scrypted script posting the doorbell's
-rings. Kodi plays one video at a time, hence the server's grid: Skyline's Cameras page plays it behind the
-page, with each camera's last still until its picture comes. OK plays a camera full screen; Back returns to its
-tile. A ring opens the doorbell panel over whatever is on (waking the screensaver) for 30 s, with the
-doorbell's still twice a second; Watch live plays it, then starts again what was playing, where it was.
-
-## Multiview
-
-2 to 4 TV channels at once, on Skyline's Multiview page (the TV page's Multiview button). Kodi plays one video
-at a time, so the IPTV playlist server Live TV reads (the address in IPTV Simple's M3U setting, less its file)
-tiles the channels into one picture, one provider connection a channel, and the page draws names, focus and
-the sound mark over the tiles. The server needs:
-
-- `/multiview.json`: `{"tiles" (most channels), "layout" ("side" or "spotlight"), "audio" (0-based tile),
-  "chosen": [keys], "channels": [{"key", "name", "number", "now", "started"}]}` (`now`: the programme's title,
-  `started`: its start, epoch seconds);
-- `/play/multiview.ts`: the picture, MPEG-TS over HTTP, 3840x2160 (Kodi plays it through
-  inputstream.ffmpegdirect in timeshift mode, which carries it over a change of channels or layout);
-- `POST /multiview/set` (`keys`, `layout`, `audio`), `POST /multiview/audio` (`n`) and
-  `POST /multiview/release`: stop at once and answer once the provider has a connection free.
-
-Channels (Up from the tiles) chooses them from every channel the server offers; Side by side and Spotlight set
-the layout (Spotlight makes the tile you were on the big one). The sound follows the tile you're on. OK on one of
-Spotlight's small tiles makes it the big one; OK on the big tile, or any tile in Side by side, plays that channel
-full screen, once the server has let its connections go; Back returns to the page and the picture.
-Leaving the page stops the picture and frees the connections.
-
-A goal in the match on a tile you aren't listening to shows on that tile: its edge pulses and a strip along
-its foot names the scorer, the minute and the score, for 20 s, so you can move over for the replays. The add-on
-finds each tile's match in ESPN's day from the programme's title (both sides named), asks ESPN every 20 s while
-the picture is up, and holds each goal until it's in the picture: 48 s after ESPN's time for it, which is how far
-behind the author's provider runs (`BEHIND` in `tilegoals.py`). Football only; nothing for the tile you're
-hearing, nor for goals scored before the page opened.
 
 ## Direct paths
 
@@ -218,15 +163,13 @@ pair holds.
 - **Playback -> Live TV keys** (with Skyline): OK what's on with the playback buttons, Up/Down browse channels,
   Left/Right the recent channels with the one watched before selected (with the banner up, its earlier and later
   programmes).
-- **Playback -> My teams** (with Skyline's TV page): your teams, comma separated (`Newcastle United, Newcastle
-  Utd`): every name a guide may use for a team.
+- **Playback -> My teams** (with Skyline's TV page): your teams, comma separated (`Manchester United, Man Utd`):
+  every name a guide may use for a team.
 - **Playback -> Live sport groups** (with Skyline's TV page): a tick list of your playlist's groups for Live
   sport now; none ticked, every group. My teams always looks in every group.
 - **Playback -> Top 10 rows** chooses which Home rows Skyline numbers, as Netflix's Top 10 (Skyline's own
   settings open the same choice). Until you choose: rows titled Trending This Week or IMDb Popular.
 - **Playback -> Theme music on show pages** (on by default; Skyline's skin settings turn it off too).
-- **Cameras -> Camera server** (with Skyline): the address of your camera server (see Cameras); empty, no
-  camera button. **Show the doorbell panel** turns the panel off.
 - **Sync -> Choose libraries** limits which Silo libraries are synced.
 - **Sync -> Rewrite every item** re-fetches every title (use after changing the relay port).
 - **Sync -> Remove all Silo items** removes everything this add-on wrote to the Kodi library.
@@ -315,63 +258,43 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ### v0.72.0 (2026-12-20)
 - **Recents (Skyline 0.68.0):** Skyline's Recents page, after Sky OS 2.0's (`recents.py`), in three rows. Pick Up
-  Where You Left Off: catch-up programmes and kept highlights stopped part-way, the BBC account's Continue watching
-  on iPlayer and Kodi's part-watched Silo titles (a show's newest episode only, none once a later one is watched),
-  newest first. Channels: the TV page's recent channels. Places: Match centre, Sports, Multiview, Cameras, Skyline's
-  Home page and YouTube, as you open them. Each card carries its hero's buttons: Resume (Watch for a channel or an
-  iPlayer episode not started yet, Open for a place), From the beginning and Remove (a Silo title also leaves Silo's
-  Continue Watching, an iPlayer programme the BBC account's Continue watching). A Silo title's hero is Home's: its
-  colour, logo, age rating, cast line, quality badges and ratings.
+  Where You Left Off: catch-up programmes stopped part-way, the BBC account's Continue watching on iPlayer and
+  Kodi's part-watched Silo titles (a show's newest episode only, none once a later one is watched), newest first.
+  Channels: the TV page's recent channels. Places: Match centre, Sports and YouTube, as you open them. Each card
+  carries its hero's buttons: Resume (Watch for a channel or an iPlayer episode not started yet, Open for a place),
+  From the beginning and Remove (a Silo title also leaves Silo's Continue Watching, an iPlayer programme the BBC
+  account's Continue watching). A Silo title's hero is Home's: its colour, logo, age rating, cast line, quality
+  badges and ratings.
 - **Team reminders:** every half hour the service sets a reminder for each of your team's matches the guide lists,
   on the channels the Sports page offers, unless one is set already or you removed it (removals are kept two days
   past the match). Off with the new "Remind me of my team's matches".
-- **Goals in a row (Skyline 0.68.0):** the IPTV playlist server keeps each of your team's goals as a clip
-  (`/goals.json`). The match centre offers them on a button and the options panel's Goals list starts with them;
-  they play as a playlist (Next skips one), and started from a match that's on, the channel goes live again after
-  the last goal.
-- **Multiview goal alerts (Skyline 0.68.0):** while Multiview is up, each tile's match is asked about every 20 s. A
-  new goal on a tile you aren't listening to shows on that tile for 20 s once it's in the picture: the scorer and
-  minute, and the score with the scoring side in bold. Nothing for the tile you hear or for goals before the page
-  opened; moving to the tile takes it away.
-- Tests and the camera server setting's help text use example addresses.
+- Tests use example addresses.
 
 ### v0.71.0 (2026-12-19)
-- **Watch highlights (Skyline 0.67.0):** a finished match's centre offers the match's highlights when the IPTV
-  playlist server keeps them: its `highlights.py` saves the team's from the provider's catch-up after they air (Sky
-  Sports Premier League's "PL: X v Y Hlts", else TNT Sports' shorter replay) and keeps them once catch-up has dropped
-  them. `highlights.py` here reads the server's `/highlights.json`; the centre's button (`silokodi.mc.highlights`,
-  `mode=highlights&id=`) plays the kept file from its start, and Kodi seeks in it. One no longer kept says so.
 - **Results: your team's whole season (Skyline 0.67.0):** the Sports page's and the Sports Hub's Results hold every
   competitive match of the main team's season (Your team, from ESPN's schedule), newest first, up to 60, instead of
-  the last six of every followed team, so an older match's centre (and its highlights) can be opened. Club and
-  international friendlies are left out; Fixtures still list every followed team's. A schedule kept by an earlier
-  version is asked for again at once.
+  the last six of every followed team, so an older match's centre can be opened. Club and international friendlies
+  are left out; Fixtures still list every followed team's. A schedule kept by an earlier version is asked for again
+  at once.
 
 ### v0.70.0 (2026-12-19)
-- **Multiview from what's on (Skyline 0.66.0):** the Live TV overlay's Multiview button, between Guide and Options,
-  and Watch in Multiview in Menu on a programme on now (both shown while the playlist server has Multiview) open
-  Multiview's channel list with that channel ticked first. Done starts Multiview in Spotlight with it big and its
-  sound on, the others in the guide's order; Back leaves what was playing. A channel Multiview doesn't carry says so.
-  While a Multiview tile plays full screen the overlay's button stays hidden (Back returns to the Multiview page).
+- Fixes and internal changes.
 
 ### v0.69.0 (2026-12-19)
 - **A match's moments from catch-up (Skyline 0.65.0):** Menu on a football match that has kicked off offers From
   kick-off, Second half and Goals first, with their times (and how many goals) on the right. Goals lists each goal in
-  the panel ("34'  Barnes", the score after it on the right); each row plays the match's catch-up from just before
+  the panel ("34'  Smith", the score after it on the right); each row plays the match's catch-up from just before
   that moment, timed by ESPN's match timeline, with one seek once the catch-up plays. A channel that keeps no
-  catch-up (Sky Sports Main Event, Football) plays the same match from a channel that does, and the panel's note
-  names that channel; Start over plays that one too.
+  catch-up plays the same match from a channel that does, and the panel's note names that channel; Start over plays
+  that one too.
 - **Match centre:** OK on a timeline row with ESPN's time plays the match's catch-up from just before that moment.
 - **Watch live** from a channel's own catch-up goes live. Before, it did nothing: Kodi took the channel as already
   playing.
 
 ### v0.68.0 (2026-12-18)
-- **Multiview, Spotlight:** the focus on a small tile only brings its sound; it no longer becomes the big one after
-  1.5 s. OK on a small tile makes it the big one (a second OK before that's done does nothing); OK on the big tile,
-  on any Side by side tile, or the tile menu's Full screen plays that channel full screen.
 - **A review of the whole add-on** (64 fixes, 832 tests). Kodi uses about 50 MB less memory (a fresh start, 3 minutes
-  at Home: 411 MB -> 363 MB; the House page 424 MB -> 366 MB), mostly because screens' work is done only while they
-  show and values are set or saved only when they change. Fixes you may notice:
+  at Home: 411 MB -> 363 MB), mostly because screens' work is done only while they show and values are set or
+  saved only when they change. Fixes you may notice:
   - Library: each season keeps one Kodi row (the first start repairs duplicates); a recorded Kodi id is checked
     before a title is written or deleted through it; a failed sync batch no longer undoes other writes; realtime
     events leave excluded libraries out and work on household profiles; a box set deleted in Kodi comes back with
@@ -387,68 +310,31 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
     routes of a playback session.
 
 ### v0.67.0 (2026-12-18)
-- **Home page (Skyline 0.63.0):** the weather's sky behind it (house.sky: by day or night), and in place of
-  Predbat's plan chart a drawn house with moving lines for the power flowing now: house.flow.solar / battery /
-  grid / heat / car (in, out or none), and tiles for solar, the home and the grid (house.solar, home, grid).
-- **Cameras page:** a strip under the grid: the weather (house.outside.line), the front door's lock (house.door,
-  door.ok; from the camera server's /home.json), and the doorbell's last ring, last person, vehicle, animal or
-  package seen and last motion (cam.recent.*, from the camera server's /cameras.json recent; motion and sightings
-  come from a Scrypted script). The house values are asked every 30 s while the Cameras page shows.
+- Fixes and internal changes.
 
 ### v0.66.0 (2026-12-18)
-- **Multiview:** Spotlight follows the focus as the sound does: resting 1.5 s on a small tile makes it the big
-  one, with its sound and the focus; moving through the tiles quicker changes nothing. OK on any tile, big or
-  small, plays that channel full screen, as in Side by side (before, OK on a small tile made it big).
-- **Multiview:** when the playlist server doesn't answer (restarting, its host rebooting) the add-on asks again a
-  minute later, so the TV page's Multiview button comes back then instead of up to 30 minutes later.
+- Fixes and internal changes.
 
 ### v0.65.0 (2026-12-18)
-- **Multiview, a tile's menu:** Menu or a long OK on a tile opens a list for that tile: Full screen, Remove this
-  channel (with more than 2) and every channel with what's on now, its own ticked. Another channel changes only
-  that tile (one already on another tile trades places); the sound stays with the channel you were hearing.
-- **Multiview, Live now** (Skyline's new pill): the channels whose programme the guide marks live, your teams'
-  matches first (the Sports page's team and My teams), then matches before other events, earliest first, one
-  channel a programme; ticked in the channel list to change before Done. Spotlight with your team big when it's
-  playing, else Side by side. With fewer than 2 it says so and keeps your channels.
-- **Multiview, Reconnecting:** while the page is up the add-on asks the playlist server every 3 s which tiles'
-  streams have dropped and sets `silokodi.mv.<n>.down`; Skyline shows the logo and "Reconnecting…" there until it's
-  back. Needs the IPTV playlist server's update (a dropped channel no longer freezes the whole picture).
+- Fixes and internal changes.
 
 ### v0.64.0 (2026-12-18)
-- **Multiview:** Skyline's TV page shows its Multiview button only when the IPTV playlist server has Multiview:
-  the add-on asks it (`/multiview.json`) at start, every 30 minutes and as the page opens, and sets
-  `silokodi.mv.on`. Only a playlist that is the server's own `live.m3u` is asked; a provider's address never is.
+- Fixes and internal changes.
 
 ### v0.63.0 (2026-12-18)
-- **Multiview:** OK on one of Spotlight's small tiles makes it the big one, with its sound and the focus; OK on
-  the big tile (or any tile in Side by side) still plays that channel full screen. Before, a small tile became big
-  only by focusing it and pressing Spotlight again, and only tile 2 could. "Changing…" shows only as long as the
-  server takes: with the playlist server's update, the sound and Side by side's order switch at once, and a
-  layout or a new big tile shows in under a second.
+- Fixes and internal changes.
 
 ### v0.62.0 (2026-12-17)
-- **Multiview (Skyline 0.60.0):** a Multiview button after Sports on the TV page opens a page with 2 to 4 of your
-  TV channels at once, side by side (a grid of 4) or with one big (Spotlight). Channels picks them from every
-  channel (with what's on now) in Skyline's own list, which stops at the account's connections (Kodi's
-  multiselect can't); the sound follows the tile you're on, and OK on a tile plays that channel full screen once
-  the server has let its connections go; Back returns to the page. Needs the IPTV playlist server's Multiview
-  (see Multiview above); it isn't a channel any more.
+- Fixes and internal changes.
 
 ### v0.61.0 (2026-12-17)
-- **Home page:** the house values feed Skyline 0.59.0's full-screen Home page: the battery and hours left,
-  Predbat's action now and next (window, target, rate), the coming steps, the bill today and tomorrow, the lowest
-  battery ahead, power now, energy used today, heating and hot water, the car (locked or not), alerts, and the
-  weather now and at each of the chart's times (day or night icons by sunrise and sunset). The plan's chart comes
-  from the camera server as a picture, kept in the add-on's profile (`house/`), one file per version.
 - **Continue Watching is Silo only:** BBC iPlayer's cards are gone from Home's Continue Watching (with them first,
   coming back from YouTube could leave the row blank), and so is its setting.
 
 ### v0.60.1 (2026-12-17)
 - **Continue Watching without YouTube:** YouTube's cards are gone from Home's Continue Watching. One started its
-  video part-way in, and on the Ugoos the picture broke up (the stream changed resolution under Kodi). BBC iPlayer
+  video part-way in, and on a TV box the picture broke up (the stream changed resolution under Kodi). BBC iPlayer
   stays. The Sports page's YouTube highlights play as before.
-- **No house line on the screensaver:** the battery, car and temperature line is gone (a fixed bright line risks
-  burn-in on an OLED). The Home panel stays.
 
 ### v0.60.0 (2026-12-17)
 - **One Continue Watching:** Home's Continue Watching row also lists BBC iPlayer and YouTube (settings: Continue
@@ -456,10 +342,6 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   placed by when you last played that programme in Kodi (ones you only started elsewhere go after Silo's). YouTube
   brings at most 3 videos played in the last 3 days, 2-90% watched, resuming where you stopped. A card's menu
   removes it from the row.
-- **Home panel:** with a camera server that answers `/home.json` (the house's values, read from Home Assistant),
-  Skyline 0.58.0's bar gets a house button opening a panel: battery, power in use and its price, today's cost, hot
-  water, outside, Octopus's next free electricity session and the car. The screensaver shows "Battery · Car ·
-  outside" bottom right (setting: on). Without such a server nothing shows.
 
 ### v0.59.2 (2026-12-17)
 - **Screensaver and skin reloads:** a skin reload while the screensaver ran (Skyline updating itself, or a reload
@@ -507,21 +389,10 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   this TV" and "HDR on this TV"; "series" instead of "TV shows" throughout.
 
 ### v0.55.1 (2026-12-16)
-- **Cameras page's stills:** opening the page fetches every tile's still at once, and each fetch made the stills
-  folder if it wasn't there; on the first opening after Kodi started they raced and all but one failed
-  (`FileExistsError`), so those tiles stayed blank until the grid's picture came. The folder is made once, safely.
+- Fixes and internal changes.
 
 ### v0.55.0 (2026-12-16)
-- **Cameras (Skyline 0.53.0):** with a camera server set (Settings -> Cameras), Skyline's bar has a camera
-  button. Its page plays every camera live at once: Kodi plays one video at a time, so the server makes one grid
-  video, played in the page's video window, and the page draws each camera's name and the focus over its tile,
-  with its last still until the grid's picture comes. OK plays a camera full screen; Back (Skyline's or Kodi's
-  own) comes back to its tile and the grid starts again. A page left 10 minutes untouched goes Home, as a
-  playing video holds off the screensaver; a grid left playing without its page is stopped.
-- **Doorbell panel:** the service waits on the server's `/events`; a ring opens a panel top right over
-  whatever is on, waking the screensaver, with the doorbell's still twice a second for 30 s. Watch live plays the
-  doorbell, and once it stops, what was playing starts again where it was (a film or episode at its time, a
-  channel retuned).
+- Fixes and internal changes.
 
 ### v0.54.0 (2026-12-16)
 - **Info opens Silo's page everywhere:** Kodi's own Info on a list filled from a path (Browse, Search, Collection, a
@@ -537,7 +408,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   the remote's long OK is mapped wherever the keyboard's is.
 - **Main rating follows Skyline's rating switches:** Kodi sorts by a title's main rating (Browse's Rating sort, More
   Like This), which was always IMDb's. It's now the first source the skin shows (`skinoptions.rating_order`); when
-  the switches change, every title switches over in one update per table (0.3 s on the Ugoos).
+  the switches change, every title switches over in one update per table (0.3 s).
 - **Times follow Kodi's region clock:** every time of day the add-on writes (Live TV's banner and overlay, the TV
   page, Sports, the match centre) uses `kodi.clock`, so a 12-hour region reads 9:05 PM, as the skin's own times do.
   Time left is worded one way (`mapping.seconds_left`): "35 min left", "2 h 30 min left".
@@ -555,19 +426,19 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   answer for `ROW_KEEP`, as Discover's rows do; their cards are still built from Kodi's details each time, so
   watched and progress stay current. A catalog change from Silo, or another profile, drops what is kept.
 - **Custom rows listed once:** Skin Shortcuts adds `&reload=...` to an add-on widget's address, so one row was kept
-  under two addresses and listed twice on every refresh (2.0-3.4 s of the other add-on's Python on the Ugoos). Rows
+  under two addresses and listed twice on every refresh (2.0-3.4 s of the other add-on's Python). Rows
   are now kept by their address with the reload value emptied.
 
 ### v0.53.1 (2026-12-15)
 - **Python kept between calls:** `reuselanguageinvoker` (in the `xbmc.addon.metadata` extension, where Kodi reads it).
-  A plugin call no longer starts Python and loads the add-on's code each time (0.22 s on the Ugoos): an info page
+  A plugin call no longer starts Python and loads the add-on's code each time (0.22 s): an info page
   opens in about 0.3 s (was 0.5 s) and the plugin's lists answer about 0.2 s sooner. Kodi keeps one such interpreter in
   all, so the first call after another add-on's (YouTube's, say) still starts fresh.
 
 ### v0.53.0 (2026-12-15)
 - **Movies' and Series' rows published (Skyline 0.51.0):** their first four rows are published as cards with Home's
   (`silo.movies.*`, `silo.series.*`; PUBLISHED_PAGES, PUBLISHED_ROWS), so Skyline shows them the moment the page
-  switches: 0.2-0.4 s on the Ugoos (were 2-3 s, each Silo row a Python run of the plugin).
+  switches: 0.2-0.4 s (were 2-3 s, each Silo row a Python run of the plugin).
 - **Every row as a file:** Home's, Movies' and Series' rows past the fourth are written as playlists in
   `rows/<page>-<row>-<hash>.m3u` (named by content; each card's fields as `#KODIPROP:home.<field>=` lines, path
   `?mode=info`), given as `silo.<page>.<row>.file` and `.cards`; Kodi lists them with no Python run. Home's lower rows
@@ -616,14 +487,14 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   meetings and the league table around the two sides. A fixture's centre has its Remind me (or Watch), and a live
   match's refreshes while it's open.
 - **Highlights:** only your TV teams' BBC iPlayer matches, then the club's own YouTube highlights
-  (`CLUB_YOUTUBE`, Newcastle's @NUFC): the season's "Match Highlights" playlist, found weekly on the channel's
+  (`CLUB_YOUTUBE`): the season's "Match Highlights" playlist, found weekly on the channel's
   Playlists page and read hourly from its feed, played by the YouTube add-on (`mode=youtube`).
 - **Backdrop:** `silokodi.hub.backdrop` is the latest header photo from ESPN's news for your first team that names one
   of its players (its roster), so the page shows your team rather than its opponents.
 
 ### v0.49.1 (2026-12-13)
 - **Sports Hub pictures:** each Live now card carries its programme's picture from Kodi's guide (`picture`, the
-  broadcast's thumbnail: the playlist server's cached Sky picture). Skyline 0.47.1 shows it, and the channel's logo
+  broadcast's thumbnail). Skyline 0.47.1 shows it, and the channel's logo
   when a programme has none.
 
 ### v0.49.0 (2026-12-13)
@@ -685,7 +556,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   list was open, which ran another add-on again over its loaded list; now only Kodi's library lists and this
   add-on's are refreshed.
 - **Continue Watching sooner after a stop**: Home's other rows reload after its publish rather than beside it
-  (about 2 s after a stop on the Ugoos, was 3 s), and Silo confirming a watch state or last-played date Kodi
+  (about 2 s after a stop, was 3 s), and Silo confirming a watch state or last-played date Kodi
   already has no longer reloads every row a second time.
 - **Cheaper row rebuilds**: Silo's Discover rows on the Requests page are kept for 30 minutes (6 rows asked for
   per rebuild, was 15; a request clears them), rebuilds are at least 8 s apart and a burst of library changes
@@ -722,7 +593,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   Watch from catch-up; not started Set or Remove a reminder; a Recent channels card Remove too.
 - **From the beginning** (`fromstart.py`): without tuning to the live channel first; BBC channels from BBC
   iPlayer (the programme's episode, its simulcast while on), then the provider's catch-up; others from catch-up.
-- Keymaps: the SHIELD remote's menu button reaches CoreELEC as `KEY_MENU`, which Kodi doesn't name (key
+- Keymaps: the SHIELD remote's menu button can reach Kodi as `KEY_MENU`, which Kodi doesn't name (key
   `0xf200`); it's mapped beside `menu` in Live TV, channel browsing, the guide and Home.
 
 ### v0.45.0 (2026-11-29)
@@ -751,10 +622,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   (Highlights, Hlts, Live...) isn't.
 
 ### v0.42.0 (2026-11-28)
-- **Match day row**: the playlist's Match day group (its team's channel, each Premier League match, Goal Rush) is
-  the first group row while a match is on (not just a lead-in), its cards titled by the match ("Leeds v Coventry",
-  a lead-in's too) with the channel below; channels with nothing on are left out. A Match day channel in Recent
-  channels is shown the same way. Pictures are the guide's (the playlist server gives every match one).
+- Fixes and internal changes.
 
 ### v0.41.0 (2026-11-28)
 - **Ultra HD on iPlayer** (Skyline 0.38.0): a TV page row of the programmes whose episodes iPlayer has in UHD (ibl
@@ -797,9 +665,9 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   logo, what's on, picture, time left, live) as the channel or programme changes and every 30 s.
 
 ### v0.36.0 (2026-11-26)
-- **Restart what's on now:** up to 24 cards (`RESTART_CARDS`), for Skyline 0.28.0's 24 places: with Premier Sports
-  and Freeview in the guide about 20 programmes qualify, and the 12 places went to Sky Sports and TNT.
-- **TV page:** six guide group rows (`GROUP_ROWS`), so the Match day group still has a row on a match day.
+- **Restart what's on now:** up to 24 cards (`RESTART_CARDS`), for Skyline 0.28.0's 24 places: with a full guide
+  about 20 programmes can qualify, more than the 12 places held.
+- **TV page:** six guide group rows (`GROUP_ROWS`).
 
 ### v0.35.1 (2026-11-26)
 - **Stopping:** the service's timers (picture sizes, Live TV banner, trailer cover) go through `later()` and are
@@ -836,32 +704,23 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   (Kodi's icon for it is the programme's picture).
 
 ### v0.31.0 (2026-11-24)
-- **Live TV colour:** the playing programme's tint (`tv.playing_tint`, from the playlist server's `/tints.json` via
-  `tvrows.picture_tint`, which also reads Kodi's quoted `image://` addresses) for Skyline's OK screen shade and banner
-  card; Coming up next publishes the next programme's (`next.tint`).
 - **Channel starts:** a Live TV channel starting sets `live.switched` (`Player.onPlayBackStarted`, Kodi's `pvr://`
   item), so Skyline keeps Kodi's banner for it hidden; cleared after 20 s if Skyline never saw the banner.
 
 ### v0.30.0 (2026-11-23)
-- **TV page tint:** each card with a picture from the playlist server's cache takes that picture's tint from its
-  `/tints.json` (`tvrows.picture_tints`, `add_tints`), so Skyline's backdrop wash follows it as on Home.
 - **Backdrops:** a card's own picture comes first (`tvrows.backdrop`), then a known team's fanart, then its league's.
 - **Match pictures:** a guide match without one takes TheSportsDB's picture of a fixture between the same sides
   (`fixture_thumb`), else another My teams card's of the same sides (`share_pictures`).
-- **Hidden groups:** channels the playlist marks `tvpage="no"` (the server's `IPTV_TV_PAGE_SKIP`) give their group
+- **Hidden groups:** channels the playlist marks `tvpage="no"` give their group
   no TV page row (`playlist_groups`).
 
 ### v0.29.2 (2026-11-23)
-- **UHD channels for Skyline's guide badge:** `tv.uhd` is `|name|name|` of the playlist's channels marked
-  `realtime="false"` (the playlist server's UHD ones; `tvrows.playlist_uhd`), published as the TV page gathers.
 - **Restart row lengths and quality:** `restart.N.length` ("1h 30m", `tvrows.length`) and `restart.N.quality`
   (HD/UHD).
 
 ### v0.29.1 (2026-11-23)
-- **Lead-ins count down:** a "Next: <event> at 18:25" programme (the playlist server's lead-in before an event) has
-  `left` "Starts in 47 min" (`tvrows.starts_in`), no `percent`, and no times in `hero.facts`.
-- **Group rows with nothing on are hidden:** a guide group none of whose channels has a programme now has no row
-  (Match day between its team's matches); the rows after it move up.
+- **Group rows with nothing on are hidden:** a guide group none of whose channels has a programme now has no row;
+  the rows after it move up.
 
 ### v0.29.0 (2026-11-23)
 - **Restart what's on now** for Skyline's TV guide, as Sky Stream's: programmes on now on catch-up channels, 5 min
@@ -941,7 +800,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 - **Mini guide (long OK in Live TV, Skyline 0.14.3):** `?mode=mini_grid` lists the playing group's channels, each
   with what's on in four half-hour columns (`silo.c<n>.*`, the playing channel marked) for Skyline's window 1198;
   `?mode=mini_shift` moves it a half hour past either edge, a day back into catch-up and two ahead. Kodi's guide
-  is kept five minutes between moves. The playing group is read from Kodi: a name like "UK | Sky Sports" can't go
+  is kept five minutes between moves. The playing group is read from Kodi: a name like "UK | Sports" can't go
   in a plugin path, as Kodi takes what follows a `|` for the address's options.
 
 ### v0.22.0 (2026-11-15)
@@ -977,7 +836,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 ### v0.21.3 (2026-11-14)
 - **Dolby Vision profile:** badges and the info page's Version line name the profile as Dolby writes it, with
   its base layer's compatibility: `DOLBY VISION 7.6` (UHD Blu-ray), `8.1` (HDR10-compatible), `5`. Films get it
-  in one rewrite after updating (45 s for 1,166 films on a Ugoos). Season listings don't name an episode's
+  in one rewrite after updating (45 s for 1,166 films). Season listings don't name an episode's
   profile, so Dolby Vision episodes get it from their details after each sync, in batches of 100 with a pause,
   stopping when Silo rate-limits (HTTP 429) and resuming next sync. A Silo-style skin shows it from `silo.dv` or
   the `silodv` art extra (Skyline 0.12.2).
@@ -1007,7 +866,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
   through.
 
 ### v0.21.0 (2026-11-14)
-- **4K artwork:** when Kodi draws its menus at 4K (as CoreELEC p3i T5 does by default), the add-on asks Silo for
+- **4K artwork:** when Kodi draws its menus at 4K, the add-on asks Silo for
   wider pictures: backgrounds and title logos at their full size (TMDB's originals, backgrounds up to 3840 wide)
   and posters at 1000 wide where Silo has them. Silo's usual "large" pictures (1280-wide backgrounds, 500-wide
   logos) were stretched on 4K menus. On 1080p menus nothing changes. When the size changes, stored picture links
