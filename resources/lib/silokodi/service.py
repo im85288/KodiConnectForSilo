@@ -1863,6 +1863,8 @@ class Service(object):
             return
         age = time.time() - self.recents_at
         new = bool(self.recents_tracker and self.recents_tracker.changed)
+        if opened:
+            kodi.background('recents-places', self.fill_places)
         if self.recents_due or (opened and (age >= RECENTS_FRESH or new)) \
                 or (shown and (new or age >= RECENTS_REFRESH)):
             self.recents_due = False
@@ -1871,6 +1873,20 @@ class Service(object):
             self.recents_publishing = True
             self.recents_at = time.time()
             kodi.background('recents', self.publish_recents_cards)
+
+    def fill_places(self):
+        """Recents' place cards' pictures that are asked for: YouTube's first
+        recommended video (kept a while) and the doorbell's last still (none
+        since Kodi started); the rows again when one came."""
+        try:
+            places = recents.load()['places']
+            changed = recents.refresh_youtube()
+            if 'cameras' in places:
+                changed = self.cameras.kept_stills() or changed
+            if changed:
+                self.recents_due = True
+        except Exception as error:  # never let it stop the service
+            kodi.log_warning('Recents places: %s' % described(error))
 
     def publish_recents_cards(self):
         """Recents' rows (recents.rows): what's kept of catch-up and kept
@@ -1891,8 +1907,7 @@ class Service(object):
             with self.cards_lock:
                 channel_list = recents.channel_cards(self.home_cards, TV_RECENT_ROW)
                 on_iplayer = recents.iplayer_cards(self.home_cards, data, played, TV_IPLAYER_ROW, now)
-            cards = recents.rows(data, silo, channel_list, now, kodi.get_property('house.sky'), on_iplayer,
-                                recents.live_values())
+            cards = recents.rows(data, silo, channel_list, now, on_iplayer, recents.live_values())
             tvrows.add_tints(cards, tvrows.TINTS)  # a programme's picture colour, as the TV page's cards
             recents.plain_tints(cards)
             props = {}

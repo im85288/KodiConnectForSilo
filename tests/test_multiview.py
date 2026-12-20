@@ -134,6 +134,11 @@ def test_tiles_take_kodi_channels_by_name():
         ('Sky News', 41, 'news.png', 'Sky News Today'), ('Newcastle United', None, '', '')]
 
 
+def test_last_names_for_the_recents_card():
+    assert multiview.last_names(status(('sky-news', 'team', 'gone'))) == 'Sky News|Newcastle United'
+    assert multiview.last_names({}) == ''
+
+
 def test_server_is_the_playlists(tmp_path, monkeypatch):
     folder = tmp_path / 'pvr.iptvsimple'
     folder.mkdir()

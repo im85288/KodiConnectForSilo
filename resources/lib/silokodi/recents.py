@@ -77,10 +77,14 @@ NEWEST = {'method': 'lastplayed', 'order': 'descending'}
 
 # What a place card's live line reads (live_values): the house's, the cameras'
 # and the Sports page's values as the add-on last published them.
+# mv.last: Multiview's channels as the playlist server last had them (multiview.py).
 LIVE_KEYS = ('house.battery', 'house.grid.sub', 'house.door', 'cam.recent.ring', 'cam.count', 'hub.backdrop',
-             'hub.team.badge', 'hub.next.heading', 'hub.next.title') + tuple('cam.%d.image' % n for n in range(1, 5))
-YOUTUBE = 'plugin.video.youtube'
-YOUTUBE_STEP = 5  # percent a YouTube video moves on before it's saved again
+             'hub.team.badge', 'hub.next.heading', 'hub.next.title', 'mv.last') + tuple('cam.%d.image' % n
+                                                                                      for n in range(1, 5))
+# YouTube's place shows its first recommended video (youtube_recommended), asked
+# for again as Recents opens once it's YOUTUBE_FRESH old.
+RECOMMENDED = 'plugin://plugin.video.youtube/special/recommendations/'
+YOUTUBE_FRESH = 1800
 
 # Places, the first showing counts (a match's centre opens over Sports):
 # name, when it shows, its card's title, icon (Skyline's media) and line.
@@ -92,6 +96,10 @@ PLACES = (('match_centre', 'Window.IsVisible(1187)', 'Match Centre', 'silo/sport
           # Skyline's Home page (the house button), as its heading calls it.
           ('house', 'Window.IsVisible(1178)', 'Home', 'silo/house_icon.png', 'The house at a glance.'),
           ('youtube', 'Window.IsVisible(youtube-tv.xml)', 'YouTube', 'silo/youtube_mark.png', "YouTube's TV screen."))
+# Each place's colour: its card's tile under its icon when it has nothing of its
+# own to show (Skyline's place_tile.png, coloured with it), and the page's wash.
+PLACE_TINTS = {'match_centre': 'FF2667A6', 'sports': 'FF1E8049', 'multiview': 'FF6544B0', 'cameras': 'FF1C7F88',
+               'house': 'FFA4692A', 'youtube': 'FFB0282C'}
 ANY_PLACE = ' | '.join(place[1] for place in PLACES)
 PLACE = {place[0]: place for place in PLACES}
 YOUTUBE_TAB = 9013  # Skyline's bar button for the YouTube screen (build_home.py)
@@ -229,7 +237,6 @@ class Tracker(object):
         self.guides = {}  # channel id: (read at, keeps catch-up, guide)
         self.kept = {}  # highlights id: the playlist server's details
         self.place = None  # [name, showing since, noted]
-        self.youtube = None  # the YouTube video last saved
         self.changed = False
 
     def tick(self, ticks):
@@ -254,11 +261,8 @@ class Tracker(object):
         for player in kodi.jsonrpc('Player.GetActivePlayers') or []:
             if player.get('type') != 'video':
                 continue
-            item = (kodi.jsonrpc('Player.GetItem', playerid=player['playerid'], properties=['file', 'title', 'art'])
+            item = (kodi.jsonrpc('Player.GetItem', playerid=player['playerid'], properties=['file', 'title'])
                     or {}).get('item') or {}
-            if YOUTUBE in (item.get('file') or ''):
-                self.youtube_playing(item, player['playerid'], now)
-                return None
             if item.get('type') == 'channel':
                 return self.catchup_playing(item, now)
             return self.highlights_playing(item, player['playerid'])
@@ -319,23 +323,6 @@ class Tracker(object):
                 'aired': kept.get('start') or 0, 'replay': kept.get('kind') == 'replay',
                 'position': player_seconds(times.get('time')), 'total': total}
 
-    def youtube_playing(self, item, player_id, now):
-        """The YouTube video playing: the YouTube place's card shows the
-        last one (its picture, title and how far in), kept as it moves on."""
-        times = kodi.jsonrpc('Player.GetProperties', playerid=player_id, properties=['percentage']) or {}
-        art = item.get('art') or {}
-        video = {'title': item.get('title') or item.get('label') or '', 'thumb': art.get('thumb') or art.get('icon') or '',
-                 'percent': int(times.get('percentage') or 0)}
-        last = self.youtube
-        if last and last['title'] == video['title'] and abs(last['percent'] - video['percent']) < YOUTUBE_STEP:
-            return
-        self.youtube = video
-        with LOCK:
-            data = load(self.where)
-            data['places'].setdefault('youtube', {'when': int(now)})['video'] = video
-            save(data, self.where)
-        self.changed = True
-
     def note(self, entry, now):
         """Keep a play's place (saved as it moves on SAVE_STEP); a play
         watched to its end leaves the row."""
@@ -388,7 +375,9 @@ class Tracker(object):
     def note_place(self, name, details, now):
         with LOCK:
             data = load(self.where)
-            data['places'][name] = dict(details, when=int(now))
+            # YouTube's video (refresh_youtube) stays: opening the place again doesn't change it.
+            kept = {key: value for key, value in (data['places'].get(name) or {}).items() if key == 'recommended'}
+            data['places'][name] = dict(kept, **details, when=int(now))
             save(data, self.where)
         self.changed = True
 
@@ -533,22 +522,21 @@ def next_line(heading, title):
 
 def place_preview(name, place, live, exists=os.path.exists):
     """A place card's own look and live line, over its plain one
-    (place_card): what Skyline draws (PLACE_FIELDS, art.landscape, tv.logo,
-    percent) and 'line', the card's line under its title. {} when there's
-    nothing to show (the place keeps its icon on the sky)."""
+    (place_card): what Skyline draws (PLACE_FIELDS, art.landscape, the
+    hero's art.fanart, tv.logo) and 'line', the card's line under its title.
+    {} when there's nothing to show (the place keeps its icon on its colour)."""
     if name == 'youtube':
-        video = place.get('video') or {}
+        video = place.get('recommended') or {}
         if not video.get('thumb'):
             return {}
-        percent = video.get('percent') or 0
-        return {'art.landscape': video['thumb'], 'tv.icon': '', 'tv.logo': 'silo/youtube_mark.png',
-                'percent': str(percent) if 0 < percent < 100 else '', 'line': video.get('title') or ''}
+        return {'art.landscape': video['thumb'], 'art.fanart': video['thumb'], 'tv.icon': '',
+                'tv.logo': 'silo/youtube_mark.png', 'line': video.get('title') or ''}
     if name == 'house':
         # The grid's line only while power flows ('Importing at 6.6p'): idle, it's both rates, too long here.
         grid = live.get('house.grid.sub') or ''
         line = ' · '.join(p for p in ('Battery %s' % live['house.battery'] if live.get('house.battery') else '',
                                       grid if grid.startswith(('Importing', 'Exporting')) else '') if p)
-        return {'place.kind': 'house', 'tv.icon': '', 'line': line}
+        return {'place.kind': 'house', 'tv.icon': '', 'tv.logo': '', 'line': line}
     if name == 'cameras':
         try:
             count = int(live.get('cam.count') or 0)
@@ -560,40 +548,43 @@ def place_preview(name, place, live, exists=os.path.exists):
         line = ' · '.join(p for p in (door, ring) if p)
         if not stills:
             return {'line': line} if line else {}
-        out = {'place.kind': 'grid', 'art.landscape': '', 'tv.icon': '', 'tv.logo': '', 'line': line}
+        out = {'place.kind': 'grid', 'art.landscape': '', 'art.fanart': stills[0], 'tv.icon': '', 'tv.logo': '',
+               'line': line}
         out.update(('place.grid%d' % n, still) for n, still in enumerate(stills, 1))
         return out
     if name == 'multiview':
-        pictures = [p for p in (channel_picture(n) for n in (place.get('channels') or [])[:4]) if p]
+        # The server's channels (kept there, so the card has them without the page opening), else as opened.
+        names = [n for n in (live.get('mv.last') or '').split('|') if n] or place.get('channels') or []
+        pictures = [p for p in (channel_picture(n) for n in names[:4]) if p]
         if not pictures:
             return {}
-        out = {'place.kind': 'grid', 'art.landscape': '', 'tv.icon': '', 'tv.logo': ''}
+        out = {'place.kind': 'grid', 'art.landscape': '', 'art.fanart': pictures[0], 'tv.icon': '', 'tv.logo': ''}
         out.update(('place.grid%d' % n, picture) for n, picture in enumerate(pictures, 1))
         return out
     if name == 'match_centre':
         if not (place.get('logo') and place.get('away_logo')):
             return {}
+        # The hero's picture: the Sports page's backdrop, as the match centre's own page.
         return {'place.kind': 'match', 'place.badge1': place['logo'], 'place.badge2': place['away_logo'],
-                'place.score': place.get('score') or 'v', 'art.landscape': '', 'tv.icon': '', 'tv.logo': '',
+                'place.score': place.get('score') or 'v', 'art.landscape': '',
+                'art.fanart': live.get('hub.backdrop') or '', 'tv.icon': '', 'tv.logo': '',
                 'line': place.get('status') or ''}
     if name == 'sports':
         line = next_line(live.get('hub.next.heading'), live.get('hub.next.title'))
         if not live.get('hub.backdrop'):
             return {'line': line} if line else {}
-        return {'art.landscape': live['hub.backdrop'], 'tv.icon': '',
+        return {'art.landscape': live['hub.backdrop'], 'art.fanart': live['hub.backdrop'], 'tv.icon': '',
                 'tv.logo': live.get('hub.team.badge') or 'silo/sports_hub.png', 'line': line}
     return {}
 
 
-def place_card(name, place, now, sky='', live=None):
-    """A place's card: on the weather's sky (sky: the add-on's house.sky,
-    Skyline's media/silo/sky, as its Home and Cameras pages), its icon over
-    it (tv.icon); with no sky, its icon on a plain tile. Then its preview
-    and live line where it has them (place_preview; live: live_values())."""
+def place_card(name, place, now, live=None):
+    """A place's card: its icon (tv.icon) on a tile of its colour (tint,
+    PLACE_TINTS), then its preview and live line where it has them
+    (place_preview; live: live_values())."""
     _, _, title, icon, about = PLACE[name]
     when, detail = ago(place.get('when'), now), place.get('detail') or ''
     sub = ' · '.join(part for part in (detail, when) if part)
-    picture = 'silo/sky/%s.jpg' % sky if sky else ''
     if name == 'match_centre' and place.get('event'):
         action = plugin_url('match_centre', event=place['event'])
     elif name == 'sports':
@@ -604,7 +595,7 @@ def place_card(name, place, now, sky='', live=None):
             'hero.title': detail or title, 'hero.meta': '', 'hero.facts': title if detail else '',
             'hero.detail': 'Opened %s' % when if when else '', 'plot': about,
             'tv.logo': place.get('logo') or icon, 'tv.play': action, 'recents.verb': 'Open',
-            'art.landscape': picture, 'tv.icon': (place.get('logo') or icon) if picture else '',
+            'art.landscape': '', 'tv.icon': place.get('logo') or icon, 'tint': PLACE_TINTS[name],
             'recents.remove': plugin_url('recents_remove', key='place:' + name)}
     preview = place_preview(name, place, live or {})
     line = preview.pop('line', '')
@@ -612,6 +603,44 @@ def place_card(name, place, now, sky='', live=None):
     if line:
         card['card.sub'] = card['card.wide_sub'] = line
     return card
+
+
+def youtube_recommended():
+    """YouTube's first recommended video, as its TV screen's first row
+    (the YouTube add-on's Recommended shelf): {'title', 'thumb'}, or None.
+    Runs the add-on (about 4 s): from a background thread only."""
+    shelves = (kodi.jsonrpc('Files.GetDirectory', directory=RECOMMENDED, media='video',
+                            properties=['title', 'art'], limits={'start': 0, 'end': 2}) or {}).get('files') or []
+    for shelf in shelves:
+        videos = [shelf] if shelf.get('filetype') == 'file' else (
+            kodi.jsonrpc('Files.GetDirectory', directory=shelf.get('file') or '', media='video',
+                         properties=['title', 'art'], limits={'start': 0, 'end': 5}) or {}).get('files') or []
+        for video in videos:
+            art = video.get('art') or {}
+            thumb = art.get('landscape') or art.get('thumb')
+            if video.get('filetype') == 'file' and thumb:
+                return {'title': video.get('title') or video.get('label') or '', 'thumb': thumb}
+    return None
+
+
+def refresh_youtube(now=None, where=None, ask=youtube_recommended):
+    """YouTube's place's video (youtube_recommended), kept in its place and
+    asked for again once YOUTUBE_FRESH old (or tried that long ago): True
+    when its card changed. Nothing while YouTube has no place yet."""
+    now = time.time() if now is None else now
+    place = load(where)['places'].get('youtube')
+    if not place or now - (place.get('recommended') or {}).get('at', 0) < YOUTUBE_FRESH:
+        return False
+    video = ask()
+    with LOCK:
+        data = load(where)
+        place = data['places'].get('youtube')
+        if not place:
+            return False
+        before = place.get('recommended') or {}
+        place['recommended'] = dict(video or before, at=int(now))  # none came: the last kept, tried again later
+        save(data, where)
+    return bool(video) and (video['title'], video['thumb']) != (before.get('title'), before.get('thumb'))
 
 
 def channel_cards(values, row=1, count=CARDS):
@@ -665,19 +694,18 @@ def iplayer_cards(values, data, played, row, now, count=CARDS):
 
 
 def plain_tints(cards):
-    """Each card with no colour of its own takes PLAIN_TINT: a place's too,
-    for when the weather gives no sky (Skyline draws the sky over it)."""
+    """Each card with no colour of its own takes PLAIN_TINT."""
     for row in cards.values():
         for card in row or []:
             if not card.get('tint'):
                 card['tint'] = PLAIN_TINT
 
 
-def rows(data, silo, channels, now, sky='', iplayer=(), live=None):
+def rows(data, silo, channels, now, iplayer=(), live=None):
     """{row: [card]}: silo, [(when, card)] of Silo's part-watched titles
-    (silo_card); channels, the Channels row's cards (channel_cards); sky,
-    the weather's (place_card); iplayer, [(when, card)] (iplayer_cards);
-    live, the places' live values (live_values)."""
+    (silo_card); channels, the Channels row's cards (channel_cards);
+    iplayer, [(when, card)] (iplayer_cards); live, the places' live values
+    (live_values)."""
     plays = [(entry.get('when') or 0, play_card(key, entry, now)) for key, entry in data['plays'].items()
              if not finished(entry)]
     plays += list(silo) + list(iplayer)
@@ -685,7 +713,7 @@ def rows(data, silo, channels, now, sky='', iplayer=(), live=None):
                     reverse=True)
     return {CONTINUE_ROW: [card for _, card in sorted(plays, key=lambda p: p[0], reverse=True)][:CARDS],
             CHANNELS_ROW: list(channels)[:CARDS],
-            PLACES_ROW: [place_card(name, data['places'][name], now, sky, live) for _, name in places][:CARDS]}
+            PLACES_ROW: [place_card(name, data['places'][name], now, live) for _, name in places][:CARDS]}
 
 
 def kodi_time(value):

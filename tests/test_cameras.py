@@ -200,6 +200,27 @@ def test_stills_fetched_at_once_share_a_new_folder(cams, monkeypatch, tmp_path):
     assert len(results) == 8 and all(path for path, age in results)
 
 
+def test_recents_card_takes_the_kept_stills_once(cams, monkeypatch, tmp_path):
+    import requests
+    asked = []
+
+    class Reply(object):
+        headers, content = {'X-Still-Age': '600'}, b'jpeg'
+
+    def get(path, timeout=10, **params):
+        asked.append((path, params))
+        if path != '/still/front-door.jpg':
+            raise requests.HTTPError('503: only in the grid')
+        return Reply()
+    monkeypatch.setattr(cams, 'get', get)
+    cams.folder = str(tmp_path / 'silocam')
+    assert cams.kept_stills()
+    assert asked == [('/still/front-door.jpg', {'cached': 1}), ('/still/garage.jpg', {'cached': 1})]
+    assert cams.props['cam.1.image'].endswith('front-door-1.jpg') and 'cam.2.image' not in cams.props
+    assert 'cam.1.age' not in cams.props
+    assert not cams.kept_stills() and len(asked) == 2  # one on disk: not asked again
+
+
 def test_the_strip_under_the_grid(monkeypatch):
     import time
     monkeypatch.setattr(kodi, 'clock', lambda moment: time.strftime('%H:%M', time.localtime(moment)))

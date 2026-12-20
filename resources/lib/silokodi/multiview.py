@@ -198,6 +198,12 @@ def tiles_of(status, kodi_channels):
     return out[:MOST]
 
 
+def last_names(status):
+    """The chosen channels' names, '|' between: mv.last, Recents' Multiview
+    card (the server keeps its choice, so the card has it before the page opens)."""
+    return '|'.join(tile['name'] for tile in tiles_of(status, []))
+
+
 def ordered(chosen, picked):
     """The new choice's order: channels already chosen keep their places, new ones after."""
     return [k for k in chosen if k in picked] + [k for k in picked if k not in chosen]
@@ -310,7 +316,8 @@ class Multiview(object):
             kodi.clear_property('mv.on')
             return
         try:
-            on = 'tiles' in self.call('/multiview.json', timeout=5)
+            status = self.call('/multiview.json', timeout=5)
+            on = 'tiles' in status
         except (requests.RequestException, ValueError):
             # No answer (the server restarting, its host rebooting): ask again soon, not in
             # half an hour, or the TV page's button stays hidden that long once it's back.
@@ -318,6 +325,7 @@ class Multiview(object):
             self.checked = time.time() - CHECK_EVERY + CHECK_AGAIN
         if on:
             kodi.set_property('mv.on', '1')
+            self.shown.set('mv.last', last_names(status))  # as publish() sets it, so they agree
         else:
             kodi.clear_property('mv.on')
 
@@ -363,6 +371,8 @@ class Multiview(object):
             tile = self.tiles[n - 1] if n <= count else {}
             values['mv.%d.name' % n] = tile.get('name', '')
             values['mv.%d.logo' % n] = tile.get('logo', '')
+        if status:
+            values['mv.last'] = last_names(status)
         self.shown.update(values)
         self.publish_down(status)
         if status and not count:

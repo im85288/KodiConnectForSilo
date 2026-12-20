@@ -306,6 +306,16 @@ class Cameras(object):
 
     # ----- the page -----
 
+    def kept_stills(self):
+        """Recents' Cameras card, when no still has come since Kodi started: the
+        ones the server kept (the doorbell's, mostly; others are only in the
+        grid), without starting any camera. True when one came."""
+        if any(p and os.path.exists(p) for p in (kodi.get_property('cam.%d.image' % n) for n in range(1, MOST + 1))):
+            return False
+        for n, camera in enumerate(self.refresh_list(), 1):
+            self.show_still('cam.%d' % n, camera, cached=True, with_age=False)
+        return any(kodi.get_property('cam.%d.image' % n) for n in range(1, MOST + 1))
+
     def page_opened(self):
         """The tiles' last stills, while the grid starts."""
         for n in range(1, MOST + 1):
