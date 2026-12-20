@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.72.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.73.0" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,14 +36,14 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.72.0: Skyline 0.68.0's Recents page, the clock left of Home: what you were watching (catch-up, kept highlights, iPlayer, Silo titles), your recent channels and the places you opened. Your team's match reminders set themselves. The match centre plays kept goals in a row. Multiview shows a goal on a tile you aren't listening to.
+    <news>0.73.0: When Kodi stops the add-on during a library sync (an update, a restart), the sync stops at once instead of crashing as its database closes; a task cut short no longer counts as a failed sync.
+
+0.72.0: Skyline 0.68.0's Recents page, the clock left of Home: what you were watching (catch-up, kept highlights, iPlayer, Silo titles), your recent channels and the places you opened. Your team's match reminders set themselves. The match centre plays kept goals in a row. Multiview shows a goal on a tile you aren't listening to.
 
 0.71.0: A finished match's centre plays its highlights when the IPTV playlist server kept them (Sky Sports Premier League's, else TNT Sports' shorter replay), after catch-up has dropped them. Results hold your team's whole season, without friendlies.
 
 0.70.0: Multiview from what's on (Skyline 0.66.0): the Live TV overlay's Multiview button, or Watch in Multiview in Menu on a programme on now, opens the channel list with that channel ticked; Done starts Multiview with it big and heard.
 
-0.69.0: Menu on a football match that has kicked off offers From kick-off, Second half and each goal, played from catch-up just before the moment (through another channel's catch-up when the match's channel keeps none); OK on a match centre row plays from it too. Watch live from a channel's catch-up now goes live.
-
-0.68.0: Multiview's Spotlight: moving to a small tile only brings its sound; OK makes it the big one, OK on the big one plays it full screen. A review of the whole add-on: about 50 MB less memory, one Kodi row a season, the theme tune's volume lowered as set, reminders on their own match only, no signed addresses in the log.</news>
+0.69.0: Menu on a football match that has kicked off offers From kick-off, Second half and each goal, played from catch-up just before the moment (through another channel's catch-up when the match's channel keeps none); OK on a match centre row plays from it too. Watch live from a channel's catch-up now goes live.</news>
   </extension>
 </addon>

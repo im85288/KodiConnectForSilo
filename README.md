@@ -270,6 +270,14 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.73.0 (2026-12-20)
+- **Stopping during a sync:** when Kodi stops the service while a sync scans Silo's catalog (an add-on update, Kodi
+  restarting), the scan stops within moments: it checks every 100 titles (films, shows, episodes, the 4K titles to
+  relabel, the watch history). The first check used to come with the first write batch, so 2 s after the stop the
+  service closed its database under the scan ("Task sync crashed: Cannot operate on a closed database" and a
+  traceback) and Kodi killed the service. A task the stop cuts short now ends with one line in the log, not as a
+  crash or a failed sync; the next start's sync does its work.
+
 ### v0.72.0 (2026-12-20)
 - **Recents (Skyline 0.68.0):** Skyline's Recents page, after Sky OS 2.0's (`recents.py`), in three rows. Pick Up
   Where You Left Off: catch-up programmes and kept highlights stopped part-way, the BBC account's Continue watching
