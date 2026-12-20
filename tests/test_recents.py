@@ -568,7 +568,7 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
     live = {'house.battery': '82%', 'house.grid.sub': 'Importing at 6.6p', 'house.door': 'Front door locked',
             'cam.recent.ring': 'Doorbell rang 2h ago', 'cam.count': '3', 'cam.1.image': str(still),
             'cam.2.image': str(tmp_path / 'gone.jpg'), 'cam.3.image': '',
-            'hub.backdrop': 'team.jpg', 'hub.team.badge': 'crest.png', 'hub.next.heading': 'Next match',
+            'hub.backdrop': 'team.jpg', 'hub.next.heading': 'Next match',
             'hub.next.title': 'Rovers v United'}
     places = {
         'youtube': {'when': NOW - 60},
@@ -604,8 +604,8 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
     assert match['card.sub'] == 'Full time' and match['hero.title'] == 'Rovers v United'
     assert match['art.fanart'] == 'team.jpg'  # the hero: the Sports page's backdrop, as the match centre's page
     sports = cards['sports']
-    assert (sports['art.landscape'], sports['art.fanart'], sports['tv.logo'], sports['card.sub']) == (
-        'team.jpg', 'team.jpg', 'crest.png', 'Next: Rovers v United')
+    assert (sports['art.landscape'], sports['tv.icon'], sports['art.fanart'], sports['card.sub']) == (
+        '', 'silo/sports_hub.png', 'team.jpg', 'Next: Rovers v United')
     idle = recents.place_preview('house', {}, dict(live, **{'house.grid.sub': '34.95p in · 14.55p out'}))
     assert idle['line'] == 'Battery 82%'  # the grid idle: no rates
     assert recents.next_line('Live now', 'A 1 – 0 B') == 'Live: A 1 – 0 B' and recents.next_line('', '') == ''

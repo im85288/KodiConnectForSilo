@@ -77,8 +77,7 @@ NEWEST = {'method': 'lastplayed', 'order': 'descending'}
 # and the Sports page's values as the add-on last published them.
 # mv.last: Multiview's channels as the playlist server last had them (multiview.py).
 LIVE_KEYS = ('house.battery', 'house.grid.sub', 'house.door', 'cam.recent.ring', 'cam.count', 'hub.backdrop',
-             'hub.team.badge', 'hub.next.heading', 'hub.next.title', 'mv.last') + tuple('cam.%d.image' % n
-                                                                                      for n in range(1, 5))
+             'hub.next.heading', 'hub.next.title', 'mv.last') + tuple('cam.%d.image' % n for n in range(1, 5))
 
 # Places, the first showing counts (a match's centre opens over Sports):
 # name, when it shows, its card's title, icon (Skyline's media) and line.
@@ -552,11 +551,12 @@ def place_preview(name, place, live, exists=os.path.exists):
                 'art.fanart': live.get('hub.backdrop') or '', 'tv.icon': '', 'tv.logo': '',
                 'line': place.get('status') or ''}
     if name == 'sports':
+        # The card keeps its icon on its colour; the Sports page's backdrop is the hero's picture.
         line = next_line(live.get('hub.next.heading'), live.get('hub.next.title'))
-        if not live.get('hub.backdrop'):
-            return {'line': line} if line else {}
-        return {'art.landscape': live['hub.backdrop'], 'art.fanart': live['hub.backdrop'], 'tv.icon': '',
-                'tv.logo': live.get('hub.team.badge') or 'silo/sports_hub.png', 'line': line}
+        out = {'line': line} if line else {}
+        if live.get('hub.backdrop'):
+            out['art.fanart'] = live['hub.backdrop']
+        return out
     return {}
 
 
