@@ -516,10 +516,10 @@ def iplayer_cards(values, data, played, row, now, count=CARDS):
 
 
 def plain_tints(cards):
-    """Each card of Pick Up and Channels with no colour of its own takes
-    PLAIN_TINT; places have the sky."""
-    for row in (CONTINUE_ROW, CHANNELS_ROW):
-        for card in cards.get(row) or []:
+    """Each card with no colour of its own takes PLAIN_TINT: a place's too,
+    for when the weather gives no sky (Skyline draws the sky over it)."""
+    for row in cards.values():
+        for card in row or []:
             if not card.get('tint'):
                 card['tint'] = PLAIN_TINT
 

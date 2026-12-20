@@ -441,6 +441,9 @@ def test_places_on_the_weathers_sky_and_the_house(monkeypatch):
     assert cameras['art.landscape'] == house['art.landscape'] == 'silo/sky/partly-day.jpg'
     assert (cameras['tv.icon'], house['tv.icon']) == ('silo/camera_icon.png', 'silo/house_icon.png')
     assert not cameras.get('art.fanart')  # the page draws the sky itself behind the hero
+    bare = recents.rows(data, [], [], NOW)  # no weather: no sky, but not black either
+    recents.plain_tints(bare)
+    assert [card['tint'] for card in bare['places']] == [recents.PLAIN_TINT] * 2
     opened = []
     monkeypatch.setattr(xbmc, 'executebuiltin', opened.append, raising=False)
     recents.open_place('house')
