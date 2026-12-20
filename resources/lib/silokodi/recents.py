@@ -507,7 +507,9 @@ def iplayer_cards(values, data, played, row, now, count=CARDS):
         when = kodi_time(played.get(episode)) if episode else 0
         if episode and hidden(data, 'iplayer', episode, when):
             continue
-        card.update({'tv.tag': IPLAYER_TAG, 'recents.verb': 'Resume',
+        # Resume one part-watched; iPlayer's next episode of a series (no progress) starts.
+        started = card.get('percent') not in ('', '0', None)
+        card.update({'tv.tag': IPLAYER_TAG, 'recents.verb': 'Resume' if started else 'Watch',
                      'hero.detail': 'Last watched %s' % ago(when, now) if when else '',
                      'recents.remove': plugin_url('recents_remove', key='iplayer:' + episode,
                                                   programme=card.get('tv.iplayer') or '') if episode else ''})

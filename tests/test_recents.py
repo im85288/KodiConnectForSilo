@@ -454,13 +454,14 @@ def test_iplayers_continue_watching_joins_pick_up():
     from resources.lib.silokodi import iplayer
     row = 13
 
-    def published(n, pid, title, programme):
+    def published(n, pid, title, programme, percent=''):
         return {'silo.tv.%d.%d.tv.play' % (row, n): iplayer.play_command(iplayer.episode_path(pid, title)),
                 'silo.tv.%d.%d.card.title' % (row, n): title, 'silo.tv.%d.%d.tv.iplayer' % (row, n): programme,
-                'silo.tv.%d.%d.left' % (row, n): '45 min left'}
+                'silo.tv.%d.%d.left' % (row, n): '45 min left' if percent else 'Next episode',
+                'silo.tv.%d.%d.percent' % (row, n): percent}
 
-    values = dict(published(1, 'm002zl67', 'Blue Planet III', 'm002zl60'), **published(2, 'm0035aa', 'Kin', ''))
-    values.update(published(3, 'm0035bb', 'Gone', 'b0gone'))
+    values = dict(published(1, 'm002zl67', 'Blue Planet III', 'm002zl60', '22'), **published(2, 'm0035aa', 'Kin', ''))
+    values.update(published(3, 'm0035bb', 'Gone', 'b0gone', '40'))
     data = {'plays': {}, 'places': {}, 'hidden': {'iplayer:m0035bb': NOW}}  # removed since its last play
     played = {'m002zl67': '2026-12-17 17:45:01', 'm0035bb': '2026-12-01 20:00:00'}
     cards = recents.iplayer_cards(values, data, played, row, NOW)
@@ -471,6 +472,7 @@ def test_iplayers_continue_watching_joins_pick_up():
     assert planet['recents.remove'] == ('plugin://plugin.video.kodiconnectforsilo/?mode=recents_remove'
                                         '&key=iplayer:m002zl67&programme=m002zl60')
     assert planet['hero.detail'] == 'Last watched Thursday'
+    assert cards[1][1]['recents.verb'] == 'Watch'  # iPlayer's next episode of a series: from its start
     silo = [(NOW - 3600, {'card.title': 'Slow Horses', 'tint': 'FF112233'})]
     rows = recents.rows(data, silo, [{'card.title': 'BBC One'}], NOW, '', cards)
     recents.plain_tints(rows)
