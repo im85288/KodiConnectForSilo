@@ -278,3 +278,19 @@ def test_an_episode_with_an_on_demand_version_plays_as_before(monkeypatch):
     path = iplayer.episode_path('m0035186', 'Match of the Day')
     iplayer.play(path)
     assert asked[0]['item']['file'] == path
+
+
+def test_when_kodi_last_played_each_episode(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(str(tmp_path / 'MyVideos131.db'))
+    db.execute('CREATE TABLE files (idFile INTEGER, strFilename TEXT, playCount INTEGER, lastPlayed TEXT)')
+    planet = iplayer.episode_path('m002zl67', 'Blue Planet III - Series 1: 1. Tropical Seas')
+    db.executemany('INSERT INTO files VALUES (?, ?, ?, ?)', [
+        (1, planet, None, '2026-12-13 23:10:00'), (2, planet + '&x=1', None, '2026-12-17 17:45:01'),
+        (3, iplayer.episode_path('m0035xx', 'Other'), 1, None),
+        (4, 'plugin://plugin.video.other/?url=https%3A%2F%2Fwww.bbc.co.uk%2Fiplayer%2Fepisode%2Fm0035yy', 2,
+         '2026-12-18 20:00:00')])
+    db.commit()
+    db.close()
+    assert iplayer.played_at(str(tmp_path)) == {'m002zl67': '2026-12-17 17:45:01'}  # its newest play
+    assert iplayer.played_at(str(tmp_path / 'none')) == {}

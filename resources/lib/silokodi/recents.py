@@ -39,7 +39,7 @@ CARDS = 12
 # From the beginning's action and Remove's.
 CARD_FIELDS = ('type', 'dbid', 'dismiss', 'label', 'card.title', 'card.sub', 'card.wide_sub', 'hero.title', 'hero.meta',
                'hero.facts', 'hero.detail', 'plot', 'tint', 'percent', 'left', 'art.landscape', 'art.fanart',
-               'tv.play', 'tv.logo', 'tv.recent', 'tv.tag', 'recents.verb', 'recents.start', 'recents.remove')
+               'tv.play', 'tv.logo', 'tv.recent', 'tv.tag', 'tv.icon', 'recents.verb', 'recents.start', 'recents.remove')
 PAGE_SHOWN = 'Window.IsActive(home) + String.IsEqual(Window(Home).Property(silo.page),recents)'
 
 SAMPLE = 10  # seconds between looks at what plays
@@ -54,7 +54,14 @@ CATCHUP_DAYS = 8  # days back a catch-up's picture can be from (moments.FORGET's
 GUIDE_KEEP = 600  # seconds a channel's guide is kept for finding what its catch-up shows
 PLACE_AFTER = 3  # seconds a place shows before it counts as opened
 HIGHLIGHT_FILE = re.compile(r'/highlights/([A-Za-z0-9._-]+)\.ts(?:$|[?#])')
-CATCH_UP_TAG, HIGHLIGHTS_TAG = 'CATCH UP', 'HIGHLIGHTS'  # Skyline's caption tags (build_home.py TV_TAGS)
+# Skyline's caption tags (build_home.py TV_TAGS): where a programme comes from.
+CATCH_UP_TAG, HIGHLIGHTS_TAG, IPLAYER_TAG = 'CATCH UP', 'HIGHLIGHTS', 'iPLAYER'
+# The hero's wash for a card whose picture has no colour (an iPlayer
+# programme's, a channel's logo): a dark slate, not the page's black.
+PLAIN_TINT = 'FF29313D'
+IPLAYER_EPISODE = re.compile(r'/iplayer/episode/([a-z0-9]+)')
+IN_PROGRESS = {'field': 'inprogress', 'operator': 'true', 'value': ''}
+NEWEST = {'method': 'lastplayed', 'order': 'descending'}
 
 # Places, the first showing counts (a match's centre opens over Sports):
 # name, when it shows, its card's title, icon (Skyline's media) and line.
@@ -63,11 +70,13 @@ PLACES = (('match_centre', 'Window.IsVisible(1187)', 'Match Centre', 'silo/sport
           ('sports', 'Window.IsVisible(1186)', 'Sports', 'silo/sports_hub.png', "Scores, fixtures and what's on."),
           ('multiview', 'Window.IsVisible(1179)', 'Multiview', 'silo/multiview.png', 'Two to four channels at once.'),
           ('cameras', 'Window.IsVisible(1185)', 'Cameras', 'silo/camera_icon.png', 'The cameras, live.'),
+          # Skyline's Home page (the house button), as its heading calls it.
+          ('house', 'Window.IsVisible(1178)', 'Home', 'silo/house_icon.png', 'The house at a glance.'),
           ('youtube', 'Window.IsVisible(youtube-tv.xml)', 'YouTube', 'silo/youtube_mark.png', "YouTube's TV screen."))
 ANY_PLACE = ' | '.join(place[1] for place in PLACES)
 PLACE = {place[0]: place for place in PLACES}
 YOUTUBE_TAB = 9013  # Skyline's bar button for the YouTube screen (build_home.py)
-WINDOWS = {'multiview': 1179, 'cameras': 1185}
+WINDOWS = {'multiview': 1179, 'cameras': 1185, 'house': 1178}
 
 LOCK = threading.Lock()  # the service's threads (its loop, the relay's commands) share the file
 
@@ -125,7 +134,7 @@ def forget(key, where=None):
 
 
 def hide(kind, dbid, now=None, where=None):
-    """Remove for a Silo title: left out until it's played again (Kodi's
+    """Remove for a Silo title or an iPlayer episode: left out until it's played again (Kodi's
     last played moves on)."""
     with LOCK:
         data = load(where)
@@ -403,7 +412,7 @@ def play_card(key, entry, now):
         tag = HIGHLIGHTS_TAG
         if entry.get('replay'):
             title = '%s (replay)' % title
-    sub = ' · '.join(part for part in (channel, left) if part)
+    sub = channel  # the time left is the caption's last line
     play = plugin_url('recents_play', key=key)
     return {'type': 'tv', 'label': title, 'card.title': title, 'card.sub': sub, 'card.wide_sub': sub,
             'hero.title': title, 'hero.meta': channel,
@@ -420,7 +429,8 @@ def silo_card(card, kind, dbid, when, now):
     """A Silo title's Home card (rows.card) as a Recents card: a film's or
     a show's picture, what it is and its time left."""
     left = card.get('left') or ''
-    sub = ' · '.join(part for part in (card.get('card.sub') or '', left) if part)
+    # As Home's Continue Watching card: the episode (a film's year), the time left under it.
+    sub = card.get('card.wide_sub') or card.get('card.sub') or ''
     art = card.get('art.fanart') or card.get('art.landscape') or ''
     key = '%s:%s' % (kind, dbid)
     play = plugin_url('recents_play', key=key)
@@ -435,10 +445,14 @@ def silo_card(card, kind, dbid, when, now):
             'recents.remove': plugin_url('recents_remove', key=key)}
 
 
-def place_card(name, place, now):
+def place_card(name, place, now, sky=''):
+    """A place's card: on the weather's sky (sky: the add-on's house.sky,
+    Skyline's media/silo/sky, as its Home and Cameras pages), its icon over
+    it (tv.icon); with no sky, its icon on a plain tile."""
     _, _, title, icon, about = PLACE[name]
     when, detail = ago(place.get('when'), now), place.get('detail') or ''
     sub = ' · '.join(part for part in (detail, when) if part)
+    picture = 'silo/sky/%s.jpg' % sky if sky else ''
     if name == 'match_centre' and place.get('event'):
         action = plugin_url('match_centre', event=place['event'])
     elif name == 'sports':
@@ -449,6 +463,7 @@ def place_card(name, place, now):
             'hero.title': detail or title, 'hero.meta': '', 'hero.facts': title if detail else '',
             'hero.detail': 'Opened %s' % when if when else '', 'plot': about,
             'tv.logo': place.get('logo') or icon, 'tv.play': action, 'recents.verb': 'Open',
+            'art.landscape': picture, 'tv.icon': (place.get('logo') or icon) if picture else '',
             'recents.remove': plugin_url('recents_remove', key='place:' + name)}
 
 
@@ -468,17 +483,59 @@ def channel_cards(values, row=1, count=CARDS):
     return cards
 
 
-def rows(data, silo, channels, now):
+def iplayer_episode(play):
+    """The iPlayer episode a card plays (this add-on's mode=iplayer, an
+    iPlayer WWW address inside), else ''."""
+    from urllib.parse import parse_qs, urlsplit
+    path = ''.join(parse_qs(urlsplit(play or '').query).get('path') or [])
+    found = IPLAYER_EPISODE.search(''.join(parse_qs(urlsplit(path).query).get('url') or []))
+    return found.group(1) if found else ''
+
+
+def iplayer_cards(values, data, played, row, now, count=CARDS):
+    """The TV page's Continue Watching on iPlayer cards as last published
+    (silo.tv.<row>.N.*), each with Resume and Remove: [(when, card)]. when:
+    Kodi's last play of its episode here (played: {episode: Kodi's time}),
+    else 0 (watched elsewhere: after the rest)."""
+    from .tvrows import CARD_FIELDS as TV_FIELDS
+    cards = []
+    for n in range(1, count + 1):
+        card = {field: values.get('silo.tv.%d.%d.%s' % (row, n, field), '') for field in TV_FIELDS}
+        if not card['tv.play']:
+            break
+        episode = iplayer_episode(card['tv.play'])
+        when = kodi_time(played.get(episode)) if episode else 0
+        if episode and hidden(data, 'iplayer', episode, when):
+            continue
+        card.update({'tv.tag': IPLAYER_TAG, 'recents.verb': 'Resume',
+                     'hero.detail': 'Last watched %s' % ago(when, now) if when else '',
+                     'recents.remove': plugin_url('recents_remove', key='iplayer:' + episode,
+                                                  programme=card.get('tv.iplayer') or '') if episode else ''})
+        cards.append((when, card))
+    return cards
+
+
+def plain_tints(cards):
+    """Each card of Pick Up and Channels with no colour of its own takes
+    PLAIN_TINT; places have the sky."""
+    for row in (CONTINUE_ROW, CHANNELS_ROW):
+        for card in cards.get(row) or []:
+            if not card.get('tint'):
+                card['tint'] = PLAIN_TINT
+
+
+def rows(data, silo, channels, now, sky='', iplayer=()):
     """{row: [card]}: silo, [(when, card)] of Silo's part-watched titles
-    (silo_card); channels, the Channels row's cards (channel_cards)."""
+    (silo_card); channels, the Channels row's cards (channel_cards); sky,
+    the weather's (place_card); iplayer, [(when, card)] (iplayer_cards)."""
     plays = [(entry.get('when') or 0, play_card(key, entry, now)) for key, entry in data['plays'].items()
              if not finished(entry)]
-    plays += list(silo)
+    plays += list(silo) + list(iplayer)
     places = sorted(((place.get('when') or 0, name) for name, place in data['places'].items() if name in PLACE),
                     reverse=True)
     return {CONTINUE_ROW: [card for _, card in sorted(plays, key=lambda p: p[0], reverse=True)][:CARDS],
             CHANNELS_ROW: list(channels)[:CARDS],
-            PLACES_ROW: [place_card(name, data['places'][name], now) for _, name in places][:CARDS]}
+            PLACES_ROW: [place_card(name, data['places'][name], now, sky) for _, name in places][:CARDS]}
 
 
 def kodi_time(value):
@@ -493,17 +550,43 @@ def kodi_time(value):
 
 
 def silo_plays(count=CARDS):
-    """Kodi's part-watched films and episodes, newest first: [(kind, dbid, when)]."""
-    found = []
-    for kind, method, key in (('movie', 'VideoLibrary.GetMovies', 'movies'),
-                              ('episode', 'VideoLibrary.GetEpisodes', 'episodes')):
-        answer = kodi.jsonrpc(method, properties=['lastplayed'],
-                              filter={'field': 'inprogress', 'operator': 'true', 'value': ''},
-                              sort={'method': 'lastplayed', 'order': 'descending'},
-                              limits={'start': 0, 'end': count}) or {}
-        found += [(kind, item['%sid' % kind], kodi_time(item.get('lastplayed')))
-                  for item in answer.get(key) or [] if item.get('%sid' % kind)]
+    """Kodi's part-watched films and episodes, newest first: [(kind, dbid, when)].
+    A show's newest part-watched episode only, and none once a later episode
+    is watched: the show has moved on (here, or in another of Silo's apps,
+    as Silo's watch history marks them)."""
+    films = kodi.jsonrpc('VideoLibrary.GetMovies', properties=['lastplayed'], filter=IN_PROGRESS, sort=NEWEST,
+                         limits={'start': 0, 'end': count}) or {}
+    found = [('movie', item['movieid'], kodi_time(item.get('lastplayed')))
+             for item in films.get('movies') or [] if item.get('movieid')]
+    episodes = kodi.jsonrpc('VideoLibrary.GetEpisodes', properties=['lastplayed', 'tvshowid', 'season', 'episode'],
+                            filter=IN_PROGRESS, sort=NEWEST, limits={'start': 0, 'end': count * 3}) or {}
+    shows, furthest, kept = set(), {}, 0
+    for item in episodes.get('episodes') or []:
+        if kept >= count:
+            break  # older ones can't make the row: no more of Kodi's asking
+        show = item.get('tvshowid')
+        if not item.get('episodeid') or show in shows:
+            continue
+        if isinstance(show, int) and show >= 0:
+            if show not in furthest:
+                furthest[show] = furthest_watched(show)
+            if item.get('season') and (item['season'], item.get('episode') or 0) < furthest[show]:
+                continue  # moved on (an older part-watched one of the show may still stand)
+            shows.add(show)
+        found.append(('episode', item['episodeid'], kodi_time(item.get('lastplayed'))))
+        kept += 1
     return sorted(found, key=lambda f: f[2], reverse=True)[:count]
+
+
+def furthest_watched(show):
+    """(season, episode) of a show's furthest watched episode, specials
+    aside; (0, 0) when none is."""
+    answer = kodi.jsonrpc('VideoLibrary.GetEpisodes', tvshowid=show, properties=['season', 'episode'],
+                          filter={'and': [{'field': 'playcount', 'operator': 'greaterthan', 'value': '0'},
+                                          {'field': 'season', 'operator': 'greaterthan', 'value': '0'}]},
+                          sort={'method': 'episode', 'order': 'descending'}, limits={'start': 0, 'end': 1}) or {}
+    found = (answer.get('episodes') or [{}])[0]
+    return (found.get('season') or 0, found.get('episode') or 0)
 
 
 # ----- the plugin's -----
@@ -533,13 +616,19 @@ def play(key, from_start=False, where=None):
     return True
 
 
-def remove(key):
-    """Remove (the hero's): the service keeps the file and the rows."""
+def remove(key, programme=''):
+    """Remove (the hero's): the service keeps the file and the rows. An
+    iPlayer programme leaves the BBC account's Continue watching too: the TV
+    page's rows are asked again once iPlayer WWW has told the BBC."""
     from .serviceclient import ask_service
-    answer = ask_service('command/recents_remove', key=key)
+    answer = ask_service('command/recents_remove', key=key, programme=programme)
     if answer.get('error'):
         kodi.notify(answer['error'])
         return False
+    if key.startswith('iplayer:') and programme:
+        import xbmc
+        xbmc.sleep(3000)
+        kodi.set_property('tv.refresh', '1')
     return True
 
 

@@ -103,7 +103,9 @@ def card(kind, details, show=None, tint='', landscape=''):
         'mpaa': props.get('silo.mpaa', ''),
         'badge1': props.get('silo.badge1', ''), 'badge2': props.get('silo.badge2', ''),
         # The poster's colour for the hero's wash: the row's, else the one kept with the title (hero_extras).
-        'badge3': props.get('silo.badge3', ''), 'tint': tint or mapping.art_text(art.get('silotint')),
+        # An episode's own art has none: its show's (Kodi gives the show's art as tvshow.*).
+        'badge3': props.get('silo.badge3', ''),
+        'tint': tint or mapping.art_text(art.get('silotint') or art.get('tvshow.silotint')),
         # Dolby Vision's profile, apart: a skin adds it to the badge if it wants (DOLBY VISION 7.6).
         'dv': props.get('silo.dv', ''),
         'percent': str(percent) if percent else '', 'playcount': watched_mark(kind, details),

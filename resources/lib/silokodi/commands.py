@@ -274,7 +274,7 @@ def dismiss(service, query):
 
 
 def recents_remove(service, query):
-    return service.recents_remove(query.get('key') or '')
+    return service.recents_remove(query.get('key') or '', query.get('programme') or '')
 
 
 def also_in(service, query):

@@ -436,3 +436,10 @@ def test_the_rate_menu_offers_half_stars_on_silos_1_to_10(monkeypatch):
     plugin.rate('movie-1', '8')  # rated four stars
     assert shown[:3] == ['#30185', '★★★★½', '#30186  ✓'] and len(shown) == 11  # ten ratings and Remove
     assert asked == [('command/rate', {'timeout': 10, 'id': 'movie-1', 'rating': '9'})]
+
+
+def test_an_episode_takes_its_shows_colour():
+    # Kodi gives an episode its show's art as tvshow.*: the colour kept with the show.
+    details = dict(EPISODE, art={'tvshow.silotint': 'image://FF343B2C/'})
+    assert home_cards.card('episode', details)['tint'] == 'FF343B2C'
+    assert home_cards.card('episode', details, None, 'FF49342A')['tint'] == 'FF49342A'  # a row's own comes first

@@ -413,6 +413,33 @@ def watched(folder=None):
     return found
 
 
+def played_at(folder=None):
+    """When Kodi last played each iPlayer episode here ({episode id: Kodi's
+    'YYYY-MM-DD HH:MM:SS'}, from its video database, read only); {} when it
+    can't be read."""
+    import sqlite3
+    from . import kodidb
+    path, _ = kodidb.find_video_db(folder or kodi.database_dir())
+    if not path:
+        return {}
+    try:
+        db = sqlite3.connect('file:%s?mode=ro' % path, uri=True, timeout=2)
+        try:
+            rows = db.execute("SELECT strFilename, lastPlayed FROM files WHERE lastPlayed IS NOT NULL "
+                              "AND strFilename LIKE ?", ('plugin://%s/%%' % ADDON,)).fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error as error:
+        kodi.log_warning('iPlayer: played: %s' % error)
+        return {}
+    found = {}
+    for name, last in rows:
+        match = EPISODE_PID.search(''.join(parse_qs(urlsplit(name).query).get('url') or []))
+        if match and str(last) > found.get(match.group(1), ''):
+            found[match.group(1)] = str(last)
+    return found
+
+
 # Telling the BBC an episode is watched, as iPlayer WWW's own progress reports
 # do (its ipwww_progress): a play paused at the episode's end, sent with
 # iPlayer WWW's signed-in BBC session (its saved cookies), so the account's

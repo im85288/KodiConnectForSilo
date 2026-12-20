@@ -239,8 +239,8 @@ def test_the_rows(monkeypatch):
         'Brentford v Newcastle United (replay)', 'Slow Horses', 'Match of the Day']
     highlight, _, catchup = rows['continue']
     assert catchup == {
-        'type': 'tv', 'label': 'Match of the Day', 'card.title': 'Match of the Day', 'card.sub': 'BBC One · 35 min left',
-        'card.wide_sub': 'BBC One · 35 min left', 'hero.title': 'Match of the Day', 'hero.meta': 'BBC One',
+        'type': 'tv', 'label': 'Match of the Day', 'card.title': 'Match of the Day', 'card.sub': 'BBC One',
+        'card.wide_sub': 'BBC One', 'hero.title': 'Match of the Day', 'hero.meta': 'BBC One',
         'hero.facts': 'BBC One  ·  Yesterday 22:30 – 23:50  ·  35 min left', 'hero.detail': 'Last watched yesterday',
         'plot': 'Goals.', 'percent': '56', 'left': '35 min left', 'art.landscape': 'motd.jpg', 'art.fanart': 'motd.jpg',
         'tv.logo': 'one.png', 'tv.tag': 'CATCH UP',
@@ -261,6 +261,7 @@ def test_the_rows(monkeypatch):
     assert centre['recents.remove'].endswith('mode=recents_remove&key=place:match_centre')
     assert cameras['tv.play'].endswith('mode=recents_open&place=cameras') and cameras['tv.logo'] == 'silo/camera_icon.png'
     assert sports['tv.play'].endswith('mode=sports_hub&full=1') and sports['hero.detail'] == 'Opened yesterday'
+    assert not cameras.get('art.landscape') and not cameras.get('tv.icon')  # no sky: its icon on a plain tile
 
 
 def test_when_words():
@@ -276,12 +277,15 @@ def test_when_words():
 
 
 def test_a_silo_title_and_hiding_it():
-    card = {'label': 'Signs', 'card.title': 'Slow Horses', 'card.sub': 'S4 E2', 'hero.facts': 'S4 E2 · Signs',
+    card = {'label': 'Signs', 'card.title': 'Slow Horses', 'card.sub': 'S4 E2', 'card.wide_sub': 'S4 E2 · Signs',
+            'hero.facts': 'S4 E2 · Signs',
             'plot': 'Lamb.', 'tint': 'FF112233', 'percent': '40', 'left': '32 min left', 'art.fanart': 'show.jpg',
             'art.landscape': 'still.jpg'}
     out = recents.silo_card(card, 'episode', 77, NOW - 3600, NOW)
     assert out['type'] == 'episode' and out['dbid'] == '77' and out['dismiss'] == '1'
-    assert out['card.sub'] == 'S4 E2 · 32 min left' and out['hero.facts'] == 'S4 E2 · Signs  ·  32 min left'
+    # As Home's Continue Watching card: the episode, then the time left on the caption's last line.
+    assert out['card.sub'] == out['card.wide_sub'] == 'S4 E2 · Signs' and out['left'] == '32 min left'
+    assert out['hero.facts'] == 'S4 E2 · Signs  ·  32 min left'
     assert out['art.landscape'] == out['art.fanart'] == 'show.jpg'  # the show's picture, as Continue Watching
     assert out['tv.play'].endswith('mode=recents_play&key=episode:77') and out['recents.verb'] == 'Resume'
     assert out['recents.start'].endswith('key=episode:77&from=start')
@@ -396,3 +400,101 @@ def test_the_layout_has_recents_rows():
         'Pick Up Where You Left Off', 'Channels', 'Places']
     assert props['silo.recents.1.path'] == 'recents:continue' and props['silo.recents.4.path'] == ''
     assert props['silo.recents.count'] == '3' and props['silo.recents.2.landscape'] == 'recents:channels'
+
+
+def test_one_episode_a_show_and_none_it_has_moved_past(monkeypatch):
+    furthest = {445: (2, 1), 488: (1, 10), 290: (1, 3)}
+    asked = []
+
+    def jsonrpc(method, **params):
+        if method == 'VideoLibrary.GetMovies':
+            return {'movies': []}
+        if 'tvshowid' in params:  # a show's furthest watched episode
+            asked.append(params['tvshowid'])
+            assert params['filter'] == {'and': [{'field': 'playcount', 'operator': 'greaterthan', 'value': '0'},
+                                                {'field': 'season', 'operator': 'greaterthan', 'value': '0'}]}
+            assert params['sort'] == {'method': 'episode', 'order': 'descending'} and params['limits']['end'] == 1
+            season, episode = furthest.get(params['tvshowid'], (0, 0))
+            return {'episodes': [{'season': season, 'episode': episode}] if season else []}
+        assert params['filter'] == {'field': 'inprogress', 'operator': 'true', 'value': ''}
+        return {'episodes': [
+            {'episodeid': 1, 'tvshowid': 195, 'season': 1, 'episode': 1, 'lastplayed': '2026-12-18 08:17:51'},
+            {'episodeid': 2, 'tvshowid': 445, 'season': 2, 'episode': 2, 'lastplayed': '2026-12-11 22:29:56'},
+            {'episodeid': 3, 'tvshowid': 445, 'season': 1, 'episode': 1, 'lastplayed': '2026-12-04 22:09:46'},
+            # Silo's history marked the rest of its series watched, in another app
+            {'episodeid': 4, 'tvshowid': 488, 'season': 1, 'episode': 1, 'lastplayed': '2026-11-22 19:47:41'},
+            {'episodeid': 5, 'tvshowid': 488, 'season': 0, 'episode': 2, 'lastplayed': '2026-11-20 20:00:00'},
+            {'episodeid': 6, 'tvshowid': 290, 'season': 1, 'episode': 4, 'lastplayed': '2026-09-13 07:52:35'}]}
+
+    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
+    # The Hunting Wives' older one and Yellowjackets' first are gone; a special stays.
+    assert [dbid for _, dbid, _ in recents.silo_plays()] == [1, 2, 5, 6]
+    assert sorted(asked) == [195, 290, 445, 488]  # each show asked once
+
+
+def test_places_on_the_weathers_sky_and_the_house(monkeypatch):
+    import xbmc
+    data = {'plays': {}, 'places': {'cameras': {'when': NOW - 60}, 'house': {'when': NOW - 30}}, 'hidden': {}}
+    house, cameras = recents.rows(data, [], [], NOW, 'partly-day')['places']
+    assert (house['card.title'], house['tv.play']) == (
+        'Home', 'plugin://plugin.video.kodiconnectforsilo/?mode=recents_open&place=house')
+    assert cameras['art.landscape'] == house['art.landscape'] == 'silo/sky/partly-day.jpg'
+    assert (cameras['tv.icon'], house['tv.icon']) == ('silo/camera_icon.png', 'silo/house_icon.png')
+    assert not cameras.get('art.fanart')  # the page draws the sky itself behind the hero
+    opened = []
+    monkeypatch.setattr(xbmc, 'executebuiltin', opened.append, raising=False)
+    recents.open_place('house')
+    assert opened == ['ActivateWindow(1178)'] and recents.PLACE['house'][1] == 'Window.IsVisible(1178)'
+
+
+def test_iplayers_continue_watching_joins_pick_up():
+    from resources.lib.silokodi import iplayer
+    row = 13
+
+    def published(n, pid, title, programme):
+        return {'silo.tv.%d.%d.tv.play' % (row, n): iplayer.play_command(iplayer.episode_path(pid, title)),
+                'silo.tv.%d.%d.card.title' % (row, n): title, 'silo.tv.%d.%d.tv.iplayer' % (row, n): programme,
+                'silo.tv.%d.%d.left' % (row, n): '45 min left'}
+
+    values = dict(published(1, 'm002zl67', 'Blue Planet III', 'm002zl60'), **published(2, 'm0035aa', 'Kin', ''))
+    values.update(published(3, 'm0035bb', 'Gone', 'b0gone'))
+    data = {'plays': {}, 'places': {}, 'hidden': {'iplayer:m0035bb': NOW}}  # removed since its last play
+    played = {'m002zl67': '2026-12-17 17:45:01', 'm0035bb': '2026-12-01 20:00:00'}
+    cards = recents.iplayer_cards(values, data, played, row, NOW)
+    assert [(when, c['card.title']) for when, c in cards] == [
+        (local(2026, 12, 17, 17, 45, 1), 'Blue Planet III'), (0, 'Kin')]  # Kin was watched elsewhere
+    planet = cards[0][1]
+    assert planet['tv.tag'] == 'iPLAYER' and planet['recents.verb'] == 'Resume' and not planet.get('recents.start')
+    assert planet['recents.remove'] == ('plugin://plugin.video.kodiconnectforsilo/?mode=recents_remove'
+                                        '&key=iplayer:m002zl67&programme=m002zl60')
+    assert planet['hero.detail'] == 'Last watched Thursday'
+    silo = [(NOW - 3600, {'card.title': 'Slow Horses', 'tint': 'FF112233'})]
+    rows = recents.rows(data, silo, [{'card.title': 'BBC One'}], NOW, '', cards)
+    recents.plain_tints(rows)
+    assert [(c['card.title'], c['tint']) for c in rows['continue']] == [
+        ('Slow Horses', 'FF112233'), ('Blue Planet III', recents.PLAIN_TINT), ('Kin', recents.PLAIN_TINT)]
+    assert rows['channels'][0]['tint'] == recents.PLAIN_TINT
+
+
+def test_removing_an_iplayer_programme(monkeypatch, tmp_path):
+    from resources.lib.silokodi import serviceclient
+    import xbmc
+    where = str(tmp_path / 'recents.json')
+    monkeypatch.setattr(recents, 'path', lambda: where)
+    svc = service.Service.__new__(service.Service)
+    removed = []
+    monkeypatch.setattr(service.iplayer, 'remove_watching', removed.append)
+    assert commands.COMMANDS['recents_remove'](svc, {'key': 'iplayer:m002zl67', 'programme': 'm002zl60'}) == \
+        {'removed': 'iplayer:m002zl67'}
+    assert removed == ['m002zl60'] and 'iplayer:m002zl67' in recents.load(where)['hidden'] and svc.recents_due
+    assert svc.recents_remove('iplayer:m0035aa') == {'removed': 'iplayer:m0035aa'} and removed == ['m002zl60']
+    # The plugin's half: the TV page's rows asked again once iPlayer WWW has told the BBC.
+    asked, props, slept = [], {}, []
+    monkeypatch.setattr(serviceclient, 'ask_service',
+                        lambda path, **query: asked.append((path, query)) or {'removed': query['key']})
+    monkeypatch.setattr(xbmc, 'sleep', slept.append, raising=False)
+    monkeypatch.setattr(kodi, 'set_property', props.__setitem__)
+    assert recents.remove('iplayer:m002zl67', 'm002zl60')
+    assert asked == [('command/recents_remove', {'key': 'iplayer:m002zl67', 'programme': 'm002zl60'})]
+    assert slept == [3000] and props == {'tv.refresh': '1'}
+    assert recents.remove('place:cameras') and slept == [3000]

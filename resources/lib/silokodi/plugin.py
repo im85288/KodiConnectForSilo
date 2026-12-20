@@ -239,7 +239,7 @@ def run(argv):
             if not recents.play(params.get('key') or '', params.get('from') == 'start'):
                 kodi.notify(kodi.string(30319))
             return None
-        return recents.remove(params.get('key') or '') if mode == 'recents_remove' else \
+        return recents.remove(params.get('key') or '', params.get('programme') or '') if mode == 'recents_remove' else \
             recents.open_place(params.get('place') or '')
     if mode == 'youtube':
         # A Sports page highlight on YouTube, played by the YouTube add-on.

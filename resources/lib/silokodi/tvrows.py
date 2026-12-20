@@ -130,10 +130,15 @@ def playlist_names(text):
 PICTURE_ID = re.compile(r'/img/([0-9a-f-]{36})\.jpg')
 
 
+# The tints last read (picture_tints): Recents' catch-up and kept highlights
+# take their pictures' from them (the service builds both pages).
+TINTS = {}
+
+
 def picture_tints(playlist):
     """The playlist server's page tints for its cached pictures ({programme id:
     ARGB}, its /tints.json), as Home's backdrops take a title's colour; {} for
-    another playlist or when the server has none."""
+    another playlist or when the server has none. Kept in TINTS."""
     from urllib.parse import urlsplit
     if not (playlist or '').startswith(('http://', 'https://')):
         return {}
@@ -143,7 +148,11 @@ def picture_tints(playlist):
         found = json.loads(read('%s://%s/tints.json' % (parts.scheme, parts.netloc), timeout=5))
     except Exception:
         return {}
-    return found if isinstance(found, dict) else {}
+    if not isinstance(found, dict):
+        return {}
+    TINTS.clear()
+    TINTS.update(found)
+    return found
 
 
 def add_tints(cards, tints):

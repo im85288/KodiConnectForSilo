@@ -561,3 +561,10 @@ def test_the_channel_playing_counts_as_watched_now_unless_previewed():
     assert tvrows.with_playing(watched, 641, {}, now=500)[641] == 500  # never watched before
     assert tvrows.with_playing(watched, 611, {'611': {'at': 490}}, now=500) == watched  # a TV page preview
     assert tvrows.with_playing(watched, None, {}, now=500) == watched
+
+
+def test_the_tints_read_are_kept_for_recents(monkeypatch):
+    monkeypatch.setattr(tvrows, 'TINTS', {})
+    monkeypatch.setattr(tvrows, 'read', lambda location, timeout=60: '{"a7f1b746": "FF33365D"}')
+    assert tvrows.picture_tints('http://playlist.example:8097/live.m3u') == {'a7f1b746': 'FF33365D'}
+    assert tvrows.TINTS == {'a7f1b746': 'FF33365D'}
