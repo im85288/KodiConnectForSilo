@@ -23,14 +23,14 @@ def clock(monkeypatch):
 
 def test_the_panel_s_text(monkeypatch):
     clock(monkeypatch)
-    out = house.texts(VALUES, 'http://192.168.1.49:8098', NOW)
+    out = house.texts(VALUES, 'http://cameras.example:8098', NOW)
     assert (out['battery'], out['battery.sub']) == ('59%', 'Discharging 1.3 kW')
     assert out['heating.sub2'] == 'Hot water 43° · low'
     assert (out['outside'], out['outside.sub']) == ('7°', 'Cloudy · 7° / 6°')
     assert out['outside.line'] == '7° Cloudy'  # the Cameras page's strip
     assert (out['car'], out['car.sub']) == ('93%', '201 mi · Not plugged in')
     assert out['car.age'] == 'Updated yesterday 15:49'
-    assert out['car.picture'] == 'http://192.168.1.49:8098/home/car.jpg'
+    assert out['car.picture'] == 'http://cameras.example:8098/home/car.jpg'
     assert (out['free'], out['updated']) == ('None', '15:46')
 
 

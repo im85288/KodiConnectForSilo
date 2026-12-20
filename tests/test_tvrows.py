@@ -523,7 +523,7 @@ def test_uhd_channels_and_lengths():
 
 def test_cards_take_their_cached_pictures_tints():
     uuid = 'a7f1b746-b4db-4ebc-8a26-7ee0826c026e'
-    cards = {'recent': [{'art.landscape': 'http://192.168.1.49:8097/img/%s.jpg' % uuid}, {'art.landscape': 'logo.png'},
+    cards = {'recent': [{'art.landscape': 'http://playlist.example:8097/img/%s.jpg' % uuid}, {'art.landscape': 'logo.png'},
                         {'art.landscape': 'http://h/img/%s.jpg' % uuid, 'tint': 'FF000000'}],
              tvrows.TITLES: {'group1': 'Sky Sports'}}
     tvrows.add_tints(cards, {uuid: 'FF33365D'})

@@ -119,7 +119,7 @@ def sign_in_with_phone(store, client):
             return 'auth_failed'
         return None if result == 'approved' else ('expired' if result == 'expired' else 'denied')
 
-    # Kodi's friendly name, as the phone lists it; "Kodi (192.168.1.248)" (Kodi's
+    # Kodi's friendly name, as the phone lists it; "Kodi (192.0.2.20)" (Kodi's
     # default on Android) reads better as "Kodi".
     name = re.sub(r'\s*\(\d+(\.\d+){3}\)$', '', xbmc.getInfoLabel('System.FriendlyName') or '') or 'Kodi'
     session = pairing.Session(name, pairing.device_id(store),

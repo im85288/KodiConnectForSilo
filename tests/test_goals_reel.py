@@ -7,7 +7,7 @@ from resources.lib.silokodi import highlights, matchcentre, options, service
 
 from test_highlights import ListItem, Reply
 
-SERVER = 'http://192.168.1.49:8097'
+SERVER = 'http://playlist.example:8097'
 MATCH = '20261219-1230-brentford-v-newcastle'
 SETS = [{'id': '20261226-1500-newcastle-v-arsenal', 'event': '401879300', 'title': 'Newcastle v Arsenal',
          'scored': 1, 'complete': False, 'goals': [{'minute': "12'", 'text': 'Saka', 'score': '0-1', 'url': ''}]},

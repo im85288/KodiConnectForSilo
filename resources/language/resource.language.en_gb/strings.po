@@ -699,7 +699,7 @@ msgid "Camera server"
 msgstr ""
 
 msgctxt "#30291"
-msgid "The address of your camera server, such as http://192.168.1.49:8098. Skyline then shows a Cameras button: a live grid of your cameras, and a panel when the doorbell rings."
+msgid "The address of your camera server, such as http://cameras.example:8098. Skyline then shows a Cameras button: a live grid of your cameras, and a panel when the doorbell rings."
 msgstr ""
 
 msgctxt "#30292"

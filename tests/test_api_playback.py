@@ -60,7 +60,7 @@ def client_with(store, answers):
 
 def test_server_url_is_normalized():
     assert normalize_server_url(' silo.example.org/ ') == 'https://silo.example.org'
-    assert normalize_server_url('http://192.168.1.49:8090/api/v2') == 'http://192.168.1.49:8090'
+    assert normalize_server_url('http://silo.example:8090/api/v2') == 'http://silo.example:8090'
 
 
 def test_requests_carry_profile_and_device(store):

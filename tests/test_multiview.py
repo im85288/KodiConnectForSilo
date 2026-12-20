@@ -139,9 +139,9 @@ def test_server_is_the_playlists(tmp_path, monkeypatch):
     folder.mkdir()
     (folder / 'instance-settings-31.xml').write_text(
         '<settings><setting id="m3uPathType">1</setting>'
-        '<setting id="m3uUrl">http://192.168.1.49:8097/live.m3u</setting></settings>')
+        '<setting id="m3uUrl">http://playlist.example:8097/live.m3u</setting></settings>')
     monkeypatch.setattr(kodi, 'addon_data_dir', lambda: str(tmp_path))
-    assert multiview.server_address() == 'http://192.168.1.49:8097'
+    assert multiview.server_address() == 'http://playlist.example:8097'
 
 
 def test_page_publishes_and_plays_the_picture_windowed(mv):

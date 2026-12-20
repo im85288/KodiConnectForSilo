@@ -51,13 +51,13 @@ def test_the_servers_list(monkeypatch):
     asked = []
     monkeypatch.setattr(highlights.requests, 'get', lambda url, timeout: asked.append(url) or Reply(json.dumps(
         KEPT + [{'id': 'no-url'}, 'junk'])))
-    assert [k['id'] for k in highlights.listing('http://192.168.1.49:8097')] == [k['id'] for k in KEPT]
-    assert asked == ['http://192.168.1.49:8097/highlights.json']
+    assert [k['id'] for k in highlights.listing('http://playlist.example:8097')] == [k['id'] for k in KEPT]
+    assert asked == ['http://playlist.example:8097/highlights.json']
     assert highlights.listing('') == []  # Live TV's playlist isn't the server's
     monkeypatch.setattr(highlights.requests, 'get', lambda url, timeout: Reply('nope', 404))
-    assert highlights.listing('http://192.168.1.49:8097') == []
+    assert highlights.listing('http://playlist.example:8097') == []
     monkeypatch.setattr(highlights.requests, 'get', lambda url, timeout: Reply('{"not": "a list"}'))
-    assert highlights.listing('http://192.168.1.49:8097') == []
+    assert highlights.listing('http://playlist.example:8097') == []
 
 
 def test_a_finished_matchs_centre_offers_them(monkeypatch):
@@ -144,12 +144,12 @@ def test_play_the_kept_file(monkeypatch):
     monkeypatch.setattr(xbmc, 'Player', Player, raising=False)
     monkeypatch.setattr(highlights.kodi, 'notify', told.append)
     monkeypatch.setattr(highlights.kodi, 'string', lambda string_id: 'string %d' % string_id)
-    assert highlights.play('20261219-2330-brentford-v-newcastle-united', 'http://192.168.1.49:8097') is True
-    assert played == ['http://192.168.1.49:8097/highlights/20261219-2330-brentford-v-newcastle-united.ts']
+    assert highlights.play('20261219-2330-brentford-v-newcastle-united', 'http://playlist.example:8097') is True
+    assert played == ['http://playlist.example:8097/highlights/20261219-2330-brentford-v-newcastle-united.ts']
     assert closed == ['Dialog.Close(1187)', 'Dialog.Close(1186)', 'Dialog.Close(1184)']
     item = ListItem.made[-1]
     assert item.tag.values['title'] == 'Brentford v Newcastle United: replay'  # TNT's shorter version
     assert item.tag.values['plot'].startswith('TNT Sports 3 FHD (5.1 + Stereo), Sat 19 Dec')
     assert item.settings == {'path': played[0], 'mime': 'video/mp2t', 'lookup': False}
-    assert highlights.play('gone', 'http://192.168.1.49:8097') is False
+    assert highlights.play('gone', 'http://playlist.example:8097') is False
     assert told == ['string 30312'] and len(played) == 1

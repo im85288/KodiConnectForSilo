@@ -20,9 +20,9 @@ def test_an_mdns_answer_gives_the_servers_address_port_and_id():
     answers = [_record(discovery.SERVICE, discovery.PTR, _name(instance)),
                _record(instance, discovery.SRV, struct.pack('>3H', 0, 0, 8090) + _name(host)),
                _record(instance, discovery.TXT, txt),
-               _record(host, discovery.A, socket.inet_aton('192.168.1.49'))]
+               _record(host, discovery.A, socket.inet_aton('192.0.2.10'))]
     packet = struct.pack('>6H', 0, 0x8400, 0, len(answers), 0, 0) + b''.join(answers)
-    assert discovery.candidates([packet]) == {('192.168.1.49', 8090): '64a8'}
+    assert discovery.candidates([packet]) == {('192.0.2.10', 8090): '64a8'}
 
 
 def test_the_query_asks_for_silos_service():
@@ -63,14 +63,14 @@ def test_frames_are_length_prefixed_json_and_split_however_they_arrive():
 
 
 def test_the_advertisement_reads_back_as_silos_pairing_service():
-    advertiser = pairing.Advertiser('Kodi (SHIELD)', 'kodi-abc12345', '192.168.1.248', 40123,
+    advertiser = pairing.Advertiser('Kodi (SHIELD)', 'kodi-abc12345', '192.0.2.20', 40123,
                                     {'v': '1', 'name': 'Kodi (SHIELD)', 'id': 'dev-1', 'sid': 's', 'st': 'setup'})
     found = {(name, kind): data for name, kind, data in discovery.records(advertiser.records())}
     instance = 'Kodi (SHIELD)._silopair-roku._tcp.local.'
     assert found[(pairing.SERVICE, discovery.PTR)] == instance
     assert found[(instance, discovery.SRV)] == ('kodi-abc12345.local.', 40123)
     assert found[(instance, discovery.TXT)]['st'] == 'setup' and found[(instance, discovery.TXT)]['id'] == 'dev-1'
-    assert found[('kodi-abc12345.local.', discovery.A)] == '192.168.1.248'
+    assert found[('kodi-abc12345.local.', discovery.A)] == '192.0.2.20'
 
 
 def test_only_queries_name_their_questions():

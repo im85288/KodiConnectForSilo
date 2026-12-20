@@ -6,13 +6,13 @@ from resources.lib.silokodi import customrows
 def test_the_menus_kept_rows_are_add_on_lists_and_folders():
     text = json.dumps([
         ['mainmenu', 'stuff', 'widgetPath', 'plugin://plugin.video.example/?mode=favourites'],
-        ['mainmenu', 'stuff', 'widgetPath.2', 'nfs://192.168.1.18/volume1/share/random/'],
+        ['mainmenu', 'stuff', 'widgetPath.2', 'nfs://nas.example/volume1/share/random/'],
         ['mainmenu', 'stuff', 'widgetPath.3', 'videodb://movies/titles/'],
         ['mainmenu', 'stuff', 'widgetName', 'Favourites'],
         ['stuff', 'x', 'translatedPath', 'plugin://plugin.video.example/'],
         ['mainmenu', 'other', 'widgetPath', 'plugin://plugin.video.example/?mode=favourites']])
     assert customrows.widget_paths(text) == ['plugin://plugin.video.example/?mode=favourites',
-                                             'nfs://192.168.1.18/volume1/share/random/']
+                                             'nfs://nas.example/volume1/share/random/']
     assert customrows.widget_paths('not json') == []
 
 

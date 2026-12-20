@@ -475,10 +475,10 @@ def test_the_playlists_facts_give_the_uhd_channels_and_every_group(monkeypatch):
     del service.publish_playlist_facts  # the real one
     playlist = ('#EXTM3U\n'
                 '#EXTINF:-1 tvg-id="ssme" group-title="Sky Sports" realtime="false",Sky Sports Main Event\n'
-                'http://192.168.1.49:8097/play/ssme.ts\n'
+                'http://playlist.example:8097/play/ssme.ts\n'
                 '#EXTINF:-1 tvg-id="news" group-title="News" tvpage="no",Sky News\n'
-                'http://192.168.1.49:8097/play/news.ts\n')
-    monkeypatch.setattr(tvrows, 'sources', lambda folder: ('http://192.168.1.49:8097/live.m3u', None))
+                'http://playlist.example:8097/play/news.ts\n')
+    monkeypatch.setattr(tvrows, 'sources', lambda folder: ('http://playlist.example:8097/live.m3u', None))
     monkeypatch.setattr(tvrows, 'read', lambda location: playlist.encode('utf-8'))
     monkeypatch.setattr(kodi, 'addon_data_dir', lambda: '/addon_data')
     flags = []
