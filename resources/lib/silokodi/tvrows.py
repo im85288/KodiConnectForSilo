@@ -1035,17 +1035,56 @@ def toggle_reminder(start, ids, title, path=None):
     # (same_match). Another match near it in time keeps its reminder.
     same = [key for key, reminder in reminders.items() if isinstance(reminder, dict)
             and same_match(key, reminder.get('ids'), reminder.get('title'), start, ids, title)]
+    removed = load_reminders(removed_path(path))
     if same:
         for key in same:
-            del reminders[key]
+            removed[key] = reminders.pop(key)  # set_reminder doesn't set it again
         save_reminders(reminders, path)
+        save_removed(removed, path)
         return False
-    # The file is keyed by kick-off: another match at the same time takes the
-    # next free second (its reminder still comes at kick-off).
+    add_reminder(reminders, start, ids, title)
+    save_reminders(reminders, path)
+    again = {key: reminder for key, reminder in removed.items() if not isinstance(reminder, dict)
+             or not same_match(key, reminder.get('ids'), reminder.get('title'), start, ids, title)}
+    if again != removed:
+        save_removed(again, path)
+    return True
+
+
+def add_reminder(reminders, start, ids, title, **more):
+    """The file is keyed by kick-off: another match at the same time takes
+    the next free second (its reminder still comes at kick-off)."""
     key = str(start)
     while key in reminders and key.isdigit():
         key = str(int(key) + 1)
-    reminders[key] = {'title': title, 'ids': ids}
+    reminders[key] = dict({'title': title, 'ids': ids}, **more)
+
+
+REMOVED = 'tv_reminders_removed.json'  # reminders removed: set_reminder leaves their matches alone
+REMOVED_KEPT = 2 * 86400  # seconds after kick-off a removed one is forgotten
+
+
+def removed_path(path=None):
+    return os.path.join(os.path.dirname(path or reminders_path()), REMOVED)
+
+
+def save_removed(removed, path=None):
+    import time
+    now = time.time()
+    save_reminders({key: reminder for key, reminder in removed.items()
+                    if key.isdigit() and int(key) > now - REMOVED_KEPT}, removed_path(path))
+
+
+def set_reminder(start, ids, title, path=None):
+    """A match's reminder set by itself (sportshub.remind_team): not if one
+    is set for it already, nor if one was removed (toggle_reminder keeps
+    those). Whether it was set."""
+    reminders, ids = load_reminders(path), reminder_ids(ids)
+    for kept in (reminders, load_reminders(removed_path(path))):
+        if any(isinstance(r, dict) and same_match(key, r.get('ids'), r.get('title'), start, ids, title)
+               for key, r in kept.items()):
+            return False
+    add_reminder(reminders, start, ids, title, auto=1)
     save_reminders(reminders, path)
     return True
 

@@ -193,6 +193,10 @@ def run(argv):
         # A finished match's centre's Watch highlights: the playlist server's kept file.
         from . import highlights
         return highlights.play(params.get('id') or '')
+    if mode == 'goals':
+        # Goals in a row: the match centre's button, or the options panel's Goals.
+        from . import highlights
+        return highlights.play_goals(params.get('event') or '', back=params.get('back') or '')
     if mode == 'sports_hub':
         # The Sports Hub button in Skyline's Live TV overlay, or (full=1) the
         # TV page's Sports button: full screen with the next match (sportshub.py).

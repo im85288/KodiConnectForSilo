@@ -201,6 +201,11 @@
           <constraints><allowempty>true</allowempty></constraints>
           <control type="edit" format="string"/>
         </setting>
+        <setting id="remind_team" type="boolean" label="30313" help="30314">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
       </group>
     </category>
     <!-- Home cameras (cameras.py): a camera server on the LAN, for Skyline's

@@ -34,14 +34,16 @@ ICONS = {'from_start': 'silo/start_over.png', 'live': 'silo/go_live.png', 'iplay
          'play_start': 'silo/start_over.png', 'more': 'silo/icon_info.png',
          'request': 'silo/menu_watchlist_add.png', 'request_details': 'silo/icon_info.png',
          'kick_off': 'silo/sports_hub.png', 'second_half': 'silo/menu_history.png', 'goals': 'silo/goal_net.png',
-         'goal': 'silo/sports_hub.png', 'back': 'silo/arrow_left.png', 'multiview': 'silo/multiview.png'}
+         'goal': 'silo/sports_hub.png', 'back': 'silo/arrow_left.png', 'multiview': 'silo/multiview.png',
+         'reel': 'silo/goal_net.png'}
 LABELS = {'from_start': 30264, 'live': 30265, 'iplayer': 30266, 'catchup': 30267, 'remind': 30268,
           'unremind': 30269, 'remove_recent': 30168, 'resume': 30195, 'play': 30194, 'watched': 30205,
           'unwatched': 30206, 'remove_iplayer': 30263, 'episodes': 30276, 'dismiss': 30180,
           'watchlist_add': 30202, 'watchlist_remove': 30203, 'rate': 30204, 'silo_watched': 30205,
           'silo_unwatched': 30206, 'not_interested': 30207, 'interested': 30208, 'play_resume': 30278,
           'play_start': 30279, 'more': 30280, 'request': 30219, 'request_details': 30220,
-          'kick_off': 30304, 'second_half': 30305, 'goals': 30306, 'back': 30307, 'multiview': 30311}
+          'kick_off': 30304, 'second_half': 30305, 'goals': 30306, 'back': 30307, 'multiview': 30311,
+          'reel': 30315}
 IPLAYER_LOGO = 'silo/iplayer_logo.png'  # Skyline's
 
 
@@ -351,6 +353,7 @@ def open_for(name, start=None, recent='', now=None):
               'times': '%s – %s' % (banner.at(show['start'], today), banner.at(show['end'], today)),
               'live': '1' if when == 'now' else '', 'note': note(when, startable, bbc, showing, name),
               'target': json.dumps({'channel': name, 'channelid': channel['channelid'], 'start': int(show['start']),
+                                    'when': when,
                                     'broadcastid': show.get('broadcastid'), 'title': title, 'recent': recent,
                                     'keys': found, 'label2s': label2s, 'showing': showing, 'simulcast': bool(simulcast),
                                     'moments': moment_target(found_moments)})}
@@ -376,6 +379,7 @@ def moment_target(found):
     if not found:
         return None
     return {'kick_off': found.get('kick_off') or 0, 'second_half': found.get('second_half') or 0,
+            'event': found.get('event') or '',
             'goals': [{key: goal[key] for key in ('at', 'minute', 'text', 'score')}
                       for goal in found.get('goals') or []][:SLOTS - 1]}
 
@@ -383,12 +387,16 @@ def moment_target(found):
 def show_goals(target):
     """Goals: the panel lists the match's goals, each with the score after
     it, then Back (Back on the remote too: Skyline's list sends it here
-    while opt.list is goals)."""
+    while opt.list is goals); first Goals in a row, with how many, once the
+    playlist server keeps any of them (highlights.kept_goals)."""
     import xbmc
+    from . import highlights
     goals = (target.get('moments') or {}).get('goals') or []
-    keys = ['goal.%d' % n for n in range(1, len(goals) + 1)] + ['back']
+    kept = highlights.kept_goals((target.get('moments') or {}).get('event'))
+    reel = ['reel'] if kept else []
+    keys = reel + ['goal.%d' % n for n in range(1, len(goals) + 1)][:SLOTS - 1 - len(reel)] + ['back']
     publish_slots(keys, {'goal.%d' % n: '%s  %s' % (g['minute'], g['text']) for n, g in enumerate(goals, 1)},
-                  {'goal.%d' % n: g['score'] for n, g in enumerate(goals, 1)})
+                  dict({'goal.%d' % n: g['score'] for n, g in enumerate(goals, 1)}, **({'reel': str(len(kept))} if kept else {})))
     kodi.set_property('opt.list', 'goals')
     xbmc.executebuiltin('SetFocus(%d,0,absolute)' % LIST)
 
@@ -438,7 +446,13 @@ def run(n):
         return run_request(key, target)
     from . import banner, fromstart  # a programme's actions (Live TV)
     showing = target.get('showing') or {}
-    if key in ('kick_off', 'second_half') or key.startswith('goal.'):
+    if key == 'reel':
+        # Goals in a row; once over, the channel live again if the match is on now.
+        from . import highlights
+        xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
+        highlights.play_goals((target.get('moments') or {}).get('event') or '',
+                              back=target.get('channelid') if target.get('when') == 'now' else '')
+    elif key in ('kick_off', 'second_half') or key.startswith('goal.'):
         from . import moments
         at = moment_at(key, target)
         if at and showing:

@@ -483,6 +483,39 @@ def offer_highlights(answer, kept=None):
     return True
 
 
+def offer_goals(sets=None):
+    """The open match's goals the playlist server keeps (its goals.py): the
+    centre's Goals in a row (silokodi.mc.goals: how many, mc.goals_play: the
+    plugin call), back to the match live after them while it's on. Again at
+    each of the service's turns while it's on (refresh). Whether it has any."""
+    from . import highlights
+    event_id = kodi.get_property('mc.event')
+    goals = highlights.kept_goals(event_id, sets)
+    back = live_channel() if kodi.get_property('mc.state') == 'in' else ''
+    for key, value in (('goals', str(len(goals)) if goals else ''),
+                       ('goals_play', highlights.goals_url(event_id, back) if goals else '')):
+        if kodi.get_property('mc.' + key) != value:
+            kodi.set_property('mc.' + key, value)
+    return bool(goals)
+
+
+def live_channel():
+    """The channel the open match is on now (its fixture card's Watch: one
+    channel's id, or the first of several), or ''."""
+    from urllib.parse import parse_qs, urlsplit
+    if kodi.get_property('mc.live') != '1':
+        return ''
+    query = parse_qs(urlsplit(kodi.get_property('mc.play')).query)
+    first = ((query.get('id') or query.get('ids') or [''])[0]).split(',')[0]
+    return first if first.isdigit() else ''
+
+
+def refresh():
+    """The service's turn for the open centre (due): ESPN's values, then the goals kept since."""
+    if publish() and kodi.get_property('mc.state') in ('in', 'post'):
+        offer_goals()
+
+
 def due(slow_turn, now=None):
     """Whether the service asks again for the open centre at one of its turns (every
     30 s): each while the match is on; before kick-off, from NEAR before it, only the
@@ -522,7 +555,8 @@ def open_match(event_id, card=''):
     kodi.set_property('mc.event', event_id)
     for field in ('play', 'live', 'reminded', 'start'):
         kodi.set_property('mc.' + field, kodi.get_property('hub.%s.%s' % (card, field)) if card else '')
-    kodi.set_property('mc.highlights', '')
+    for field in ('highlights', 'goals', 'goals_play'):
+        kodi.set_property('mc.' + field, '')
     started = time.time()
     answer = publish(event_id)
     if not answer:
@@ -530,6 +564,8 @@ def open_match(event_id, card=''):
         return
     if kodi.get_property('mc.state') == 'post' and not kodi.get_property('mc.play'):
         offer_highlights(answer)
+    if kodi.get_property('mc.state') in ('in', 'post'):
+        offer_goals()
     kodi.log('Match centre: %s in %.1f s' % (event_id, time.time() - started))
     xbmc.executebuiltin('ActivateWindow(%d)' % WINDOW)
 

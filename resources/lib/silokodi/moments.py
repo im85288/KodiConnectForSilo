@@ -229,7 +229,7 @@ def for_programme(channel, show, title, now):
             showing = next(iter(showings(store, event_id, found)), None)
         kodi.log('Moments: %s is ESPN\'s %s (%d goals), catch-up %s; %.1f s' % (
             title, event_id, len(found['goals']), showing['name'] if showing else 'none', time.time() - started))
-        return (found, showing) if showing else (None, None)
+        return (dict(found, event=event_id), showing) if showing else (None, None)
     finally:
         keep(store)
 

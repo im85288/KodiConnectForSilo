@@ -1097,28 +1097,14 @@ def tv_channels():
             or {}).get('channels') or []
 
 
-def gather(online=True):
-    """The panel's values (values()), from Kodi's guide, the playlist's
-    groups and ESPN (kept answers only, offline)."""
-    import os
-    import xbmc
-    from . import channels, tvrows
-    now = int(time.time())
-    store = Store(os.path.join(kodi.profile_dir(), CACHE), now, online=online)
-    teams = with_chosen(load_team(os.path.join(kodi.profile_dir(), TEAM_FILE)),
-                        tvrows.team_names(kodi.setting('tv_teams')))
-    scores = Scores(store)
-    # The match playing.
-    title = tvrows.clean(tvrows.without_marks(xbmc.getInfoLabel('VideoPlayer.Title')))
-    playing = tvrows.playing_channel()
-    found = tv_channels()
-    on = next(((c.get('broadcastnow') or {}) for c in found if c.get('channelid') == playing), {})
-    start = channels.utc_seconds(on['starttime']) if on.get('starttime') else 0
-    stop = channels.utc_seconds(on['endtime']) if on.get('endtime') else 0
-    header = {'title': title, 'channel': xbmc.getInfoLabel('VideoPlayer.ChannelName'),
-              'clock': playing_header(title, start, stop, scores)}
+def guide_shows(store, now):
+    """The channels' groups and the guide's sport to come (guide_sport()'s,
+    kept GUIDE_TTL in store; None if the guide couldn't be read), the
+    playlist read at most once and only when needed: gather()'s and
+    remind_team()'s."""
+    from . import tvrows
     playlist, guide = tvrows.sources(kodi.addon_data_dir())
-    read = []  # the playlist's text, read at most once a pass and only when needed
+    read = []
 
     def playlist_text():
         if not read:
@@ -1140,7 +1126,61 @@ def gather(online=True):
         except Exception as error:  # what's on now only, then
             kodi.log_warning('Sports Hub: guide: %s' % error)
             return None
-    shows = store.made('guide', GUIDE_TTL, read_guide)
+    return groups, store.made('guide', GUIDE_TTL, read_guide)
+
+
+def remind_team(now=None):
+    """Reminders that set themselves (Sky's team pages do it): each match of
+    the main team (main_team(): the Sports page's) that the guide lists, on
+    the channels the Sports page would offer, unless one is set for it
+    already or one was removed (tvrows.set_reminder(): removed stays
+    removed). Off with the remind_team setting. The service's, every half
+    hour (service.TEAM_REMINDERS_EVERY); what it set, as [(start, title)]."""
+    import os
+    from . import tvrows
+    if not kodi.setting_bool('remind_team'):
+        return []
+    now = int(now or time.time())
+    store = Store(os.path.join(kodi.profile_dir(), CACHE), now)
+    teams = with_chosen(load_team(os.path.join(kodi.profile_dir(), TEAM_FILE)),
+                        tvrows.team_names(kodi.setting('tv_teams')))
+    _, main = main_team([(name, team) for name, team in ((name, store.team(name)) for name in teams) if team])
+    coming = [f for f in fixtures(store, [main], now) if f['start'] - tvrows.REMIND_EARLY > now] if main else []
+    made = []
+    if coming:
+        _, shows = guide_shows(store, now)
+        by_name = {c.get('label'): c for c in tv_channels() if not c.get('hidden') and c.get('label')}
+        for fixture in coming:
+            names = [n for n in (showing(fixture, shows or []) or {}).get('channels') or [] if n in by_name]
+            title = '%s v %s' % (fixture['home']['name'], fixture['away']['name'])
+            if names and tvrows.set_reminder(fixture['start'], [str(by_name[n]['channelid']) for n in names], title):
+                made.append((fixture['start'], title))
+                kodi.log('Team reminders: set %s (%s, %s)' % (title, dates.weekday_time(fixture['start']), names[0]))
+    store.keep()
+    return made
+
+
+def gather(online=True):
+    """The panel's values (values()), from Kodi's guide, the playlist's
+    groups and ESPN (kept answers only, offline)."""
+    import os
+    import xbmc
+    from . import channels, tvrows
+    now = int(time.time())
+    store = Store(os.path.join(kodi.profile_dir(), CACHE), now, online=online)
+    teams = with_chosen(load_team(os.path.join(kodi.profile_dir(), TEAM_FILE)),
+                        tvrows.team_names(kodi.setting('tv_teams')))
+    scores = Scores(store)
+    # The match playing.
+    title = tvrows.clean(tvrows.without_marks(xbmc.getInfoLabel('VideoPlayer.Title')))
+    playing = tvrows.playing_channel()
+    found = tv_channels()
+    on = next(((c.get('broadcastnow') or {}) for c in found if c.get('channelid') == playing), {})
+    start = channels.utc_seconds(on['starttime']) if on.get('starttime') else 0
+    stop = channels.utc_seconds(on['endtime']) if on.get('endtime') else 0
+    header = {'title': title, 'channel': xbmc.getInfoLabel('VideoPlayer.ChannelName'),
+              'clock': playing_header(title, start, stop, scores)}
+    groups, shows = guide_shows(store, now)
     live = live_cards(found, playing, groups, scores, now, soon_too=shows is None)
     by_name = {c.get('label'): c for c in found if not c.get('hidden') and c.get('label')}
     reminded = tvrows.load_reminders()  # with each's title and channels: see upcoming_cards

@@ -773,3 +773,23 @@ msgstr ""
 msgctxt "#30312"
 msgid "Those highlights aren't kept any more"
 msgstr ""
+
+msgctxt "#30313"
+msgid "Remind me of my team's matches"
+msgstr ""
+
+msgctxt "#30314"
+msgid "Every match of your team (the Sports page's) gets a reminder by itself once the guide lists it. Remove one and it stays removed."
+msgstr ""
+
+msgctxt "#30315"
+msgid "Goals in a row"
+msgstr ""
+
+msgctxt "#30316"
+msgid "Goal %d of %d"
+msgstr ""
+
+msgctxt "#30317"
+msgid "No goals of this match are kept yet."
+msgstr ""

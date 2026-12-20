@@ -19,7 +19,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, cameras, channels, commands, customrows, house, display, errors, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
+from . import bigart, cameras, channels, commands, customrows, house, display, errors, highlights, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -131,6 +131,9 @@ TV_WATCHED_WAIT = 5  # seconds after a channel is watched before On now is rebui
 TV_NOTE_TRIES = 10  # seconds a channel gone full screen has for Kodi to say which it is (note_tv_watched)
 PLAYLIST_EVERY = 900  # seconds between reads of Live TV's playlist for its other screens (publish_playlist_facts)
 REMINDER_CHANNELS_AHEAD = 1200  # seconds before kick-off a reminder without channels has the TV rows built
+# The team's matches' reminders (sportshub.remind_team): every half hour, the first five
+# minutes after a start (ESPN's fixtures and the guide are read by then).
+TEAM_REMINDERS_EVERY, TEAM_REMINDERS_FIRST = 30 * 60, 5 * 60
 # The playing title's details for a skin's player (silokodi.playing.*).
 PLAYING_FIELDS = ('rating.imdb', 'rating.tmdb', 'rating.rtcritic', 'badge1', 'badge2', 'badge3', 'dv', 'mpaa',
                   'air_date')
@@ -254,17 +257,43 @@ class Player(xbmc.Player):
     def onPlayBackStopped(self):
         self.service.cameras.stopped()
         self.service.multiview.stopped()
+        self.reel_check(False)
         self._ended()
 
     def onPlayBackEnded(self):
         self.service.cameras.stopped()
         self.service.multiview.stopped()
+        self.reel_check(True)
         self._ended()
 
     def onPlayBackError(self):
         self.service.cameras.stopped(failed=True)
         self.service.multiview.stopped(failed=True)
+        kodi.clear_property(highlights.REEL_BACK)
         self._ended()
+
+    def reel_check(self, ended):
+        """Goals in a row started from a match on now (highlights.play_goals):
+        a goal ended or was stopped; a moment later, the next, or the match live."""
+        if kodi.get_property(highlights.REEL_BACK):
+            self.service.later(highlights.REEL_WAIT, self.reel_after, ended)
+
+    def reel_after(self, ended):
+        back = kodi.get_property(highlights.REEL_BACK)
+        if not back:
+            return
+        try:
+            playing = self.getPlayingFile() if self.isPlaying() else ''
+        except RuntimeError:
+            playing = ''
+        step = highlights.reel_next(ended, playing)
+        if step == 'wait':
+            return
+        kodi.clear_property(highlights.REEL_BACK)
+        if step == 'live':
+            from . import moments
+            kodi.log('Goals: the last goal played: channel %s live again' % back)
+            moments.play_live(back)
 
     def rewind(self, session):
         """A resumed title: start a little before where it was left (Session.rewind_target)."""
@@ -686,10 +715,13 @@ class Service(object):
         if ticks % 30 == 20 and xbmc.getCondVisibility('Window.IsVisible(1184) | Window.IsVisible(1186)'):
             from . import sportshub
             kodi.background('sports-hub', sportshub.publish)
+        if ticks % TEAM_REMINDERS_EVERY == TEAM_REMINDERS_FIRST:  # the team's matches' reminders set themselves
+            from . import sportshub
+            kodi.background('team-reminders', sportshub.remind_team)
         if ticks % 30 == 25 and kodi.get_property('mc.state') in ('in', 'pre'):  # none opened: not even loaded
             from . import matchcentre
             if matchcentre.due(ticks % 90 == 25) and xbmc.getCondVisibility('Window.IsVisible(1187)'):
-                kodi.background('match-centre', matchcentre.publish)
+                kodi.background('match-centre', matchcentre.refresh)
         if ticks % 30 == 0:  # Live TV's playlist, rewritten by its add-on now and then
             try:
                 self.catchup.check(self.playing())
