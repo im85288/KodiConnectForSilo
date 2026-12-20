@@ -270,6 +270,28 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.72.0 (2026-12-20)
+- **Recents (Skyline 0.68.0):** Skyline's Recents page, after Sky OS 2.0's (`recents.py`), in three rows. Pick Up
+  Where You Left Off: catch-up programmes and kept highlights stopped part-way, the BBC account's Continue watching
+  on iPlayer and Kodi's part-watched Silo titles (a show's newest episode only, none once a later one is watched),
+  newest first. Channels: the TV page's recent channels. Places: Match centre, Sports, Multiview, Cameras, Skyline's
+  Home page and YouTube, as you open them. Each card carries its hero's buttons: Resume (Watch for a channel or an
+  iPlayer episode not started yet, Open for a place), From the beginning and Remove (a Silo title also leaves Silo's
+  Continue Watching, an iPlayer programme the BBC account's Continue watching). A Silo title's hero is Home's: its
+  colour, logo, age rating, cast line, quality badges and ratings.
+- **Team reminders:** every half hour the service sets a reminder for each of your team's matches the guide lists,
+  on the channels the Sports page offers, unless one is set already or you removed it (removals are kept two days
+  past the match). Off with the new "Remind me of my team's matches".
+- **Goals in a row (Skyline 0.68.0):** the IPTV playlist server keeps each of your team's goals as a clip
+  (`/goals.json`). The match centre offers them on a button and the options panel's Goals list starts with them;
+  they play as a playlist (Next skips one), and started from a match that's on, the channel goes live again after
+  the last goal.
+- **Multiview goal alerts (Skyline 0.68.0):** while Multiview is up, each tile's match is asked about every 20 s. A
+  new goal on a tile you aren't listening to shows on that tile for 20 s once it's in the picture: the scorer and
+  minute, and the score with the scoring side in bold. Nothing for the tile you hear or for goals before the page
+  opened; moving to the tile takes it away.
+- Tests and the camera server setting's help text use example addresses.
+
 ### v0.71.0 (2026-12-19)
 - **Watch highlights (Skyline 0.67.0):** a finished match's centre offers the match's highlights when the IPTV
   playlist server keeps them: its `highlights.py` saves the team's from the provider's catch-up after they air (Sky
