@@ -95,6 +95,12 @@ def set_setting(key, value):
     addon().setSetting(key, value)
 
 
+def file_exists(path):
+    """Whether Kodi can open the file at path: local, or on a network share
+    (smb://, nfs://...), which asks the share."""
+    return bool(xbmcvfs.exists(path))
+
+
 def settings_open():
     """Whether Kodi's add-on settings screen is open (an action there runs this add-on)."""
     return xbmc.getCondVisibility('Window.IsVisible(addonsettings)')

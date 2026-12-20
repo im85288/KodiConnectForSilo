@@ -464,6 +464,12 @@ class SiloClient(object):
         # Called from Kodi's main loop: keep it short.
         return self.post('/playback/%s/progress' % session_id, body, timeout=8)
 
+    def sync_progress(self, writes):
+        """Places in titles played without a Silo session (direct paths):
+        [{media_item_id, position_ms, duration_ms[, updated_at]}], one result
+        each. From Kodi's main loop, as progress reports are: kept short."""
+        return self.post('/sync/progress', {'items': writes}, timeout=8)
+
     def playback_stop(self, session_id, body):
         # As progress reports: a stop Silo doesn't answer soon isn't waited on
         # (playback.py keeps the session, and the next start ends it).

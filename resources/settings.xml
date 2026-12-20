@@ -207,6 +207,90 @@
           <control type="toggle"/>
         </setting>
       </group>
+      <!-- Direct paths (playback.py): Kodi opens a title's file itself where
+           these folders put it, instead of streaming it from Silo. -->
+      <group id="3" label="30320">
+        <setting id="direct_paths" type="boolean" label="30321" help="30322">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
+        <setting id="direct_silo_1" type="string" label="30323" help="30329">
+          <level>0</level>
+          <default/>
+          <constraints><allowempty>true</allowempty></constraints>
+          <dependencies>
+            <dependency type="enable" setting="direct_paths">true</dependency>
+          </dependencies>
+          <control type="edit" format="string"/>
+        </setting>
+        <setting id="direct_kodi_1" type="path" label="30324" help="30330">
+          <level>0</level>
+          <default/>
+          <constraints>
+            <writable>false</writable>
+            <allowempty>true</allowempty>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="direct_paths">true</dependency>
+          </dependencies>
+          <control type="button" format="path">
+            <heading>30324</heading>
+          </control>
+        </setting>
+        <setting id="direct_silo_2" type="string" label="30325" help="30329">
+          <level>0</level>
+          <default/>
+          <constraints><allowempty>true</allowempty></constraints>
+          <dependencies>
+            <dependency type="enable" setting="direct_paths">true</dependency>
+          </dependencies>
+          <control type="edit" format="string"/>
+        </setting>
+        <setting id="direct_kodi_2" type="path" label="30326" help="30330">
+          <level>0</level>
+          <default/>
+          <constraints>
+            <writable>false</writable>
+            <allowempty>true</allowempty>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="direct_paths">true</dependency>
+          </dependencies>
+          <control type="button" format="path">
+            <heading>30326</heading>
+          </control>
+        </setting>
+        <setting id="direct_silo_3" type="string" label="30327" help="30329">
+          <level>0</level>
+          <default/>
+          <constraints><allowempty>true</allowempty></constraints>
+          <dependencies>
+            <dependency type="enable" setting="direct_paths">true</dependency>
+          </dependencies>
+          <control type="edit" format="string"/>
+        </setting>
+        <setting id="direct_kodi_3" type="path" label="30328" help="30330">
+          <level>0</level>
+          <default/>
+          <constraints>
+            <writable>false</writable>
+            <allowempty>true</allowempty>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="direct_paths">true</dependency>
+          </dependencies>
+          <control type="button" format="path">
+            <heading>30328</heading>
+          </control>
+        </setting>
+        <setting id="direct_check" type="action" label="30331" help="30332">
+          <level>0</level>
+          <data>RunPlugin(plugin://plugin.video.kodiconnectforsilo/?mode=direct_check)</data>
+          <constraints><allowempty>true</allowempty></constraints>
+          <control type="button" format="action"><close>true</close></control>
+        </setting>
+      </group>
     </category>
     <!-- Home cameras (cameras.py): a camera server on the LAN, for Skyline's
          Cameras page and the doorbell panel. Empty: no Cameras button. -->

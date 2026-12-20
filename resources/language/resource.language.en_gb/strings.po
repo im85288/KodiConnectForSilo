@@ -801,3 +801,87 @@ msgstr ""
 msgctxt "#30319"
 msgid "That isn't in Recents any more."
 msgstr ""
+
+msgctxt "#30320"
+msgid "Direct paths"
+msgstr ""
+
+msgctxt "#30321"
+msgid "Play files directly from my storage"
+msgstr ""
+
+msgctxt "#30322"
+msgid "Kodi opens each title's file itself, over your network shares or from this device's own drives, instead of streaming it from Silo. A title whose file Kodi can't reach still streams. Needs a Silo account that sees file paths: the server's admin, watching as its own profile, or an account allowed to curate metadata."
+msgstr ""
+
+msgctxt "#30323"
+msgid "Silo folder 1"
+msgstr ""
+
+msgctxt "#30324"
+msgid "Kodi folder 1"
+msgstr ""
+
+msgctxt "#30325"
+msgid "Silo folder 2"
+msgstr ""
+
+msgctxt "#30326"
+msgid "Kodi folder 2"
+msgstr ""
+
+msgctxt "#30327"
+msgid "Silo folder 3"
+msgstr ""
+
+msgctxt "#30328"
+msgid "Kodi folder 3"
+msgstr ""
+
+msgctxt "#30329"
+msgid "A folder of media as the Silo server sees it, such as /media/films. Check direct paths shows a path Silo uses that no folder setting holds."
+msgstr ""
+
+msgctxt "#30330"
+msgid "The same folder as Kodi reaches it: a network share such as smb://nas/media/films/, or a folder on this device."
+msgstr ""
+
+msgctxt "#30331"
+msgid "Check direct paths"
+msgstr ""
+
+msgctxt "#30332"
+msgid "Tries a few titles from each library and says whether Kodi can open their files where the folder settings put them."
+msgstr ""
+
+msgctxt "#30333"
+msgid "Silo shows this account no file paths, so titles stream. See Direct paths in the add-on settings."
+msgstr ""
+
+msgctxt "#30334"
+msgid "Kodi opened all %d files it tried directly."
+msgstr ""
+
+msgctxt "#30335"
+msgid "Silo shows this account no file paths. Direct paths need the server's admin, watching as its own profile, or an account allowed to curate metadata."
+msgstr ""
+
+msgctxt "#30336"
+msgid "No Silo folder setting holds: %s"
+msgstr ""
+
+msgctxt "#30337"
+msgid "Kodi couldn't open: %s"
+msgstr ""
+
+msgctxt "#30338"
+msgid "Kodi opened %d of the %d files it tried directly."
+msgstr ""
+
+msgctxt "#30339"
+msgid "There are no Silo titles in Kodi's library to try yet."
+msgstr ""
+
+msgctxt "#30340"
+msgid "Direct paths are off, so titles still stream."
+msgstr ""

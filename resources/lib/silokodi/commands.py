@@ -4,12 +4,13 @@ relay (http://127.0.0.1:<port>/command/<name>?...), answered as JSON. A
 function of the service: its client, store, sync database and published rows."""
 import functools
 import json
+import random
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
 import xbmc
 
-from . import episodegaps, errors, kodi, mapping, pagefacts, playersubs, trackchoice
+from . import episodegaps, errors, kodi, mapping, pagefacts, playback, playersubs, trackchoice
 from . import rows as home_cards
 from .api import ApiError
 from .sync import WIDE_SECTIONS
@@ -319,9 +320,67 @@ def subtitle_get(service, query):
     except RuntimeError:
         position = 0
     service.subtitle_pick = (str(stored.get('id') or ''), position)
+    if isinstance(session, playback.DirectSession):
+        service.playback.stream_next_start(session.content_id)
     key = 'movieid' if row['kind'] == 'movie' else 'episodeid'
     kodi.jsonrpc('Player.Open', item={key: row['kodi_id']}, options={'resume': False})
     return {'subtitle': stored.get('id')}
+
+
+# ----- direct paths -----
+
+# Titles Check direct paths tries from each library: films, and an episode of
+# each of as many shows. Each costs a Silo lookup and Kodi asking the share.
+DIRECT_CHECK_EACH = 2
+
+
+def direct_samples(db, each=DIRECT_CHECK_EACH):
+    """A few titles of each synced library, to try their files."""
+    picked = []
+    for library_id in db.libraries():
+        films = db.content_ids('movie', library_id)
+        picked += random.sample(films, min(each, len(films)))
+        shows = db.content_ids('tvshow', library_id)
+        for show in random.sample(shows, min(each, len(shows))):
+            episodes = db.children(show, 'episode')
+            if episodes:
+                picked.append(random.choice(episodes)['content_id'])
+    return picked
+
+
+def direct_check(service, query):
+    """Settings' Check direct paths: a few titles of each library, each one's
+    file through the folder settings, and whether Kodi opens it there. The
+    lines to show, with the first path of each kind that failed."""
+    settings = service.playback_settings()
+    samples = direct_samples(service.db)
+    items = at_once({content_id: functools.partial(service.client.item, content_id) for content_id in samples},
+                    partial=False)
+    opened = no_path = 0
+    unfolded = unopened = None
+    for content_id in samples:
+        version = mapping.default_version(items[content_id], settings['max_resolution'])
+        path, why = playback.direct_target(version, settings['direct_folders'], kodi.file_exists)
+        if why is None:
+            opened += 1
+        elif why == playback.NO_FILE_PATH:
+            no_path += 1
+        elif why == playback.NO_FOLDER:
+            unfolded = unfolded or version['file_path']
+        else:
+            unopened = unopened or playback.without_login(path)
+    tried = len(samples)
+    if not tried:
+        lines = [kodi.string(30339)]
+    elif no_path == tried:
+        lines = [kodi.string(30335)]
+    else:
+        lines = [kodi.string(30334) % tried if opened == tried else kodi.string(30338) % (opened, tried)]
+        lines += [kodi.string(30336) % unfolded] if unfolded else []
+        lines += [kodi.string(30337) % unopened] if unopened else []
+    if tried and not settings['direct_paths']:
+        lines.append(kodi.string(30340))
+    return {'lines': lines}
 
 
 # ----- Home, rows and requests -----
@@ -477,7 +536,7 @@ COMMANDS = {
     'sync': sync('sync'), 'fullsync': sync('fullsync'), 'reset': sync('reset'), 'top10': top10,
     'tint': tint, 'tracks': tracks, 'track_set': track_set, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,
     'dismiss': dismiss, 'recents_remove': recents_remove, 'also_in': also_in, 'videos': videos, 'person': person,
-    'subtitle_search': subtitle_search, 'subtitle_get': subtitle_get,
+    'subtitle_search': subtitle_search, 'subtitle_get': subtitle_get, 'direct_check': direct_check,
     'sections': sections, 'requests': request_cards, 'request_detail': request_detail, 'request': request,
     'episode_gaps': episode_gaps, 'season_request': season_request,
     'collections': collections, 'custom_row': custom_row, 'list_libraries': list_libraries, 'widget': widget,

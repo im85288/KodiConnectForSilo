@@ -287,6 +287,8 @@ def run(argv):
         return make_request(params.get('type') or 'movie', params.get('tmdb') or '')
     if mode == 'collections':
         return collections(base, handle, params.get('libraries') or '', int(params.get('top') or 0))
+    if mode == 'direct_check':
+        return direct_check()
     if mode in ('sync', 'fullsync', 'libraries', 'reset', 'top10'):
         return command(mode)
     return menu(base, handle)
@@ -308,8 +310,11 @@ def play(handle, params, resume):
         item.setProperty('StartOffset', '%.3f' % answer['start_offset'])
     if answer.get('subtitles'):
         item.setSubtitles(answer['subtitles'])
-    # Silo lists its own subtitles; don't let Kodi scan a "folder" on the server.
-    item.setProperty('no-ext-subs-scan', 'true')
+    # Silo lists its own subtitles; don't let Kodi scan a "folder" on the
+    # server. A file played directly is in a real folder, where Kodi finds
+    # its subtitle files as for any file of its own.
+    if not answer.get('direct'):
+        item.setProperty('no-ext-subs-scan', 'true')
     xbmcplugin.setResolvedUrl(handle, True, item)
 
 
@@ -394,6 +399,20 @@ def choose_libraries():
     excluded = [library['id'] for index, library in enumerate(libraries) if index not in chosen]
     kodi.save_settings({'excluded_libraries': ','.join(excluded)})
     ask_service('command/sync', timeout=10)
+
+
+def direct_check():
+    """Settings' Check direct paths, which closes the settings screen first
+    (saving folders just typed there): what the service found, in a dialog."""
+    xbmc.executebuiltin('ActivateWindow(busydialognocancel)')
+    try:
+        answer = ask_service('command/direct_check', timeout=120)
+    finally:
+        xbmc.executebuiltin('Dialog.Close(busydialognocancel)')
+    if answer.get('error'):
+        kodi.notify(answer['error'])
+        return
+    xbmcgui.Dialog().ok(kodi.string(30320), '[CR]'.join(answer.get('lines') or []))
 
 
 def choose_top10():

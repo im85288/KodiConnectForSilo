@@ -24,7 +24,7 @@ from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
 from .events import Debouncer, EventListener
-from .playback import PlaybackError, PlaybackManager
+from .playback import NO_FILE_PATH, PlaybackError, PlaybackManager
 # described(error): a network error by its kind alone (its text holds the address
 # asked for: an avatar's signed link, an IPTV login), as the relay logs them.
 from .relay import DEFAULT_PORT, Relay, described
@@ -148,6 +148,8 @@ AVATAR_TYPES = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp'
 STARTUP_QUIET = 60
 PAGE_LOADING = 6  # seconds a page's rows show while they start loading (then empty ones hide)
 DETAILS_SAVE_INTERVAL = 30
+# Direct paths' folder pairs in the Playback settings (direct_silo_N, direct_kodi_N).
+DIRECT_FOLDERS = 3
 
 
 # Silo's brand rows on the Discover tab, and the kind each one browses.
@@ -376,6 +378,14 @@ class Player(xbmc.Player):
         playersubs.save_choice(self.service, self.service.playback.active)
 
 
+def direct_folders():
+    """Direct paths' (Silo folder, Kodi folder) pairs from the Playback
+    settings, leaving out any not filled in on both sides."""
+    pairs = [((kodi.setting('direct_silo_%d' % n) or '').strip(), (kodi.setting('direct_kodi_%d' % n) or '').strip())
+             for n in range(1, DIRECT_FOLDERS + 1)]
+    return [pair for pair in pairs if all(pair)]
+
+
 def library_facts(counts):
     """'1,087 films · 529 shows · 28,374 episodes', leaving out what's missing."""
     parts = [('{:,} %s' % (single if n == 1 else plural)).format(n)
@@ -481,7 +491,8 @@ class Service(object):
         self.playback = PlaybackManager(self.client, self.version, self.playback_settings, log=kodi.log,
                                         media_url=self.relay.media_url,
                                         ledger=os.path.join(kodi.profile_dir(), 'open_sessions.json'),
-                                        restart=self.restart_playback)
+                                        restart=self.restart_playback, exists=kodi.file_exists,
+                                        notify=self.playback_notice)
         self.player = Player(self)
         # The add-on's switch, which Skyline's settings screen also switches (skinoptions).
         self.theme = ThemePlayer(lambda: kodi.setting_bool('theme_music'),
@@ -1254,7 +1265,15 @@ class Service(object):
         return {'max_resolution': kodi.setting('max_resolution') or '1080p',
                 'dynamic_range': kodi.setting('dynamic_range') or 'sdr',
                 'resume_back': kodi.setting_int('resume_back'),
-                'quality': 'auto'}
+                'quality': 'auto',
+                'direct_paths': kodi.setting_bool('direct_paths'),
+                'direct_folders': direct_folders()}
+
+    def playback_notice(self, why):
+        """Why a title streams although direct paths are on (PlaybackManager:
+        once a run)."""
+        if why == NO_FILE_PATH:
+            kodi.notify(kodi.string(30333))
 
     def restart_playback(self, content_id, position):
         """Silo ended the session while it was paused too long (it keeps the

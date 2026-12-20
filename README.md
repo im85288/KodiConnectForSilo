@@ -183,8 +183,32 @@ the picture is up, and holds each goal until it's in the picture: 48 s after ESP
 behind the author's provider runs (`BEHIND` in `tilegoals.py`). Football only; nothing for the tile you're
 hearing, nor for goals scored before the page opened.
 
+## Direct paths
+
+When the Silo server isn't where the media is (on a VPS, say, reading your files over the network), Kodi can
+play each file itself instead of streaming it through Silo. Turn on **Playback -> Direct paths -> Play files
+directly from my storage** and fill in up to three folder pairs: a folder as Silo sees it (`/media/films`) and
+the same folder as Kodi reaches it (`smb://nas/media/films/`, or a folder on the device). **Check direct paths**
+tries a few titles from each library and says whether Kodi opens their files, showing a path Silo uses that no
+pair holds.
+
+- The library keeps its add-on paths. Playing a title asks the add-on, which looks up the title's file on Silo,
+  swaps the folder and hands Kodi the file. A file Kodi can't open there (away from home, a share asleep)
+  streams from Silo as before. Silo still has to answer as a title starts.
+- Silo shows file paths only to its admin, watching as the admin's own profile, and to accounts allowed to
+  curate metadata. Signed in as anyone else, titles stream (the add-on says so once).
+- The place in a title still goes to Silo every 10 seconds and when it stops, through Silo's progress sync (its
+  route for places written without a session), so resume points, watched marks, Continue Watching and Next Up
+  stay in step on every device. A place Silo doesn't take as a title stops is sent again at the next play.
+- A title played directly has no Silo session: Silo's dashboard doesn't show it playing, its watch history and
+  play statistics leave it out, and Silo never converts it (Kodi plays the file as it is).
+- Kodi finds a file's own subtitle files beside it. Subtitles downloaded through Silo come only with its stream:
+  getting one while a file plays directly plays the title again from Silo's stream, at the same moment.
+
 ## Settings
 
+- **Playback -> Direct paths**: Kodi plays the files from your own shares instead of Silo's stream (see Direct
+  paths).
 - **Playback -> Highest resolution / HDR this TV shows.** Defaults to 1080p SDR, so Silo converts 4K and
   HDR titles for this device. Set what the TV and Kodi device really support to direct-play everything. For
   an NVIDIA SHIELD on a 4K Dolby Vision TV choose 4K and "Dolby Vision including profile 7", and turn on
@@ -229,7 +253,8 @@ hearing, nor for goals scored before the page opened.
 | Skyline's keymaps; context menu items | `keymap.py`, `context.py` |
 
 Items are written with add-on paths (`plugin://plugin.video.kodiconnectforsilo/movies/?mode=play&id=...`), so
-playing one asks the add-on, which starts a Silo session and hands Kodi the stream.
+playing one asks the add-on, which starts a Silo session and hands Kodi the stream (with direct paths, Kodi gets
+the file itself).
 
 Silo's artwork URLs are signed and change daily, so Kodi's art table holds stable local addresses
 (`http://127.0.0.1:57578/art/<id>/<kind>`) that the service resolves to Silo's current URL. Kodi caches each
