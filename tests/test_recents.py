@@ -585,16 +585,19 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
     house = cards['house']
     assert (house['place.kind'], house['art.landscape'], house['card.sub']) == (
         'house', '', 'Battery 82% · Importing at 6.6p')
-    cameras = cards['cameras']  # only stills still on disk
-    assert (cameras['place.kind'], cameras['place.grid1'], cameras.get('place.grid2')) == ('grid', str(still), None)
-    assert cameras['card.sub'] == 'Door locked · Rang 2h ago' and not cameras['art.landscape']
-    multiview = cards['multiview']  # each channel's picture now, none for a channel with nothing
-    assert [multiview.get('place.grid%d' % n) for n in (1, 2, 3)] == ['one.jpg', 'pic.jpg', None]
-    assert (multiview['art.fanart'], cameras['art.fanart']) == ('one.jpg', str(still))  # the hero: its first picture
+    # Cameras and Multiview: their icon on their colour, the hero's picture their first (a still on disk, a
+    # channel's picture now)
+    cameras, multiview = cards['cameras'], cards['multiview']
+    assert (cameras['tv.icon'], cameras['art.landscape'], cameras['art.fanart']) == (
+        'silo/camera_icon.png', '', str(still))
+    assert cameras['card.sub'] == 'Door locked · Rang 2h ago' and not cameras.get('place.kind')
+    assert (multiview['tv.icon'], multiview['art.landscape'], multiview['art.fanart']) == (
+        'silo/multiview.png', '', 'one.jpg')
     assert multiview['card.sub'] == 'One + 2 · 4 min ago'  # no live line: as before
-    # the playlist server's channels (mv.last) before the ones it had when opened
-    kept = recents.place_preview('multiview', {'channels': ['One']}, {'mv.last': 'Three|One'})
-    assert (kept['place.grid1'], kept['place.grid2']) == ('pic.jpg', 'one.jpg')
+    # the playlist server's channels (mv.last) before the ones it had when opened; none with a picture: nothing
+    assert recents.place_preview('multiview', {'channels': ['One']}, {'mv.last': 'Three|One'}) == {'art.fanart': 'pic.jpg'}
+    assert recents.place_preview('multiview', {'channels': ['Two']}, {}) == {}
+    assert recents.place_preview('cameras', {}, {'cam.count': '2', 'cam.1.image': str(tmp_path / 'gone.jpg')}) == {}
     match = cards['match_centre']
     assert (match['place.kind'], match['place.badge1'], match['place.badge2'], match['place.score']) == (
         'match', 'r.png', 'u.png', '2 – 1')

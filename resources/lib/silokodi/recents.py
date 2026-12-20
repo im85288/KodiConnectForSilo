@@ -41,11 +41,9 @@ CARDS = 12
 HOME_HERO = ('art.clearlogo', 'mpaa', 'badge1', 'badge2', 'badge3', 'dv', 'rating.imdb', 'rating.tmdb',
              'rating.rtcritic')
 # A place card's preview (place_preview), which Skyline draws by its kind:
-# 'grid' (up to four pictures, 2x2: the cameras' stills, Multiview's
-# channels), 'house' (the Home page's house and its power flows, read live)
-# or 'match' (the two sides' badges and the score).
-PLACE_FIELDS = ('place.kind', 'place.grid1', 'place.grid2', 'place.grid3', 'place.grid4', 'place.badge1',
-                'place.badge2', 'place.score')
+# 'house' (the Home page's house and its power flows, read live) or 'match'
+# (the two sides' badges and the score).
+PLACE_FIELDS = ('place.kind', 'place.badge1', 'place.badge2', 'place.score')
 CARD_FIELDS = ('type', 'dbid', 'dismiss', 'label', 'card.title', 'card.sub', 'card.wide_sub', 'hero.title', 'hero.meta',
                'hero.facts', 'hero.detail', 'plot', 'tint', 'percent', 'left', 'art.landscape', 'art.fanart',
                'tv.play', 'tv.logo', 'tv.recent', 'tv.tag', 'tv.icon', 'recents.verb', 'recents.start',
@@ -534,21 +532,17 @@ def place_preview(name, place, live, exists=os.path.exists):
         door = (live.get('house.door') or '').replace('Front door ', 'Door ')
         ring = (live.get('cam.recent.ring') or '').replace('Doorbell rang ', 'Rang ')
         line = ' · '.join(p for p in (door, ring) if p)
-        if not stills:
-            return {'line': line} if line else {}
-        out = {'place.kind': 'grid', 'art.landscape': '', 'art.fanart': stills[0], 'tv.icon': '', 'tv.logo': '',
-               'line': line}
-        out.update(('place.grid%d' % n, still) for n, still in enumerate(stills, 1))
+        # The card keeps its icon on its colour; the first still is the hero's picture.
+        out = {'line': line} if line else {}
+        if stills:
+            out['art.fanart'] = stills[0]
         return out
     if name == 'multiview':
-        # The server's channels (kept there, so the card has them without the page opening), else as opened.
+        # The card keeps its icon on its colour; the hero's picture is the first of its channels with one
+        # (the server's, kept there, so the card has them without the page opening; else as opened).
         names = [n for n in (live.get('mv.last') or '').split('|') if n] or place.get('channels') or []
-        pictures = [p for p in (channel_picture(n) for n in names[:4]) if p]
-        if not pictures:
-            return {}
-        out = {'place.kind': 'grid', 'art.landscape': '', 'art.fanart': pictures[0], 'tv.icon': '', 'tv.logo': ''}
-        out.update(('place.grid%d' % n, picture) for n, picture in enumerate(pictures, 1))
-        return out
+        picture = next((p for p in (channel_picture(n) for n in names[:4]) if p), '')
+        return {'art.fanart': picture} if picture else {}
     if name == 'match_centre':
         if not (place.get('logo') and place.get('away_logo')):
             return {}
