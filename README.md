@@ -240,6 +240,15 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.75.0 (2026-12-20)
+- **Recents' Places:** each place's card is its icon on a tile of the place's own colour (`tint`, which also tints
+  the page behind it) instead of a plain one. The match centre's card shows both sides' badges and the score
+  (`place.kind` `match`, `place.badge1`, `place.badge2`, `place.score`), the Sports card your next match under it;
+  both have the Sports page's picture behind the page while they have focus (`art.fanart`). That picture and the
+  next match are there as soon as Recents opens after Kodi starts: the Sports page's values as last kept are
+  published then, without asking ESPN.
+- Fixes and internal changes.
+
 ### v0.74.0 (2026-12-20)
 - **Direct paths** (Playback settings; see Direct paths above): for a Silo server away from the media (on a VPS,
   say), Kodi plays a title's file itself from a network share or a folder on the device, found by swapping the
