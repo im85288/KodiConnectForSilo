@@ -429,7 +429,6 @@ def test_opening_recents_fills_its_places_pictures(monkeypatch):
     props, done = {}, []
     monkeypatch.setattr(kodi, 'get_property', lambda key: props.get(key, ''))
     monkeypatch.setattr(recents, 'load', lambda where=None: {'places': {'sports': {}, 'cameras': {}}})
-    monkeypatch.setattr(recents, 'refresh_youtube', lambda: done.append('youtube') or False)
 
     class Cameras(object):
         def kept_stills(self):
@@ -442,10 +441,10 @@ def test_opening_recents_fills_its_places_pictures(monkeypatch):
         props['hub.backdrop'] = 'team.jpg'
     monkeypatch.setattr(sportshub, 'publish', publish)
     svc.fill_places()
-    assert done == ['youtube', 'stills', ('hub', False)] and svc.recents_due  # the Sports page's, from its cache
+    assert done == ['stills', ('hub', False)] and svc.recents_due  # the Sports page's, from its cache
     svc.recents_due, done[:] = False, []
     svc.fill_places()  # its backdrop there now: not again
-    assert done == ['youtube', 'stills'] and not svc.recents_due
+    assert done == ['stills'] and not svc.recents_due
 
 
 def test_the_layout_has_recents_rows():
@@ -572,7 +571,7 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
             'hub.backdrop': 'team.jpg', 'hub.team.badge': 'crest.png', 'hub.next.heading': 'Next match',
             'hub.next.title': 'Rovers v United'}
     places = {
-        'youtube': {'when': NOW - 60, 'recommended': {'title': 'Grand Prix highlights', 'thumb': 'yt.jpg', 'at': NOW}},
+        'youtube': {'when': NOW - 60},
         'house': {'when': NOW - 120}, 'cameras': {'when': NOW - 180},
         'multiview': {'when': NOW - 240, 'detail': 'One + 2', 'channels': ['One', 'Two', 'Three']},
         'match_centre': {'when': NOW - 300, 'detail': 'Rovers v United', 'event': '9', 'logo': 'r.png',
@@ -580,10 +579,9 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
         'sports': {'when': NOW - 360}}
     data = {'plays': {}, 'places': places, 'hidden': {}}
     cards = {c['recents.remove'].split('place:')[1]: c for c in recents.rows(data, [], [], NOW, live=live)['places']}
-    youtube = cards['youtube']  # YouTube's first recommended video, the hero's picture too
-    assert (youtube['art.landscape'], youtube['art.fanart'], youtube['tv.logo'], youtube['tv.icon']) == (
-        'yt.jpg', 'yt.jpg', 'silo/youtube_mark.png', '')
-    assert not youtube.get('percent') and youtube['card.sub'] == 'Grand Prix highlights'
+    youtube = cards['youtube']  # its mark on its red tile, as it was opened
+    assert (youtube['art.landscape'], youtube['tv.icon'], youtube['tint'], youtube['card.sub']) == (
+        '', 'silo/youtube_mark.png', 'FFB0282C', 'just now')
     house = cards['house']
     assert (house['place.kind'], house['art.landscape'], house['card.sub']) == (
         'house', '', 'Battery 82% · Importing at 6.6p')
@@ -612,45 +610,6 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
     plain = recents.place_card('youtube', {'when': NOW}, NOW)
     assert (plain['tv.icon'], plain['art.landscape'], plain['tint']) == ('silo/youtube_mark.png', '', 'FFB0282C')
     assert all(field in recents.CARD_FIELDS for field in recents.PLACE_FIELDS)
-
-
-def test_the_youtube_place_shows_its_first_recommended_video(monkeypatch, tmp_path):
-    asked = []
-    shelf = 'plugin://plugin.video.youtube/shelf/?src=x'
-
-    def jsonrpc(method, **params):
-        asked.append(params['directory'])
-        if params['directory'] == recents.RECOMMENDED:
-            return {'files': [{'filetype': 'directory', 'label': 'Recommended', 'file': shelf}]}
-        return {'files': [{'filetype': 'directory', 'label': 'More', 'file': 'x', 'art': {'thumb': 'm.jpg'}},
-                          {'filetype': 'file', 'title': 'Grand Prix highlights', 'file': 'plugin://v',
-                           'art': {'thumb': 't.jpg', 'landscape': 'l.jpg'}}]}
-    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
-    assert recents.youtube_recommended() == {'title': 'Grand Prix highlights', 'thumb': 'l.jpg'}
-    assert asked == [recents.RECOMMENDED, shelf]
-
-    where = str(tmp_path / 'recents.json')
-    recents.save({'plays': {}, 'places': {}, 'hidden': {}}, where)
-    calls, video = [], [{'title': 'A', 'thumb': 'a.jpg'}]
-
-    def ask():
-        calls.append(1)
-        return video[0]
-    assert not recents.refresh_youtube(NOW, where, ask) and not calls  # no YouTube place yet: not asked
-    tracker = recents.Tracker(where, Clock())
-    tracker.note_place('youtube', {}, NOW - 600)
-    assert recents.refresh_youtube(NOW, where, ask) and len(calls) == 1
-    assert recents.load(where)['places']['youtube'] == {
-        'when': NOW - 600, 'recommended': {'title': 'A', 'thumb': 'a.jpg', 'at': NOW}}
-    assert not recents.refresh_youtube(NOW + 60, where, ask) and len(calls) == 1  # still fresh: not asked
-    tracker.note_place('youtube', {}, NOW + 120)  # opened again: the video stays
-    assert recents.load(where)['places']['youtube']['recommended']['title'] == 'A'
-    later = NOW + recents.YOUTUBE_FRESH
-    video[0] = None  # none came (YouTube signed out, offline): the last one kept, asked again later
-    assert not recents.refresh_youtube(later, where, ask) and len(calls) == 2
-    assert recents.load(where)['places']['youtube']['recommended'] == {'title': 'A', 'thumb': 'a.jpg', 'at': later}
-    video[0] = {'title': 'B', 'thumb': 'b.jpg'}
-    assert recents.refresh_youtube(later + recents.YOUTUBE_FRESH, where, ask)
 
 
 def test_a_youtube_video_playing_is_not_a_pick_up_card(monkeypatch, tmp_path):

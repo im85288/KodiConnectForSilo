@@ -118,8 +118,8 @@ the same properties.
   part-watched Silo titles: a show's newest episode only, none once a later one is watched; newest first),
   Channels (the TV page's recent channels) and Places (Match centre, Sports and YouTube, as you open them;
   `tv.icon`, on a tile of the place's own colour, `tint`). A place's card previews what it holds, with a live line
-  under it: the first video in YouTube's Recommended, the Sports page's team and its next match, a match centre's
-  two badges and score (`place.kind` `match`, `place.badge1`, `place.badge2`, `place.score`). Each card carries
+  under it: the Sports page's team and its next match, a match centre's two badges and score (`place.kind`
+  `match`, `place.badge1`, `place.badge2`, `place.score`). Each card carries
   its hero's buttons: `recents.verb` (Resume, Watch or Open) for `tv.play`, `recents.start` (from the beginning)
   and `recents.remove` (an iPlayer programme leaves the BBC account's Continue watching too). A Silo title's card
   has Home's hero fields (`art.clearlogo`, `mpaa`, `badge1`-`3`, `dv`, the ratings and Home's `hero.detail`) and

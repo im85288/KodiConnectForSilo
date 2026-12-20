@@ -1875,16 +1875,15 @@ class Service(object):
             kodi.background('recents', self.publish_recents_cards)
 
     def fill_places(self):
-        """Recents' place cards' pictures that are asked for: YouTube's first
-        recommended video (kept a while), the doorbell's last still (none
-        since Kodi started), the Sports page's values as last kept (its
-        backdrop: none until that page opens after a start); the rows again
-        when one came."""
+        """Recents' place cards' pictures that are asked for: the doorbell's
+        last still (none since Kodi started), the Sports page's values as last
+        kept (its backdrop: none until that page opens after a start); the
+        rows again when one came."""
         try:
             places = recents.load()['places']
-            changed = recents.refresh_youtube()
+            changed = False
             if 'cameras' in places:
-                changed = self.cameras.kept_stills() or changed
+                changed = self.cameras.kept_stills()
             if ('sports' in places or 'match_centre' in places) and not kodi.get_property('hub.backdrop'):
                 from . import sportshub
                 sportshub.publish(online=False)  # from its cache: nothing asked of ESPN
