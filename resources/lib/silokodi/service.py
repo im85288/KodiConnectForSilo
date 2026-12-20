@@ -1855,10 +1855,12 @@ class Service(object):
             started = now = time.time()
             data = recents.load()
             silo = []
+            with self.cards_lock:
+                tints = recents.home_tints(self.home_cards)  # as Home's card for the title, where it has one
             for kind, dbid, when in recents.silo_plays():
                 cached = None if recents.hidden(data, kind, dbid, when) else self.details.get(kind, dbid)
                 if cached:
-                    card = home_cards.card(kind, cached['details'], cached.get('show'))
+                    card = home_cards.card(kind, cached['details'], cached.get('show'), tints.get((kind, str(dbid)), ''))
                     silo.append((when, recents.silo_card(card, kind, dbid, when, now)))
             played = iplayer.played_at()
             with self.cards_lock:

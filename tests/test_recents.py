@@ -278,9 +278,10 @@ def test_when_words():
 
 def test_a_silo_title_and_hiding_it():
     card = {'label': 'Signs', 'card.title': 'Slow Horses', 'card.sub': 'S4 E2', 'card.wide_sub': 'S4 E2 · Signs',
-            'hero.facts': 'S4 E2 · Signs',
+            'hero.title': '', 'hero.facts': 'S4 E2 · Signs', 'hero.detail': 'Aired 2 Oct 2024 · Gary Oldman',
             'plot': 'Lamb.', 'tint': 'FF112233', 'percent': '40', 'left': '32 min left', 'art.fanart': 'show.jpg',
-            'art.landscape': 'still.jpg'}
+            'art.landscape': 'still.jpg', 'art.clearlogo': 'logo.png', 'mpaa': 'TV-MA', 'badge1': '4K',
+            'badge2': 'ATMOS', 'dv': '8.1', 'rating.imdb': ''}
     out = recents.silo_card(card, 'episode', 77, NOW - 3600, NOW)
     assert out['type'] == 'episode' and out['dbid'] == '77' and out['dismiss'] == '1'
     # As Home's Continue Watching card: the episode, then the time left on the caption's last line.
@@ -289,10 +290,33 @@ def test_a_silo_title_and_hiding_it():
     assert out['art.landscape'] == out['art.fanart'] == 'show.jpg'  # the show's picture, as Continue Watching
     assert out['tv.play'].endswith('mode=recents_play&key=episode:77') and out['recents.verb'] == 'Resume'
     assert out['recents.start'].endswith('key=episode:77&from=start')
+    # Home's hero: the logo stands in for the title, with Home's detail line, rating, badges and colour.
+    assert out['hero.title'] == '' and out['art.clearlogo'] == 'logo.png' and out['tint'] == 'FF112233'
+    assert out['hero.detail'] == 'Aired 2 Oct 2024 · Gary Oldman'
+    assert (out['mpaa'], out['badge1'], out['badge2'], out['badge3'], out['dv']) == ('TV-MA', '4K', 'ATMOS', '', '8.1')
+    assert out['rating.imdb'] == out['rating.tmdb'] == '' and set(recents.HOME_HERO) <= set(recents.CARD_FIELDS)
+    # A card without Home's detail line or a logo: when it was last watched, and its title.
+    bare = recents.silo_card({'card.title': 'Slow Horses'}, 'episode', 77, NOW - 3600, NOW)
+    assert bare['hero.detail'].startswith('Last watched ') and bare['hero.title'] == 'Slow Horses'
     data = {'hidden': {'episode:77': NOW}}
     assert recents.hidden(data, 'episode', 77, NOW - 5)  # removed after it was last played
     assert not recents.hidden(data, 'episode', 77, NOW + 5)  # played again since
     assert not recents.hidden(data, 'movie', 77, NOW - 5)
+
+
+def test_a_titles_colour_is_its_card_on_silos_pages_homes_first():
+    values = {
+        # Series' row 1 has the episode too, in another colour: Home's card wins.
+        'silo.series.1.1.type': 'episode', 'silo.series.1.1.dbid': '77', 'silo.series.1.1.tint': 'FF000001',
+        # Home's row 2 before its row 1 in the dictionary: row 1 still wins.
+        'silo.home.2.1.type': 'episode', 'silo.home.2.1.dbid': '77', 'silo.home.2.1.tint': 'FF000002',
+        'silo.home.1.3.type': 'episode', 'silo.home.1.3.dbid': '77', 'silo.home.1.3.tint': 'FF49342A',
+        'silo.home.1.4.type': 'movie', 'silo.home.1.4.dbid': '77', 'silo.home.1.4.tint': 'FF0A0B0C',
+        'silo.home.1.5.type': 'movie', 'silo.home.1.5.dbid': '5', 'silo.home.1.5.tint': '',  # no colour: none
+        'silo.home.1.title': 'Continue Watching', 'silo.tv.1.1.dbid': '77', 'silo.tv.1.1.tint': 'FF999999',
+    }
+    assert recents.home_tints(values) == {('episode', '77'): 'FF49342A', ('movie', '77'): 'FF0A0B0C'}
+    assert recents.home_tints({}) == {}
 
 
 def test_kodis_part_watched_titles_newest_first(monkeypatch):

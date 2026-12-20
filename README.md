@@ -119,7 +119,10 @@ the same properties.
   first), Channels (the TV page's recent channels) and Places (Match centre, Sports, Multiview, Cameras, Skyline's
   Home page and YouTube, as you open them; `tv.icon` and the weather's sky as `art.landscape`). Each card carries
   its hero's buttons: `recents.verb` (Resume, Watch or Open) for `tv.play`, `recents.start` (from the beginning)
-  and `recents.remove` (an iPlayer programme leaves the BBC account's Continue watching too).
+  and `recents.remove` (an iPlayer programme leaves the BBC account's Continue watching too). A Silo title's card
+  has Home's hero fields (`art.clearlogo`, `mpaa`, `badge1`-`3`, `dv`, the ratings and Home's `hero.detail`) and
+  the colour Home's card for the same title has (`tint`); the others' `hero.detail` says when they were last
+  watched or opened.
 - **Keys:** with Skyline as the skin, the add-on installs keymaps in `userdata/keymaps`: Live TV's (OK the
   overlay, long OK the guide, Left recent channels, Right the mini guide), the player's (Back stops, or
   dismisses the pause screen), Home's (Menu and long OK open Silo's menu on every Skyline page) and the info

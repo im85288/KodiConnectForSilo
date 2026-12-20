@@ -36,10 +36,16 @@ CARDS = 12
 # page's fields, a Silo title's dbid and dismiss (the Play key's, and its card
 # menu's Remove from Continue Watching, which leaves Recents too), the hero's three
 # buttons: its first's label (Resume, Watch, Open: tv.play is its action),
-# From the beginning's action and Remove's.
+# From the beginning's action and Remove's, and a Silo title's hero as Home's
+# (HOME_HERO: its logo, age rating, quality badges and ratings).
+HOME_HERO = ('art.clearlogo', 'mpaa', 'badge1', 'badge2', 'badge3', 'dv', 'rating.imdb', 'rating.tmdb',
+             'rating.rtcritic')
 CARD_FIELDS = ('type', 'dbid', 'dismiss', 'label', 'card.title', 'card.sub', 'card.wide_sub', 'hero.title', 'hero.meta',
                'hero.facts', 'hero.detail', 'plot', 'tint', 'percent', 'left', 'art.landscape', 'art.fanart',
-               'tv.play', 'tv.logo', 'tv.recent', 'tv.tag', 'tv.icon', 'recents.verb', 'recents.start', 'recents.remove')
+               'tv.play', 'tv.logo', 'tv.recent', 'tv.tag', 'tv.icon', 'recents.verb', 'recents.start',
+               'recents.remove') + HOME_HERO
+# Silo's pages whose published cards (rows.py) carry a title's colour, Home's first.
+TINT_PAGES = ('home', 'movies', 'series')
 PAGE_SHOWN = 'Window.IsActive(home) + String.IsEqual(Window(Home).Property(silo.page),recents)'
 
 SAMPLE = 10  # seconds between looks at what plays
@@ -427,22 +433,48 @@ def play_card(key, entry, now):
 
 def silo_card(card, kind, dbid, when, now):
     """A Silo title's Home card (rows.card) as a Recents card: a film's or
-    a show's picture, what it is and its time left."""
+    a show's picture, what it is and its time left, and Home's hero: the
+    logo standing in for the title, the age rating, Home's detail line (when
+    it aired, who's in it), the quality badges and the ratings."""
     left = card.get('left') or ''
     # As Home's Continue Watching card: the episode (a film's year), the time left under it.
     sub = card.get('card.wide_sub') or card.get('card.sub') or ''
     art = card.get('art.fanart') or card.get('art.landscape') or ''
     key = '%s:%s' % (kind, dbid)
     play = plugin_url('recents_play', key=key)
-    return {'type': kind, 'dbid': str(dbid), 'dismiss': '1', 'label': card.get('label') or '',
-            'card.title': card.get('card.title') or '', 'card.sub': sub, 'card.wide_sub': sub,
-            'hero.title': card.get('card.title') or '', 'hero.meta': '',
-            'hero.facts': '  ·  '.join(part for part in (card.get('hero.facts') or '', left) if part),
-            'hero.detail': 'Last watched %s' % ago(when, now) if when else '',
-            'plot': card.get('plot') or '', 'tint': card.get('tint') or '', 'percent': card.get('percent') or '',
-            'left': left, 'art.landscape': art, 'art.fanart': art, 'tv.play': play,
-            'recents.verb': 'Resume', 'recents.start': play + '&from=start',
-            'recents.remove': plugin_url('recents_remove', key=key)}
+    out = {'type': kind, 'dbid': str(dbid), 'dismiss': '1', 'label': card.get('label') or '',
+           'card.title': card.get('card.title') or '', 'card.sub': sub, 'card.wide_sub': sub,
+           # Home's: empty when the logo stands in for it.
+           'hero.title': card['hero.title'] if 'hero.title' in card else card.get('card.title') or '',
+           'hero.meta': '',
+           'hero.facts': '  ·  '.join(part for part in (card.get('hero.facts') or '', left) if part),
+           'hero.detail': card.get('hero.detail') or ('Last watched %s' % ago(when, now) if when else ''),
+           'plot': card.get('plot') or '', 'tint': card.get('tint') or '', 'percent': card.get('percent') or '',
+           'left': left, 'art.landscape': art, 'art.fanart': art, 'tv.play': play,
+           'recents.verb': 'Resume', 'recents.start': play + '&from=start',
+           'recents.remove': plugin_url('recents_remove', key=key)}
+    out.update((field, card.get(field) or '') for field in HOME_HERO)
+    return out
+
+
+def home_tints(values):
+    """{(kind, dbid): tint} from the cards the service published for Silo's
+    pages (values: silo.<page>.<row>.<n>.<field>): the colour Silo gives the
+    title's picture there (Home's Continue Watching card's, say), which the
+    library's own (the show's poster's) often isn't. Home's rows first, a
+    page's rows and cards in order."""
+    cards = []
+    for key, dbid in values.items():
+        parts = key.split('.')
+        if (len(parts) == 5 and parts[0] == 'silo' and parts[1] in TINT_PAGES and parts[4] == 'dbid' and dbid
+                and parts[2].isdigit() and parts[3].isdigit()):
+            cards.append((TINT_PAGES.index(parts[1]), int(parts[2]), int(parts[3]), key[:-len('dbid')], str(dbid)))
+    found = {}
+    for _, _, _, card, dbid in sorted(cards):
+        kind, tint = values.get(card + 'type'), values.get(card + 'tint')
+        if kind and tint:
+            found.setdefault((kind, dbid), tint)
+    return found
 
 
 def place_card(name, place, now, sky=''):
