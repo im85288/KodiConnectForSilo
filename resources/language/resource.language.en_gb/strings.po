@@ -793,3 +793,11 @@ msgstr ""
 msgctxt "#30317"
 msgid "No goals of this match are kept yet."
 msgstr ""
+
+msgctxt "#30318"
+msgid "Remove from Recents"
+msgstr ""
+
+msgctxt "#30319"
+msgid "That isn't in Recents any more."
+msgstr ""

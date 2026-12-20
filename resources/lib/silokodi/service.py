@@ -19,7 +19,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, cameras, channels, commands, customrows, house, display, errors, highlights, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, skinoptions, subtitlebrightness, theme, tvrows
+from . import bigart, cameras, channels, commands, customrows, house, display, errors, highlights, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, recents, skinoptions, subtitlebrightness, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -123,6 +123,9 @@ ROWS_SETTLE = 2  # seconds after a library change before the rows reload (note_r
 TV_REFRESH = 300  # seconds between the TV page's rows (Skyline) while it shows: what's on, and live matches
 TV_OPEN_FRESH = 60  # seconds: rows built this recently aren't built again as the TV page opens
 TV_AFTER_STOP = 10  # seconds after playback stops: the TV page's rows again
+RECENTS_FRESH = 30  # seconds: Recents' rows built this recently, with nothing new since, aren't built again as it opens
+RECENTS_REFRESH = 60  # seconds between builds while Recents shows ('5 min ago' moves on)
+TV_RECENT_ROW = 1 + [key for key, _ in tvrows.ROWS].index(tvrows.RECENT_ROW)  # the TV page's Recent Channels
 SWITCHED_FOR = 20  # seconds Skyline may wait for Kodi's banner after a Live TV start (onPlayBackStarted)
 GUIDE_LOGO_EVERY = 0.1  # seconds between looks at the guide's focused channel (watch_guide_logo)...
 GUIDE_LOGO_IDLE = 0.5  # ...and for the guide opening, while it's closed
@@ -257,18 +260,21 @@ class Player(xbmc.Player):
     def onPlayBackStopped(self):
         self.service.cameras.stopped()
         self.service.multiview.stopped()
+        self.service.recents_stopped()
         self.reel_check(False)
         self._ended()
 
     def onPlayBackEnded(self):
         self.service.cameras.stopped()
         self.service.multiview.stopped()
+        self.service.recents_stopped(ended=True)
         self.reel_check(True)
         self._ended()
 
     def onPlayBackError(self):
         self.service.cameras.stopped(failed=True)
         self.service.multiview.stopped(failed=True)
+        self.service.recents_stopped()
         kodi.clear_property(highlights.REEL_BACK)
         self._ended()
 
@@ -435,6 +441,11 @@ class Service(object):
     native_token = None  # the refresh token native_counts' answers are for
     art_pruned = 0  # when art_attempts last lost its old entries
     cards_unsaved = False  # the TV page's rows changed since home_cards was last saved
+    # Skyline's Recents page's rows (tick_recents): when last built, and a build asked
+    # for (a card removed, the TV page's Recent Channels changed).
+    recents_tracker = None
+    recents_at = 0
+    recents_publishing = recents_shown = recents_due = False
     # Live TV's screens: the TV page's rows (tick_tv_rows), the playlist's
     # facts, the guide's restart row and a channel watched full screen.
     tv_publishing = False  # the TV page's rows are being built
@@ -553,6 +564,8 @@ class Service(object):
         self.live_prompts_for = ''  # the channel they were for
         self.tv_watching = ('', False)  # Live TV's channel and whether full screen (tv_watch_changed)
         self.tv_rows_due = 0  # when On now is rebuilt for a channel watched (0: not due)
+        # Skyline's Recents page (recents.py): what plays and which places open.
+        self.recents_tracker = recents.Tracker()
 
     def close_leftover_sessions(self):
         """Silo sessions the last run left open (Kodi killed or crashed while
@@ -708,6 +721,12 @@ class Service(object):
             self.tv_rows_due = 0
             kodi.set_property('tv.refresh', '1')
         self.tick_tv_rows(ticks)
+        if self.recents_tracker:
+            try:
+                self.recents_tracker.tick(ticks)
+            except Exception as error:  # never let it stop the service
+                kodi.log_warning('Recents: %s' % error)
+        self.tick_recents()
         # Skyline's Sports Hub or Sports page, while it's open: the scores, clocks
         # and what's on; a match's centre: while it's on, its stats and timeline
         # (every 30 s); before kick-off, from 90 minutes before, its lineups and
@@ -1319,6 +1338,8 @@ class Service(object):
                     surface, body = 'next_up', {'series_id': card.get('series_id') or card['content_id']}
                 self.client.dismiss_home_item(surface, card['content_id'], body)
                 self.enqueue('homecards')
+                recents.hide(kind, dbid)  # Recents' Pick Up Where You Left Off too
+                self.recents_due = True
                 return {'dismissed': card['content_id']}
         return {'error': 'Not in Continue Watching'}
 
@@ -1764,23 +1785,11 @@ class Service(object):
             if titles != tvrows.saved_titles():
                 tvrows.save_titles(titles)
             self.publish_sport_flag()  # the playlist's groups are known now
-            home = xbmcgui.Window(10000)
+            recent = 'silo.tv.%d.' % TV_RECENT_ROW
             with self.cards_lock:
-                changed = 0
-                for key, value in props.items():
-                    if self.home_cards.get(key) != value:
-                        home.setProperty(key, value)
-                        changed += 1
-                # The TV page's values this build no longer has (a field or a
-                # row not published now) go: each Home publish copied them
-                # forward, and each start set them again.
-                for key in [key for key in self.home_cards if key.startswith('silo.tv.') and key not in props]:
-                    home.clearProperty(key)
-                    del self.home_cards[key]
-                    changed += 1
-                self.home_cards.update(props)
-                if changed:
-                    self.cards_unsaved = True  # saved with Home's rows' next publish
+                if any(self.home_cards.get(key) != value for key, value in props.items() if key.startswith(recent)):
+                    self.recents_due = True  # Recents' Channels row is this row
+            changed = self.publish_values('silo.tv.', props)
             kodi.log('TV page: %s (%d values changed) in %.1f s' % (
                 ', '.join('%s %d' % (key, len(cards.get(key) or [])) for key, _ in tvrows.ROWS), changed,
                 time.time() - started))
@@ -1788,6 +1797,113 @@ class Service(object):
             kodi.log_warning('TV page rows: %s' % described(error))
         finally:
             self.tv_publishing = False
+
+    def publish_values(self, prefix, props):
+        """A page's values published apart from Home's rows (the TV page's,
+        Recents'): only those that changed are set, and the page's values
+        props no longer has (a field or a row not published now) go: each
+        Home publish copies them forward, and each start sets them again.
+        Saved with Home's rows' next publish. How many changed."""
+        home = xbmcgui.Window(10000)
+        with self.cards_lock:
+            changed = 0
+            for key, value in props.items():
+                if self.home_cards.get(key) != value:
+                    home.setProperty(key, value)
+                    changed += 1
+            for key in [key for key in self.home_cards if key.startswith(prefix) and key not in props]:
+                home.clearProperty(key)
+                del self.home_cards[key]
+                changed += 1
+            self.home_cards.update(props)
+            if changed:
+                self.cards_unsaved = True
+        return changed
+
+    def tick_recents(self):
+        """Skyline's Recents page's rows (publish_recents_cards): as the page
+        opens, unless built in the last RECENTS_FRESH with nothing new since;
+        each RECENTS_REFRESH while it shows, sooner when something new
+        played or opened; and when asked (recents_due)."""
+        shown = xbmc.getCondVisibility(recents.PAGE_SHOWN)
+        opened, self.recents_shown = shown and not self.recents_shown, shown
+        # Channels is the TV page's Recent Channels as last built, what was on
+        # then: built again as the TV page would be (a changed row makes
+        # publish_tv_cards ask for Recents again).
+        tv_age = time.time() - self.tv_rows_at
+        if (opened and tv_age >= TV_OPEN_FRESH) or (shown and tv_age >= TV_REFRESH and self.only_live_tv()):
+            self.publish_tv_cards_soon()
+        if self.recents_publishing:
+            return
+        age = time.time() - self.recents_at
+        new = bool(self.recents_tracker and self.recents_tracker.changed)
+        if self.recents_due or (opened and (age >= RECENTS_FRESH or new)) \
+                or (shown and (new or age >= RECENTS_REFRESH)):
+            self.recents_due = False
+            if self.recents_tracker:
+                self.recents_tracker.changed = False
+            self.recents_publishing = True
+            self.recents_at = time.time()
+            kodi.background('recents', self.publish_recents_cards)
+
+    def publish_recents_cards(self):
+        """Recents' rows (recents.rows): what's kept of catch-up and kept
+        highlights, Kodi's part-watched Silo titles, the TV page's Recent
+        Channels as last published, and the places opened."""
+        try:
+            started = now = time.time()
+            data = recents.load()
+            silo = []
+            for kind, dbid, when in recents.silo_plays():
+                cached = None if recents.hidden(data, kind, dbid, when) else self.details.get(kind, dbid)
+                if cached:
+                    card = home_cards.card(kind, cached['details'], cached.get('show'))
+                    silo.append((when, recents.silo_card(card, kind, dbid, when, now)))
+            with self.cards_lock:
+                channel_list = recents.channel_cards(self.home_cards, TV_RECENT_ROW)
+            cards = recents.rows(data, silo, channel_list, now)
+            props = {}
+            for row, (key, title) in enumerate(recents.ROWS, 1):
+                props.update(home_cards.row_properties(row, cards.get(key) or [], 'recents', recents.CARDS,
+                                                       recents.CARD_FIELDS))
+                props['silo.recents.%d.title' % row] = title
+            changed = self.publish_values('silo.recents.', props)
+            kodi.log('Recents: %s (%d values changed) in %.1f s' % (
+                ', '.join('%s %d' % (key, len(cards.get(key) or [])) for key, _ in recents.ROWS), changed,
+                time.time() - started))
+        except Exception as error:  # never let it stop the service
+            kodi.log_warning('Recents rows: %s' % described(error))
+        finally:
+            self.recents_publishing = False
+
+    def recents_stopped(self, ended=False):
+        if not self.recents_tracker:
+            return
+        try:
+            self.recents_tracker.stopped(ended)
+        except Exception as error:  # never let it stop playback's other work
+            kodi.log_warning('Recents: %s' % error)
+
+    def recents_remove(self, key):
+        """Remove on a Recents card: gone from the page until it's watched or
+        opened again. A Silo title leaves Silo's Continue Watching too, as
+        Home's Remove; a channel leaves Recent Channels (the TV page's too)."""
+        kind, _, rest = key.partition(':')
+        if kind in ('movie', 'episode') and rest.isdigit():
+            recents.hide(kind, rest)
+            try:
+                answer = self.dismiss(kind, rest)
+                if answer.get('error'):
+                    kodi.log('Recents: %s %s: %s' % (kind, rest, answer['error']))
+            except (ApiError, requests.RequestException) as error:
+                kodi.log_warning('Recents: Continue Watching in Silo: %s' % described(error))
+        elif kind == 'channel' and rest.isdigit():
+            channels.forget(rest)
+            kodi.set_property('tv.refresh', '1')  # the TV page's rows, then Recents' Channels (publish_tv_cards)
+        elif not recents.forget(key):
+            return {'error': 'Not in Recents'}
+        self.recents_due = True
+        return {'removed': key}
 
     def publish_neighbours(self, channel, found=None, playing=None):
         """The overlay's previous and next channels (banner.publish_neighbours),
@@ -2107,8 +2223,9 @@ class Service(object):
             if self.home_cards.get(key) != value:
                 home.setProperty(key, value)
                 changed += 1
-        # The TV page's rows are publish_tv_cards': kept as they are.
-        props.update({key: value for key, value in self.home_cards.items() if key.startswith('silo.tv.')})
+        # The TV page's rows are publish_tv_cards', Recents' publish_recents_cards': kept as they are.
+        props.update({key: value for key, value in self.home_cards.items()
+                      if key.startswith(('silo.tv.', 'silo.recents.'))})
         gone = set(self.home_cards) - set(props)
         for key in gone:
             home.clearProperty(key)

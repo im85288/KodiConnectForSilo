@@ -232,6 +232,15 @@ def run(argv):
         return catchup.scrub(int(params.get('dir') or 0), params.get('go') == '1')
     if mode == 'forget_channel':
         return forget_channel(params.get('id'))
+    if mode in ('recents_play', 'recents_remove', 'recents_open'):
+        # Skyline's Recents page: Resume (or From the beginning), Remove, and Open for a place.
+        from . import recents
+        if mode == 'recents_play':
+            if not recents.play(params.get('key') or '', params.get('from') == 'start'):
+                kodi.notify(kodi.string(30319))
+            return None
+        return recents.remove(params.get('key') or '') if mode == 'recents_remove' else \
+            recents.open_place(params.get('place') or '')
     if mode == 'youtube':
         # A Sports page highlight on YouTube, played by the YouTube add-on.
         video = re.sub(r'[^A-Za-z0-9_-]', '', params.get('id') or '')

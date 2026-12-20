@@ -223,9 +223,13 @@ def skin_layout(home_sections, libraries, library_sections, request_rows=None, r
     titles = saved_titles()
     pages['tv'] = [{'title': titles.get(key, title), 'style': 'landscape', 'path': 'tv:%s' % key}
                    for key, title in TV_ROWS]
+    # Skyline's Recents page (recents.py), published as the TV page's.
+    from .recents import ROWS as RECENTS_ROWS
+    pages['recents'] = [{'title': title, 'style': 'landscape', 'path': 'recents:%s' % key}
+                        for key, title in RECENTS_ROWS]
     for page, path in collections.items():
         properties['silo.%s.collections' % page] = path
-    for page in ('home', 'movies', 'series', 'requests', 'tv'):
+    for page in ('home', 'movies', 'series', 'requests', 'tv', 'recents'):
         rows = pages.get(page, [])[:MAX_ROWS]
         properties['silo.%s.count' % page] = str(len(rows))
         for index in range(1, MAX_ROWS + 1):

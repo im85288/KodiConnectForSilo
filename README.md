@@ -113,6 +113,11 @@ the same properties.
   UHD and English feeds first) and My teams (your teams' matches, and their next fixture from TheSportsDB
   before the guide lists it), as `silo.tv.<n>.<card>.<field>`; the last channel watched plays behind the page,
   following the card you rest on. A match yet to start can have a reminder.
+- **Recents** (Skyline's Recents page): three rows as `silo.recents.<n>.<card>.<field>`: Pick Up Where You Left
+  Off (catch-up programmes and kept highlights stopped part-way, with Kodi's part-watched Silo titles, newest
+  first), Channels (the TV page's recent channels) and Places (Match centre, Sports, Multiview, Cameras and
+  YouTube, as you open them). Each card carries its hero's buttons: `recents.verb` (Resume, Watch or Open) for
+  `tv.play`, `recents.start` (from the beginning) and `recents.remove`.
 - **Keys:** with Skyline as the skin, the add-on installs keymaps in `userdata/keymaps`: Live TV's (OK the
   overlay, long OK the guide, Left recent channels, Right the mini guide), the player's (Back stops, or
   dismisses the pause screen), Home's (Menu and long OK open Silo's menu on every Skyline page) and the info

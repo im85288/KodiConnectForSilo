@@ -1,0 +1,398 @@
+# -*- coding: utf-8 -*-
+"""Skyline's Recents page (recents.py): what plays and which places open,
+kept in the profile's recents.json, and the page's three rows."""
+import time
+
+from resources.lib.silokodi import commands, highlights, kodi, moments, recents, service, sync, tvrows
+
+
+def local(*parts):
+    return int(time.mktime(tuple(parts) + (0,) * (6 - len(parts)) + (0, 0, -1)))
+
+
+NOW = local(2026, 12, 20, 21, 0)  # Sunday evening
+MOTD = local(2026, 12, 19, 22, 30), local(2026, 12, 19, 23, 50)  # Saturday's Match of the Day
+
+
+def utc(moment):
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(moment))
+
+
+def broadcast(title, start, end):
+    return {'title': title, 'starttime': utc(start), 'endtime': utc(end), 'thumbnail': 'motd.jpg', 'plot': 'Goals.'}
+
+
+GUIDE = [broadcast('Match of the Day', *MOTD), broadcast('Film: Heat', MOTD[1], MOTD[1] + 3 * 3600),
+         broadcast('News', local(2026, 12, 20, 20, 30), local(2026, 12, 20, 21, 30)),
+         # Saturday's 22:30 slot on another day: only the title tells them apart
+         broadcast('Late Film', local(2026, 12, 18, 22, 30), local(2026, 12, 19, 0, 30))]
+
+
+class Kodi(object):
+    """Kodi's answers for a channel or a file playing."""
+
+    def __init__(self, monkeypatch, item, archive=True, labels=None, times=None, conditions=()):
+        import xbmc
+        self.item, self.archive, self.times, self.asked = item, archive, times, []
+        self.labels = dict({'PVR.TimeShiftCur': '22:45:00', 'VideoPlayer.Title': 'Match of the Day',
+                            'VideoPlayer.ChannelName': 'BBC One'}, **(labels or {}))
+        self.conditions = set(conditions)
+        monkeypatch.setattr(kodi, 'jsonrpc', self.jsonrpc)
+        monkeypatch.setattr(xbmc, 'getInfoLabel', lambda label: self.labels.get(label, ''), raising=False)
+        monkeypatch.setattr(xbmc, 'getCondVisibility', self.visible, raising=False)
+        monkeypatch.setattr(tvrows, 'channel_logo', lambda name, now=None: 'logo/%s.png' % name)
+
+    def visible(self, condition):
+        return any(part.strip() in self.conditions for part in condition.split('|'))
+
+    def jsonrpc(self, method, **params):
+        self.asked.append(method)
+        if method == 'Player.GetActivePlayers':
+            return [{'playerid': 1, 'type': 'video'}] if self.item else []
+        if method == 'Player.GetItem':
+            return {'item': self.item}
+        if method == 'PVR.GetChannelDetails':
+            return {'channeldetails': {'channelid': params['channelid'], 'hasarchive': self.archive}}
+        if method == 'PVR.GetBroadcasts':
+            return {'broadcasts': GUIDE}
+        if method == 'Player.GetProperties':
+            return self.times
+        raise AssertionError(method)
+
+
+class Clock(object):
+    def __init__(self, at=NOW):
+        self.at = at
+
+    def __call__(self):
+        return self.at
+
+
+CHANNEL = {'type': 'channel', 'id': 12, 'label': 'BBC One'}
+
+
+def test_the_programme_a_catch_up_picture_shows(monkeypatch):
+    guide = [dict(g, start=tvrows_seconds(g['starttime']), end=tvrows_seconds(g['endtime']),
+                  title=g['title']) for g in GUIDE]
+    # 22:45 on its day: Saturday's Match of the Day by its title, not Friday's Late Film
+    programme, at = recents.programme_at(guide, 22 * 3600 + 45 * 60, 'Match of the Day', NOW)
+    assert programme['title'] == 'Match of the Day' and at == local(2026, 12, 19, 22, 45)
+    programme, at = recents.programme_at(guide, 22 * 3600 + 45 * 60, 'Late Film', NOW)
+    assert programme['title'] == 'Late Film' and at == local(2026, 12, 18, 22, 45)
+    # no title (or another): the latest showing then
+    assert recents.programme_at(guide, 22 * 3600 + 45 * 60, '', NOW)[0]['title'] == 'Match of the Day'
+    # live, seeked back: today's
+    assert recents.programme_at(guide, 20 * 3600 + 50 * 60, 'News', NOW)[1] == local(2026, 12, 20, 20, 50)
+    assert recents.programme_at(guide, 3 * 3600, 'Nothing', NOW) is None  # nothing in the guide then
+    assert recents.programme_at([], 3600, '', NOW) is None
+
+
+def tvrows_seconds(stamp):
+    from resources.lib.silokodi.channels import utc_seconds
+    return int(utc_seconds(stamp))
+
+
+def test_catch_up_counts_after_a_minute_and_keeps_its_place(monkeypatch, tmp_path):
+    where, clock = str(tmp_path / 'recents.json'), Clock()
+    fake = Kodi(monkeypatch, CHANNEL)
+    tracker = recents.Tracker(where, clock)
+    tracker.sample()
+    assert recents.load(where)['plays'] == {}  # zapping past it: not yet
+    clock.at += 50
+    fake.labels['PVR.TimeShiftCur'] = '22:45:50'
+    tracker.sample()
+    assert recents.load(where)['plays'] == {}
+    clock.at += 10
+    fake.labels['PVR.TimeShiftCur'] = '22:46:00'
+    tracker.sample()
+    key = 'catchup:12:%d' % MOTD[0]
+    play = recents.load(where)['plays'][key]
+    assert play == {'kind': 'catchup', 'channel_id': 12, 'channel': 'BBC One', 'logo': 'logo/BBC One.png',
+                    'title': 'Match of the Day', 'start': MOTD[0], 'end': MOTD[1], 'position': 16 * 60,
+                    'total': 80 * 60, 'art': 'motd.jpg', 'plot': 'Goals.', 'when': NOW + 60}
+    assert tracker.changed
+    assert fake.asked.count('PVR.GetBroadcasts') == 1  # the guide is kept a while
+    # saved again only once it has moved on a minute, and as playback stops
+    clock.at += 10
+    fake.labels['PVR.TimeShiftCur'] = '22:46:10'
+    tracker.sample()
+    assert recents.load(where)['plays'][key]['position'] == 16 * 60
+    clock.at += 10
+    fake.labels['PVR.TimeShiftCur'] = '22:46:20'
+    tracker.sample()
+    tracker.stopped()
+    assert recents.load(where)['plays'][key]['position'] == 16 * 60 + 20
+    assert tracker.last is None and tracker.sitting == {}
+
+
+def test_watched_to_its_end_it_leaves_the_row(monkeypatch, tmp_path):
+    where, clock = str(tmp_path / 'recents.json'), Clock()
+    fake = Kodi(monkeypatch, CHANNEL)
+    tracker = recents.Tracker(where, clock)
+    tracker.sample()
+    clock.at += 60
+    tracker.sample()
+    assert recents.load(where)['plays']
+    clock.at += 60
+    fake.labels['PVR.TimeShiftCur'] = '23:48:30'  # 90 s left of 80 min
+    tracker.sample()
+    assert recents.load(where)['plays'] == {}
+
+
+def test_live_and_channels_without_catch_up_are_left_out(monkeypatch, tmp_path):
+    where, clock = str(tmp_path / 'recents.json'), Clock()
+    fake = Kodi(monkeypatch, CHANNEL, labels={'PVR.TimeShiftCur': '20:59:30', 'VideoPlayer.Title': 'News'})
+    tracker = recents.Tracker(where, clock)
+    for _ in range(8):
+        tracker.sample()
+        clock.at += 10
+    assert tracker.last is None  # live (30 s behind): not catch-up
+    fake.labels['PVR.TimeShiftCur'] = ''
+    tracker.sample()
+    assert tracker.last is None  # Kodi gives no picture time
+    fake = Kodi(monkeypatch, CHANNEL, archive=False)
+    tracker = recents.Tracker(where, clock)
+    tracker.sample()
+    assert tracker.last is None and 'PVR.GetBroadcasts' not in fake.asked  # Resume couldn't play it
+    Kodi(monkeypatch, {'type': 'episode', 'id': 4, 'file': 'plugin://x'})
+    tracker.sample()
+    assert tracker.last is None
+    Kodi(monkeypatch, None)
+    tracker.sample()
+    assert tracker.last is None and recents.load(where)['plays'] == {}
+
+
+KEPT = {'id': '20261219-2330-brentford-v-newcastle-united', 'title': 'Brentford v Newcastle United',
+        'channel': 'TNT Sports 3', 'start': local(2026, 12, 19, 23, 30), 'kind': 'highlights'}
+
+
+def test_kept_highlights_and_not_goals_in_a_row(monkeypatch, tmp_path):
+    where, clock = str(tmp_path / 'recents.json'), Clock()
+    item = {'type': 'unknown', 'file': 'http://playlist.example:8097/highlights/%s.ts' % KEPT['id'], 'title': 'x'}
+    fake = Kodi(monkeypatch, item, times={'time': {'minutes': 4, 'seconds': 10}, 'totaltime': {'minutes': 30}})
+    listed = []
+    monkeypatch.setattr(highlights, 'listing', lambda server=None: listed.append(1) or [KEPT])
+    tracker = recents.Tracker(where, clock)
+    tracker.sample()
+    clock.at += 60
+    tracker.sample()
+    play = recents.load(where)['plays']['highlights:' + KEPT['id']]
+    assert play == {'kind': 'highlights', 'id': KEPT['id'], 'title': 'Brentford v Newcastle United',
+                    'channel': 'TNT Sports 3', 'logo': 'logo/TNT Sports 3.png', 'aired': KEPT['start'],
+                    'replay': False, 'position': 250, 'total': 1800, 'when': NOW + 60}
+    assert listed == [1]  # the server asked once for its details
+    tracker.stopped(ended=True)  # played out: gone
+    assert recents.load(where)['plays'] == {}
+    fake.item = dict(item, file='http://playlist.example:8097/highlights/%s-goal-2.ts' % KEPT['id'])
+    tracker.sample()
+    assert tracker.last is None
+
+
+def test_places_count_once_open_a_few_seconds(monkeypatch, tmp_path):
+    where, clock = str(tmp_path / 'recents.json'), Clock()
+    fake = Kodi(monkeypatch, None, conditions={'Window.IsVisible(1187)', 'Window.IsVisible(1186)'})
+    props = {'mc.home': 'Brentford', 'mc.away': 'Newcastle', 'mc.event': '401879203', 'mc.home_badge': 'b.png',
+             'mv.1.name': 'Sky Sports Main Event', 'mv.2.name': 'TNT Sports 1', 'mv.3.name': 'Sky Sports F1'}
+    monkeypatch.setattr(kodi, 'get_property', lambda key: props.get(key, ''))
+    tracker = recents.Tracker(where, clock)
+    tracker.tick_places()
+    clock.at += 2
+    tracker.tick_places()
+    assert recents.load(where)['places'] == {}
+    clock.at += 1
+    tracker.tick_places()  # the match centre, over Sports
+    assert recents.load(where)['places'] == {'match_centre': {'detail': 'Brentford v Newcastle', 'event': '401879203',
+                                                              'logo': 'b.png', 'when': NOW + 3}}
+    clock.at += 60
+    tracker.tick_places()  # once a visit
+    assert recents.load(where)['places']['match_centre']['when'] == NOW + 3
+    fake.conditions = {'Window.IsVisible(1179)'}
+    tracker.tick_places()
+    clock.at += 3
+    tracker.tick_places()
+    assert recents.load(where)['places']['multiview'] == {'detail': 'Sky Sports Main Event + 2', 'when': NOW + 66}
+    fake.conditions = set()
+    tracker.tick_places()
+    assert tracker.place is None and tracker.changed
+
+
+def test_the_rows(monkeypatch):
+    monkeypatch.setattr(kodi, 'time_format', lambda: '%H:%M')
+    data = {'plays': {'catchup:12:%d' % MOTD[0]: {
+        'kind': 'catchup', 'channel_id': 12, 'channel': 'BBC One', 'logo': 'one.png', 'title': 'Match of the Day',
+        'start': MOTD[0], 'end': MOTD[1], 'position': 45 * 60, 'total': 80 * 60, 'art': 'motd.jpg', 'plot': 'Goals.',
+        'when': NOW - 86400},
+        'highlights:h1': {'kind': 'highlights', 'id': 'h1', 'title': 'Brentford v Newcastle United',
+                          'channel': 'TNT Sports 3', 'logo': 'tnt.png', 'aired': KEPT['start'], 'replay': True,
+                          'position': 600, 'total': 1800, 'when': NOW - 600},
+        'highlights:done': {'kind': 'highlights', 'id': 'done', 'title': 'x', 'position': 1790, 'total': 1800,
+                            'when': NOW}},
+        'places': {'cameras': {'when': local(2026, 12, 20, 9, 15)}, 'sports': {'when': NOW - 86400},
+                   'match_centre': {'detail': 'Brentford v Newcastle', 'event': '401879203', 'logo': 'b.png',
+                                    'when': NOW - 120},
+                   'gone': {'when': NOW}},
+        'hidden': {}}
+    silo = [(NOW - 3600, {'card.title': 'Slow Horses'})]
+    channels = [{'card.title': 'BBC One', 'tv.play': 'p'}]
+    rows = recents.rows(data, silo, channels, NOW)
+    assert [c['card.title'] for c in rows['continue']] == [
+        'Brentford v Newcastle United (replay)', 'Slow Horses', 'Match of the Day']
+    highlight, _, catchup = rows['continue']
+    assert catchup == {
+        'type': 'tv', 'label': 'Match of the Day', 'card.title': 'Match of the Day', 'card.sub': 'BBC One · 35 min left',
+        'card.wide_sub': 'BBC One · 35 min left', 'hero.title': 'Match of the Day', 'hero.meta': 'BBC One',
+        'hero.facts': 'BBC One  ·  Yesterday 22:30 – 23:50  ·  35 min left', 'hero.detail': 'Last watched yesterday',
+        'plot': 'Goals.', 'percent': '56', 'left': '35 min left', 'art.landscape': 'motd.jpg', 'art.fanart': 'motd.jpg',
+        'tv.logo': 'one.png', 'tv.tag': 'CATCH UP',
+        'tv.play': 'plugin://plugin.video.kodiconnectforsilo/?mode=recents_play&key=catchup:12:%d' % MOTD[0],
+        'recents.verb': 'Resume',
+        'recents.start': 'plugin://plugin.video.kodiconnectforsilo/?mode=recents_play&key=catchup:12:%d&from=start'
+                         % MOTD[0],
+        'recents.remove': 'plugin://plugin.video.kodiconnectforsilo/?mode=recents_remove&key=catchup:12:%d' % MOTD[0]}
+    assert highlight['tv.tag'] == 'HIGHLIGHTS' and highlight['hero.facts'] == \
+        'TNT Sports 3  ·  Yesterday 23:30  ·  20 min left' and highlight['hero.detail'] == 'Last watched 10 min ago'
+    assert rows['channels'] == channels
+    assert [(c['card.title'], c['card.sub']) for c in rows['places']] == [
+        ('Match Centre', 'Brentford v Newcastle · 2 min ago'), ('Cameras', 'this morning'), ('Sports', 'yesterday')]
+    centre, cameras, sports = rows['places']
+    assert centre['tv.play'] == 'plugin://plugin.video.kodiconnectforsilo/?mode=match_centre&event=401879203'
+    assert centre['tv.logo'] == 'b.png' and centre['hero.title'] == 'Brentford v Newcastle'
+    assert centre['recents.verb'] == 'Open' and not centre.get('recents.start')
+    assert centre['recents.remove'].endswith('mode=recents_remove&key=place:match_centre')
+    assert cameras['tv.play'].endswith('mode=recents_open&place=cameras') and cameras['tv.logo'] == 'silo/camera_icon.png'
+    assert sports['tv.play'].endswith('mode=sports_hub&full=1') and sports['hero.detail'] == 'Opened yesterday'
+
+
+def test_when_words():
+    assert recents.ago(NOW - 30, NOW) == 'just now'
+    assert recents.ago(NOW - 25 * 60, NOW) == '25 min ago'
+    assert recents.ago(local(2026, 12, 20, 9), NOW) == 'this morning'
+    assert recents.ago(local(2026, 12, 20, 14), NOW) == 'this afternoon'
+    assert recents.ago(local(2026, 12, 20, 18, 30), NOW) == 'this evening'
+    assert recents.ago(local(2026, 12, 19, 23), NOW) == 'yesterday'
+    assert recents.ago(local(2026, 12, 16, 20), NOW) == 'Wednesday'
+    assert recents.ago(local(2026, 12, 5, 20), NOW) == '5 Dec'
+    assert recents.ago(0, NOW) == ''
+
+
+def test_a_silo_title_and_hiding_it():
+    card = {'label': 'Signs', 'card.title': 'Slow Horses', 'card.sub': 'S4 E2', 'hero.facts': 'S4 E2 · Signs',
+            'plot': 'Lamb.', 'tint': 'FF112233', 'percent': '40', 'left': '32 min left', 'art.fanart': 'show.jpg',
+            'art.landscape': 'still.jpg'}
+    out = recents.silo_card(card, 'episode', 77, NOW - 3600, NOW)
+    assert out['type'] == 'episode' and out['dbid'] == '77' and out['dismiss'] == '1'
+    assert out['card.sub'] == 'S4 E2 · 32 min left' and out['hero.facts'] == 'S4 E2 · Signs  ·  32 min left'
+    assert out['art.landscape'] == out['art.fanart'] == 'show.jpg'  # the show's picture, as Continue Watching
+    assert out['tv.play'].endswith('mode=recents_play&key=episode:77') and out['recents.verb'] == 'Resume'
+    assert out['recents.start'].endswith('key=episode:77&from=start')
+    data = {'hidden': {'episode:77': NOW}}
+    assert recents.hidden(data, 'episode', 77, NOW - 5)  # removed after it was last played
+    assert not recents.hidden(data, 'episode', 77, NOW + 5)  # played again since
+    assert not recents.hidden(data, 'movie', 77, NOW - 5)
+
+
+def test_kodis_part_watched_titles_newest_first(monkeypatch):
+    def jsonrpc(method, **params):
+        assert params['filter'] == {'field': 'inprogress', 'operator': 'true', 'value': ''}
+        if method == 'VideoLibrary.GetMovies':
+            return {'movies': [{'movieid': 3, 'lastplayed': '2026-12-20 19:00:00'}]}
+        return {'episodes': [{'episodeid': 9, 'lastplayed': '2026-12-20 20:00:00'},
+                             {'episodeid': 8, 'lastplayed': ''}]}
+    monkeypatch.setattr(kodi, 'jsonrpc', jsonrpc)
+    assert recents.silo_plays() == [('episode', 9, local(2026, 12, 20, 20)), ('movie', 3, local(2026, 12, 20, 19)),
+                                    ('episode', 8, 0)]
+    assert recents.kodi_time('nonsense') == 0
+
+
+def test_the_tv_pages_recent_channels():
+    values = {'silo.tv.1.1.card.title': 'BBC One', 'silo.tv.1.1.tv.play': 'play1', 'silo.tv.1.1.tv.recent': '12',
+              'silo.tv.1.2.card.title': 'ITV1', 'silo.tv.1.2.tv.play': 'play2',
+              'silo.tv.1.4.tv.play': 'after a gap'}
+    cards = recents.channel_cards(values)
+    assert [(c['card.title'], c['recents.verb']) for c in cards] == [('BBC One', 'Watch'), ('ITV1', 'Watch')]
+    assert cards[0]['recents.remove'].endswith('mode=recents_remove&key=channel:12') and cards[1]['recents.remove'] == ''
+    assert set(cards[0]) >= set(tvrows.CARD_FIELDS)
+
+
+def test_resume_and_from_the_beginning(monkeypatch, tmp_path):
+    import xbmc
+    where = str(tmp_path / 'recents.json')
+    recents.save({'plays': {'catchup:12:%d' % MOTD[0]: {'kind': 'catchup', 'channel_id': 12, 'start': MOTD[0],
+                                                        'position': 45 * 60 + 30},
+                            'highlights:h1': {'kind': 'highlights', 'id': 'h1', 'position': 600}}}, where)
+    asked, opened = [], []
+    monkeypatch.setattr(moments, 'play', lambda channel, start, at=None: asked.append((channel, start, at)) or True)
+    monkeypatch.setattr(highlights, 'play', lambda item_id, server=None, start=0: asked.append((item_id, start)))
+    monkeypatch.setattr(kodi, 'jsonrpc', lambda method, **params: opened.append((method, params)))
+    monkeypatch.setattr(xbmc, 'executebuiltin', lambda action: None, raising=False)
+    assert recents.play('catchup:12:%d' % MOTD[0], where=where)
+    assert recents.play('catchup:12:%d' % MOTD[0], from_start=True, where=where)
+    assert recents.play('highlights:h1', where=where)
+    assert recents.play('highlights:h1', from_start=True, where=where)
+    # a whole minute (catch-up starts on one) at least BACK before where it stopped
+    assert asked == [(12, MOTD[0], MOTD[0] + 45 * 60), (12, MOTD[0], None), ('h1', 590), ('h1', 0)]
+    assert recents.play('episode:77') and recents.play('movie:3', from_start=True)
+    assert opened == [('Player.Open', {'item': {'episodeid': 77}, 'options': {'resume': True}}),
+                      ('Player.Open', {'item': {'movieid': 3}, 'options': {'resume': False}})]
+    assert not recents.play('highlights:gone', where=where) and not recents.play('episode:x')
+
+
+def test_remove_through_the_service(monkeypatch, tmp_path):
+    where = str(tmp_path / 'recents.json')
+    monkeypatch.setattr(recents, 'path', lambda: where)
+    recents.save({'plays': {'highlights:h1': {'kind': 'highlights'}}, 'places': {'cameras': {'when': NOW}}}, where)
+    svc = service.Service.__new__(service.Service)
+    dismissed, forgotten, props = [], [], {}
+    svc.dismiss = lambda kind, dbid: dismissed.append((kind, dbid)) or {'dismissed': 'c1'}
+    monkeypatch.setattr(service.channels, 'forget', forgotten.append)
+    monkeypatch.setattr(kodi, 'set_property', props.__setitem__)
+    assert commands.COMMANDS['recents_remove'](svc, {'key': 'highlights:h1'}) == {'removed': 'highlights:h1'}
+    assert svc.recents_due
+    assert svc.recents_remove('place:cameras') == {'removed': 'place:cameras'}
+    assert recents.load(where)['plays'] == {} and recents.load(where)['places'] == {}
+    assert svc.recents_remove('place:cameras') == {'error': 'Not in Recents'}
+    assert svc.recents_remove('episode:77') == {'removed': 'episode:77'}
+    assert dismissed == [('episode', '77')] and 'episode:77' in recents.load(where)['hidden']
+    assert svc.recents_remove('channel:12') == {'removed': 'channel:12'}
+    assert forgotten == ['12'] and props == {'tv.refresh': '1'}
+
+
+def test_opening_recents_builds_it_and_the_tv_pages_channels(monkeypatch):
+    import xbmc
+    svc = service.Service.__new__(service.Service)
+    svc.recents_tracker = recents.Tracker(clock=Clock())
+    shown, started, tv = [True], [], []
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda condition: shown[0], raising=False)
+    monkeypatch.setattr(kodi, 'background', lambda name, work: started.append(name))
+    svc.publish_tv_cards_soon = lambda: tv.append(1)
+    svc.only_live_tv = lambda: True
+    clock = [NOW]
+    monkeypatch.setattr(service.time, 'time', lambda: clock[0])
+    svc.tv_rows_at = NOW - 50  # the TV page's rows are fresh: Channels as they are
+    svc.tick_recents()
+    assert started == ['recents'] and tv == []
+    svc.recents_publishing = False
+    clock[0] += 10
+    svc.tick_recents()  # still showing, built 10 s ago, nothing new
+    assert started == ['recents'] and tv == []
+    shown[0] = False
+    svc.tick_recents()
+    shown[0], clock[0] = True, clock[0] + 10
+    svc.tick_recents()  # opened again 20 s after the build, nothing new: as it was
+    assert started == ['recents'] and tv == [1]  # but the TV page's rows are over a minute old now
+    svc.tv_rows_at = clock[0]
+    clock[0] += service.RECENTS_REFRESH
+    svc.tick_recents()  # a minute on: '5 min ago' moves on
+    assert started == ['recents', 'recents'] and tv == [1]
+    svc.recents_publishing = False
+    clock[0] += service.TV_REFRESH
+    svc.tick_recents()  # five minutes on, the TV page's rows again too
+    assert started == ['recents', 'recents', 'recents'] and tv == [1, 1]
+
+
+def test_the_layout_has_recents_rows():
+    props = sync.skin_layout([], {}, [], {})
+    assert [props['silo.recents.%d.title' % n] for n in (1, 2, 3)] == [
+        'Pick Up Where You Left Off', 'Channels', 'Places']
+    assert props['silo.recents.1.path'] == 'recents:continue' and props['silo.recents.4.path'] == ''
+    assert props['silo.recents.count'] == '3' and props['silo.recents.2.landscape'] == 'recents:channels'

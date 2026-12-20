@@ -63,8 +63,9 @@ def play_url(item_id):
     return '%s?mode=highlights&id=%s' % (PLUGIN, item_id)
 
 
-def play(item_id, server=None):
-    """Watch highlights: the kept file from its start, the Sports windows closed."""
+def play(item_id, server=None, start=0):
+    """Watch highlights: the kept file from its start (or start seconds in:
+    Recents' Resume), the Sports windows closed."""
     import xbmc
     import xbmcgui
     from . import multiview
@@ -82,10 +83,12 @@ def play(item_id, server=None):
     listitem.setPath(address)
     listitem.setMimeType('video/mp2t')
     listitem.setContentLookup(False)
+    if start > 0:
+        listitem.setProperty('StartOffset', '%.3f' % start)
     tag = listitem.getVideoInfoTag()
     tag.setTitle('%s: %s' % (item.get('title') or '', 'highlights' if item.get('kind') == 'highlights' else 'replay'))
     tag.setPlot('%s, %s' % (item.get('channel') or '', aired))
-    kodi.log('Highlights: playing %s (%s)' % (item.get('id'), item.get('channel')))
+    kodi.log('Highlights: playing %s (%s)%s' % (item.get('id'), item.get('channel'), ' from %d s' % start if start > 0 else ''))
     xbmc.Player().play(address, listitem)
     return True
 

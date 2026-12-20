@@ -273,6 +273,10 @@ def dismiss(service, query):
     return service.dismiss(query.get('type') or '', query.get('dbid') or '')
 
 
+def recents_remove(service, query):
+    return service.recents_remove(query.get('key') or '')
+
+
 def also_in(service, query):
     return {'collections': service.also_in(query.get('id') or '')}
 
@@ -472,7 +476,7 @@ COMMANDS = {
     'signed_in': signed_in, 'profile_switched': profile_switched, 'signout': signout, 'fresh_token': fresh_token,
     'sync': sync('sync'), 'fullsync': sync('fullsync'), 'reset': sync('reset'), 'top10': top10,
     'tint': tint, 'tracks': tracks, 'track_set': track_set, 'watchlist': watchlist, 'rate': rate, 'card': card, 'not_interested': not_interested,
-    'dismiss': dismiss, 'also_in': also_in, 'videos': videos, 'person': person,
+    'dismiss': dismiss, 'recents_remove': recents_remove, 'also_in': also_in, 'videos': videos, 'person': person,
     'subtitle_search': subtitle_search, 'subtitle_get': subtitle_get,
     'sections': sections, 'requests': request_cards, 'request_detail': request_detail, 'request': request,
     'episode_gaps': episode_gaps, 'season_request': season_request,

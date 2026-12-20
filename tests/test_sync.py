@@ -1255,8 +1255,9 @@ def test_time_left():
     assert mapping.time_left({}) == '' and mapping.time_left(None) == ''
 
 
-def test_dismiss_uses_silos_anchor_for_each_kind_of_card():
-    from resources.lib.silokodi import service as service_module
+def test_dismiss_uses_silos_anchor_for_each_kind_of_card(monkeypatch, tmp_path):
+    from resources.lib.silokodi import kodi, recents, service as service_module
+    monkeypatch.setattr(kodi, 'profile_dir', lambda: str(tmp_path))  # Recents keeps what's dismissed out too
 
     class Host(object):
         def __init__(self, cards):
@@ -1288,6 +1289,7 @@ def test_dismiss_uses_silos_anchor_for_each_kind_of_card():
     assert host.calls == [('continue_watching', 'episode-1', {'progress_updated_at': '2026-10-25T11:57:37.000Z'}),
                           ('next_up', 'episode-2', {'series_id': 'series-2'})]
     assert host.queued == ['homecards', 'homecards']
+    assert sorted(recents.load()['hidden']) == ['episode:7', 'episode:8']
     assert 'error' in dismiss(host, 'movie', '3') and 'error' in dismiss(host, 'episode', 'x')
 
 

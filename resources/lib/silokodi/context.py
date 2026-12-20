@@ -47,6 +47,12 @@ def home_menu():
         return
     if request_menu():
         return
+    remove = xbmc.getInfoLabel('ListItem.Property(home.recents.remove)')
+    if remove and xbmc.getInfoLabel('ListItem.Property(home.type)') == 'tv':
+        # Recents' catch-up, kept highlights and places (its Silo titles get their card menu).
+        if xbmcgui.Dialog().contextmenu([kodi.string(30318)]) == 0:
+            xbmc.executebuiltin('RunPlugin(%s)' % remove)
+        return
     kind = xbmc.getInfoLabel('ListItem.Property(home.type)')
     dbid = xbmc.getInfoLabel('ListItem.Property(home.dbid)')
     playcount = xbmc.getInfoLabel('ListItem.Property(home.playcount)')
