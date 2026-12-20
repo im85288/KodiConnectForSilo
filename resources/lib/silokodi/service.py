@@ -1891,7 +1891,8 @@ class Service(object):
             with self.cards_lock:
                 channel_list = recents.channel_cards(self.home_cards, TV_RECENT_ROW)
                 on_iplayer = recents.iplayer_cards(self.home_cards, data, played, TV_IPLAYER_ROW, now)
-            cards = recents.rows(data, silo, channel_list, now, kodi.get_property('house.sky'), on_iplayer)
+            cards = recents.rows(data, silo, channel_list, now, kodi.get_property('house.sky'), on_iplayer,
+                                recents.live_values())
             tvrows.add_tints(cards, tvrows.TINTS)  # a programme's picture colour, as the TV page's cards
             recents.plain_tints(cards)
             props = {}
