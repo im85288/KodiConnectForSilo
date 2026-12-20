@@ -295,6 +295,16 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.74.0 (2026-12-20)
+- **Direct paths** (Playback settings; see Direct paths above): for a Silo server away from the media (on a VPS,
+  say), Kodi plays a title's file itself from a network share or a folder on the device, found by swapping the
+  folder in the path Silo gives (up to three folder pairs), instead of streaming it from Silo. A file Kodi can't
+  open there streams as before. Needs a Silo account that sees file paths: the server's admin on its own profile,
+  or an account allowed to curate metadata. The place goes to Silo's progress sync every 10 seconds and at the
+  stop, so resume points and watched marks stay in step; a place Silo misses at the stop goes at the next play.
+  **Check direct paths** tries a few titles from each library and shows a Silo path no folder holds, or a file
+  Kodi couldn't open.
+
 ### v0.73.0 (2026-12-20)
 - **Stopping during a sync:** when Kodi stops the service while a sync scans Silo's catalog (an add-on update, Kodi
   restarting), the scan stops within moments: it checks every 100 titles (films, shows, episodes, the 4K titles to
