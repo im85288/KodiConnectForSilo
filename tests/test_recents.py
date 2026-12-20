@@ -572,6 +572,8 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
     sports = cards['sports']
     assert (sports['art.landscape'], sports['tv.logo'], sports['card.sub']) == (
         'team.jpg', 'crest.png', 'Next: Rovers v United')
+    idle = recents.place_preview('house', {}, dict(live, **{'house.grid.sub': '34.95p in · 14.55p out'}))
+    assert idle['line'] == 'Battery 82%'  # the grid idle: no rates
     assert recents.next_line('Live now', 'A 1 – 0 B') == 'Live: A 1 – 0 B' and recents.next_line('', '') == ''
     # nothing to show: as before, the icon on the sky
     plain = recents.place_card('youtube', {'when': NOW}, NOW, 'clear-night')

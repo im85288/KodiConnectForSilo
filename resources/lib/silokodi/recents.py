@@ -544,8 +544,10 @@ def place_preview(name, place, live, exists=os.path.exists):
         return {'art.landscape': video['thumb'], 'tv.icon': '', 'tv.logo': 'silo/youtube_mark.png',
                 'percent': str(percent) if 0 < percent < 100 else '', 'line': video.get('title') or ''}
     if name == 'house':
+        # The grid's line only while power flows ('Importing at 6.6p'): idle, it's both rates, too long here.
+        grid = live.get('house.grid.sub') or ''
         line = ' · '.join(p for p in ('Battery %s' % live['house.battery'] if live.get('house.battery') else '',
-                                      live.get('house.grid.sub') or '') if p)
+                                      grid if grid.startswith(('Importing', 'Exporting')) else '') if p)
         return {'place.kind': 'house', 'tv.icon': '', 'line': line}
     if name == 'cameras':
         try:
