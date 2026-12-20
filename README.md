@@ -128,8 +128,9 @@ the same properties.
   `.image`, for Skyline's Cameras page (window 1185) and doorbell panel (window 1196, `silokodi.cam.door.*`).
   See Cameras below.
 - **Multiview** (with Live TV from an IPTV playlist server that has it): `silokodi.mv.count`, `.shape`,
-  `.layout`, `.most`, `.sound`, `.live`, `.note` and `silokodi.mv.<n>.name` / `.now` / `.logo`, for Skyline's
-  Multiview page (window 1179). See Multiview below.
+  `.layout`, `.most`, `.sound`, `.live`, `.note` and `silokodi.mv.<n>.name` / `.now` / `.logo`, with a goal
+  in a tile's match as `silokodi.mv.<n>.goal` / `.goalscore` / `.goalnew`, for Skyline's Multiview page
+  (window 1179). See Multiview below.
 
 ## Cameras
 
@@ -159,7 +160,8 @@ tiles the channels into one picture, one provider connection a channel, and the 
 the sound mark over the tiles. The server needs:
 
 - `/multiview.json`: `{"tiles" (most channels), "layout" ("side" or "spotlight"), "audio" (0-based tile),
-  "chosen": [keys], "channels": [{"key", "name", "number", "now"}]}`;
+  "chosen": [keys], "channels": [{"key", "name", "number", "now", "started"}]}` (`now`: the programme's title,
+  `started`: its start, epoch seconds);
 - `/play/multiview.ts`: the picture, MPEG-TS over HTTP, 3840x2160 (Kodi plays it through
   inputstream.ffmpegdirect in timeshift mode, which carries it over a change of channels or layout);
 - `POST /multiview/set` (`keys`, `layout`, `audio`), `POST /multiview/audio` (`n`) and
@@ -170,6 +172,13 @@ the layout (Spotlight makes the tile you were on the big one). The sound follows
 Spotlight's small tiles makes it the big one; OK on the big tile, or any tile in Side by side, plays that channel
 full screen, once the server has let its connections go; Back returns to the page and the picture.
 Leaving the page stops the picture and frees the connections.
+
+A goal in the match on a tile you aren't listening to shows on that tile: its edge pulses and a strip along
+its foot names the scorer, the minute and the score, for 20 s, so you can move over for the replays. The add-on
+finds each tile's match in ESPN's day from the programme's title (both sides named), asks ESPN every 20 s while
+the picture is up, and holds each goal until it's in the picture: 48 s after ESPN's time for it, which is how far
+behind the author's provider runs (`BEHIND` in `tilegoals.py`). Football only; nothing for the tile you're
+hearing, nor for goals scored before the page opened.
 
 ## Settings
 

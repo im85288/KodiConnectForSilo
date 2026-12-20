@@ -31,7 +31,9 @@ remote playlist URL less its file (.../live.m3u), so there's no setting.
   (side2..side4, spot2..spot4), .layout (side or spotlight), .sound
   (the tile heard, from 1), .live (the picture is up), .note (what's happening,
   or why there's no picture), .full (a tile plays full screen: the Live TV
-  overlay has no Multiview button then), and silokodi.mv.<n>.name / .logo / .down.
+  overlay has no Multiview button then), and silokodi.mv.<n>.name / .logo / .down,
+  and a goal in a tile's match while another is heard (tilegoals.py: .goal,
+  .goalscore, .goalnew).
 
 The picture plays through inputstream.ffmpegdirect in timeshift mode, as the
 playlist's channels do: a change of channels, layout or Spotlight's big tile
@@ -49,6 +51,7 @@ import xbmcgui
 
 from . import kodi
 from .shown import Shown
+from .tilegoals import TileGoals
 
 PAGE = 1179              # Skyline's Multiview page
 MOST = 4                 # tiles at most (the server's MOST)
@@ -179,7 +182,8 @@ def tile_control(name, n):
 
 def tiles_of(status, kodi_channels):
     """The chosen channels in the picture's order: [{'key', 'name', 'now',
-    'channelid', 'logo'}] (channelid None for one Kodi doesn't have)."""
+    'started' (its programme's start: epoch seconds, 0 unknown), 'channelid',
+    'logo'}] (channelid None for one Kodi doesn't have)."""
     by_key = {c.get('key'): c for c in status.get('channels') or []}
     by_name = {c.get('label'): c for c in kodi_channels}
     out = []
@@ -189,6 +193,7 @@ def tiles_of(status, kodi_channels):
             continue
         mine = by_name.get(channel.get('name')) or {}
         out.append({'key': key, 'name': channel.get('name') or key, 'now': channel.get('now') or '',
+                    'started': int(channel.get('started') or 0),
                     'channelid': mine.get('channelid'), 'logo': mine.get('icon') or ''})
     return out[:MOST]
 
@@ -294,6 +299,7 @@ class Multiview(object):
         # A tile full screen (full()), till done(): Skyline's Live TV overlay hides its Multiview
         # button then (Back returns to the page). None at a start, whatever a last run left.
         kodi.clear_property('mv.full')
+        self.goals = TileGoals()  # a goal in a tile's match while another is heard (its strips cleared)
 
     # ----- the playlist server -----
 
@@ -386,7 +392,12 @@ class Multiview(object):
                     if time.time() - self.polled >= POLL_EVERY:
                         self.polled = time.time() + 60  # one at a time: poll() sets it when done
                         kodi.background('multiview-poll', self.poll)
+                    heard = kodi.get_property('mv.sound')
+                    self.goals.tick(self.tiles, int(heard) if heard.isdigit() else 0,
+                                    bool(kodi.get_property('mv.live')) and not kodi.get_property('mv.full'))
                 else:
+                    if was_open:
+                        self.goals.clear()
                     self.stray_picture()
                 was_open = is_open
             except Exception as error:  # never let it end the thread

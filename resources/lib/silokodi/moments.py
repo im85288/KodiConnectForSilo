@@ -109,10 +109,12 @@ def event(store, title, start, stop):
 
 def match_moments(summary):
     """ESPN's summary of a match as {'state' (pre, in, post), 'kickoff' (its
-    planned time), 'home_words', 'away_words', 'kick_off', 'second_half'
-    (when each began: epoch seconds, 0 not yet), 'goals': [{'at', 'minute',
-    'text' (scorer()), 'score' (after it)}]}. A goal ESPN gave no time counts
-    towards the score but isn't listed: it can't be played."""
+    planned time), 'home_words', 'away_words', 'home_abbr', 'away_abbr'
+    (ESPN's short names: "NEW"), 'kick_off', 'second_half' (when each
+    began: epoch seconds, 0 not yet), 'goals': [{'at', 'minute', 'text'
+    (scorer()), 'score' (after it), 'side' (home or away: the one it counts
+    for)}]}. A goal ESPN gave no time counts towards the score but isn't
+    listed: it can't be played."""
     from .matchcentre import timeline, wall_seconds
     from .sportshub import score_text, stamp_seconds, team_words
     competition = (((summary or {}).get('header') or {}).get('competitions') or [{}])[0]
@@ -121,6 +123,7 @@ def match_moments(summary):
     out = {'state': ((competition.get('status') or {}).get('type') or {}).get('state') or 'pre',
            'kickoff': stamp_seconds(competition.get('date')),
            'home_words': sorted(team_words(home)), 'away_words': sorted(team_words(away)),
+           'home_abbr': home.get('abbreviation') or '', 'away_abbr': away.get('abbreviation') or '',
            'kick_off': 0, 'second_half': 0, 'goals': []}
     key_events = summary.get('keyEvents') or []
     for found in key_events:
@@ -134,7 +137,7 @@ def match_moments(summary):
         scored[found['side']] += 1
         if found['at']:
             out['goals'].append({'at': found['at'], 'minute': found['minute'], 'text': scorer(found),
-                                 'score': score_text(scored['home'], scored['away'])})
+                                 'score': score_text(scored['home'], scored['away']), 'side': found['side']})
     return out
 
 
