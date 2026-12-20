@@ -423,6 +423,31 @@ def test_opening_recents_builds_it_and_the_tv_pages_channels(monkeypatch):
     assert started[2:] == ['recents-places', 'recents', 'recents'] and tv == [1, 1]
 
 
+def test_opening_recents_fills_its_places_pictures(monkeypatch):
+    from resources.lib.silokodi import sportshub
+    svc = service.Service.__new__(service.Service)
+    props, done = {}, []
+    monkeypatch.setattr(kodi, 'get_property', lambda key: props.get(key, ''))
+    monkeypatch.setattr(recents, 'load', lambda where=None: {'places': {'sports': {}, 'cameras': {}}})
+    monkeypatch.setattr(recents, 'refresh_youtube', lambda: done.append('youtube') or False)
+
+    class Cameras(object):
+        def kept_stills(self):
+            done.append('stills')
+            return False
+    svc.cameras = Cameras()
+
+    def publish(online=True):
+        done.append(('hub', online))
+        props['hub.backdrop'] = 'team.jpg'
+    monkeypatch.setattr(sportshub, 'publish', publish)
+    svc.fill_places()
+    assert done == ['youtube', 'stills', ('hub', False)] and svc.recents_due  # the Sports page's, from its cache
+    svc.recents_due, done[:] = False, []
+    svc.fill_places()  # its backdrop there now: not again
+    assert done == ['youtube', 'stills'] and not svc.recents_due
+
+
 def test_the_layout_has_recents_rows():
     props = sync.skin_layout([], {}, [], {})
     assert [props['silo.recents.%d.title' % n] for n in (1, 2, 3)] == [
