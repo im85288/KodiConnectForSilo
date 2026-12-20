@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Match highlights kept by the IPTV playlist server (dmb's iptv-playlist, its
-highlights.py): the team's highlights on Sky Sports Premier League ("PL: X v
-Y Hlts"), else TNT Sports' shorter replay, saved from the provider's catch-up
-after they air and kept once the catch-up has dropped them (it keeps 2 days).
-A finished match's centre offers them on its button (Watch highlights).
+"""Match highlights kept by the IPTV playlist server: the team's highlights on
+Sky Sports Premier League ("PL: X v Y Hlts"), else TNT Sports' shorter replay,
+saved from the provider's catch-up after they air and kept once the catch-up
+has dropped them (it keeps 2 days). A finished match's centre offers them on
+its button (Watch highlights).
 
 The server's /highlights.json lists them, newest first: [{'id', 'title'
 ("Brentford v Newcastle United"), 'start' (when it aired, epoch s),

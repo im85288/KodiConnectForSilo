@@ -2,12 +2,11 @@
 """Multiview: two to four TV channels at once, as Sky's Multiview, on
 Skyline's Multiview page (window PAGE: the TV page's Multiview button).
 
-Kodi plays one video at a time, so the IPTV playlist server makes one (the
-homelab's is the dmb repo's iptv-playlist/multiview.py): it tiles the chosen
-channels into one 3840x2160 picture, side by side or Spotlight (the first
-big, the others down its right), with one channel's sound, switched while it
-plays. Its address is the playlist's: IPTV Simple's remote playlist URL less
-its file (.../live.m3u), so there's no setting.
+Kodi plays one video at a time, so the IPTV playlist server makes one: it
+tiles the chosen channels into one 3840x2160 picture, side by side or
+Spotlight (the first big, the others down its right), with one channel's
+sound, switched while it plays. Its address is the playlist's: IPTV Simple's
+remote playlist URL less its file (.../live.m3u), so there's no setting.
 
 - The page plays the picture in its video window, the whole screen, and draws
   each channel's name and the focus over its tile. The sound follows the focus

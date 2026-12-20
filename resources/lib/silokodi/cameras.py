@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """Home cameras: Skyline's Cameras page and the doorbell panel.
 
-A camera server on the LAN (the Cameras server setting; the homelab's is the
-dmb repo's cameras/cameras.py) lists the cameras with their live addresses,
-makes a live grid of them all as one video (/grid.ts: Kodi plays one video at
-a time), keeps a still of each, and passes on the doorbell's rings.
+A camera server on the LAN (the Cameras server setting) lists the cameras with
+their live addresses, makes a live grid of them all as one video (/grid.ts:
+Kodi plays one video at a time), keeps a still of each, and passes on the
+doorbell's rings.
 
 - The cameras are Home properties for the skin: silokodi.cam.count, and
   silokodi.cam.<n>.id / .name / .image / .age for n = 1, 2...

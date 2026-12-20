@@ -2,7 +2,7 @@
 """The house at a glance (Skyline's Home page, window 1178): the house picture's solar, home and grid
 tiles with the way power flows, the battery, Predbat's plan, heating and hot water, the car, the weather
 and anything needing attention; the Cameras page's strip has the weather and the front door's lock. From
-the camera server's /home.json (dmb cameras/home.py, which reads Home Assistant; its token stays there).
+the camera server's /home.json (the server reads Home Assistant; its token stays there).
 
 The service asks every ACTIVE seconds while either page shows, else every IDLE (so the bar's button knows
 whether there is a page), and publishes the values as text (silokodi.house.*): the skin only shows them.
@@ -36,7 +36,7 @@ SKIES = {'sunny': 'clear', 'clear-night': 'clear', 'partlycloudy': 'partly', 'wi
          'windy-variant': 'partly', 'cloudy': 'cloudy', 'exceptional': 'cloudy', 'rainy': 'rain',
          'pouring': 'pouring', 'lightning': 'storm', 'lightning-rainy': 'storm', 'hail': 'storm',
          'snowy': 'snow', 'snowy-rainy': 'snow', 'fog': 'fog'}
-# Predbat's plan kinds (dmb home.py's kind_of), in Predbat's words.
+# Predbat's plan kinds as the camera server names them, in Predbat's words.
 KINDS = {'charge': 'Charge', 'hold': 'Hold', 'export': 'Export', 'demand': 'Demand'}
 SMALL = 0.05  # kW below which a flow counts as none
 HEAT_PUMP_ON = 50  # W the heat pump draws when it's running

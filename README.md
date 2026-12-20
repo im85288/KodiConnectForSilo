@@ -346,7 +346,7 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 - **Multiview:** OK on one of Spotlight's small tiles makes it the big one, with its sound and the focus; OK on
   the big tile (or any tile in Side by side) still plays that channel full screen. Before, a small tile became big
   only by focusing it and pressing Spotlight again, and only tile 2 could. "Changing…" shows only as long as the
-  server takes: with the playlist server's update (dmb), the sound and Side by side's order switch at once, and a
+  server takes: with the playlist server's update, the sound and Side by side's order switch at once, and a
   layout or a new big tile shows in under a second.
 
 ### v0.62.0 (2026-12-17)
