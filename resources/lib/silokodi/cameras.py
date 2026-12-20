@@ -90,6 +90,23 @@ def age_text(seconds):
     return '%dh' % (seconds // 3600)
 
 
+def clear_stills(folder):
+    """The stills a last run left in folder (KEPT prunes only the run's own, so
+    each Kodi start's stayed for good): removed as the add-on starts. How many."""
+    try:
+        names = [name for name in os.listdir(folder) if name.endswith('.jpg')]
+    except OSError:  # no folder yet
+        return 0
+    gone = 0
+    for name in names:
+        try:
+            os.remove(os.path.join(folder, name))
+            gone += 1
+        except OSError:
+            pass
+    return gone
+
+
 def server_address():
     return (kodi.setting('cameras_server') or '').strip().rstrip('/')
 
@@ -131,6 +148,9 @@ class Cameras(object):
         self.came_back = None      # what was playing before a camera from the panel: put back after
         self.grid_tries = []       # when the grid was started on this visit to the page
         self.folder = xbmcvfs.translatePath(FOLDER)
+        cleared = clear_stills(self.folder)
+        if cleared:
+            kodi.log('Cameras: %d stills from a last run removed' % cleared)
         # The list's properties (refresh_list's), set only when they change: the list is
         # asked for every 30 s while the page shows, and is nearly always the same.
         self.shown = Shown()

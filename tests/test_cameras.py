@@ -221,6 +221,16 @@ def test_recents_card_takes_the_kept_stills_once(cams, monkeypatch, tmp_path):
     assert not cams.kept_stills() and len(asked) == 2  # one on disk: not asked again
 
 
+def test_a_last_runs_stills_go_as_the_add_on_starts(tmp_path):
+    folder = tmp_path / 'silocam'
+    assert cameras.clear_stills(str(folder)) == 0  # no folder yet
+    folder.mkdir()
+    for name in ('front-door-1.jpg', 'garage-7.jpg', 'rear-3.jpg', 'notes.txt'):
+        (folder / name).write_bytes(b'x')
+    assert cameras.clear_stills(str(folder)) == 3
+    assert [p.name for p in folder.iterdir()] == ['notes.txt']
+
+
 def test_the_strip_under_the_grid(monkeypatch):
     import time
     monkeypatch.setattr(kodi, 'clock', lambda moment: time.strftime('%H:%M', time.localtime(moment)))
