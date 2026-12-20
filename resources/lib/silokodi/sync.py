@@ -39,6 +39,9 @@ BOX_SET_CHECKS = 400  # films a sync asks Silo about, at most
 BOX_SET_RECHECK = 24 * 3600  # seconds until a film is asked about again
 SEASON_BATCH = 50
 FETCH_WORKERS = 4
+# Silo's cards a scan reads between its checks for the service stopping
+# (scanning): each costs a lookup in the add-on's database.
+SCAN_CHECK = 100
 # Meta: the "library id:type" pairs whose labels were checked against a
 # title's best copy (relabel). Before 0.18.1 a title with a 1080p and a 4K
 # copy was written from the first one Silo listed, often the 1080p one.
@@ -332,8 +335,25 @@ class Syncer(object):
 
     def check_stop(self):
         self.wait_while_busy()
+        self.stop_if_asked()
+
+    def stop_if_asked(self):
+        """Stopped once the service is asked to stop: Kodi kills it 5 s
+        later, and the service closes the database after waiting 2 s for
+        the sync (WORKER_STOP_WAIT)."""
         if self.should_stop():
             raise Stopped()
+
+    def scanning(self, items):
+        """items (Silo's cards, read a page at a time) with a check for the
+        service stopping every SCAN_CHECK of them. A big library's scan runs
+        for many seconds before its first batch's check_stop: an update
+        during it had the database closed under the scan. No pause for
+        playback here, part-way through Silo's pages."""
+        for number, item in enumerate(items):
+            if number % SCAN_CHECK == 0:
+                self.stop_if_asked()
+            yield item
 
     def fetch_all(self, function, args):
         """Fetch in parallel, keeping order; a failed fetch yields None."""
@@ -518,7 +538,7 @@ class Syncer(object):
         # Read a page at a time and keep only ids and fingerprints: on a 2 GB
         # SHIELD every MB the sync holds is one Kodi lacks when a film starts.
         seen, fetch, states = set(), [], []
-        for card in self.client.catalog(library_id, 'movie'):
+        for card in self.scanning(self.client.catalog(library_id, 'movie')):
             content_id = card['content_id']
             seen.add(content_id)
             self.tints[content_id] = mapping.ambient_tint(card.get('poster_thumbhash') or '')
@@ -743,7 +763,7 @@ class Syncer(object):
         series_cards = list(self.client.catalog(library_id, 'series'))
         seen_series = set()
         changed_series = []
-        for card in series_cards:
+        for card in self.scanning(series_cards):
             series_id = card['content_id']
             seen_series.add(series_id)
             self.tints[series_id] = mapping.ambient_tint(card.get('poster_thumbhash') or '')
@@ -758,7 +778,7 @@ class Syncer(object):
         seen_episodes = set()
         states = []
         episodes = 0
-        for card in self.client.catalog(library_id, 'episode'):
+        for card in self.scanning(self.client.catalog(library_id, 'episode')):
             episodes += 1
             if card.get('series_id') not in seen_series:
                 continue
@@ -832,7 +852,7 @@ class Syncer(object):
             widths = dict(kodi.cursor.fetchall())
         found = set()
         try:
-            for content_id in self.client.ids_with_resolution(library_id, media_type, '2160p'):
+            for content_id in self.scanning(self.client.ids_with_resolution(library_id, media_type, '2160p')):
                 row = self.db.get(content_id)
                 if row and row['kodi_file_id'] and (widths.get(row['kodi_file_id']) or 0) < UHD_WIDTH:
                     found.add(content_id)
@@ -1195,7 +1215,7 @@ class Syncer(object):
         newest = None
         seen = undated = 0
         sources = {}
-        for entry in self.client.history():
+        for entry in self.scanning(self.client.history()):
             seen += 1
             watch = entry.get('watch') or {}
             stamp = watch.get('watched_at')

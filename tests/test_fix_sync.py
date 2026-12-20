@@ -42,6 +42,49 @@ def add_andor(silo):
     silo.add_show(series('series-2', 'Andor', tvdb_id='393189'), {1: [episode('series-2', 1, 1)]})
 
 
+# ----- the service stopping -----
+
+def test_a_scan_of_silos_cards_stops_part_way_once_the_service_is_stopping():
+    # A big library's scan ran on for seconds after Kodi asked the service to
+    # stop (its first check came with the first batch): the database was then
+    # closed under it, and the sync "crashed".
+    stopping, read, waited = [], [], []
+
+    def cards():
+        for number in range(10000):
+            read.append(number)
+            if number == 250:
+                stopping.append(True)  # Kodi asks the service to stop
+            yield {'content_id': 'c%d' % number}
+    syncer = Syncer(None, None, None, PORT, should_stop=lambda: bool(stopping),
+                    wait_while_busy=lambda: waited.append(True))
+    with pytest.raises(sync_module.Stopped):
+        for _ in syncer.scanning(cards()):
+            pass
+    assert 250 < len(read) <= 251 + sync_module.SCAN_CHECK
+    assert waited == []  # a scan doesn't pause for playback part-way through Silo's pages
+
+
+def test_a_stop_during_the_episode_scan_ends_the_sync_before_it_writes(syncer, silo, query, monkeypatch):
+    monkeypatch.setattr(sync_module, 'SCAN_CHECK', 1)
+    stopping = []
+    catalog = silo.catalog
+
+    def asked(library_id, media_type):
+        if media_type == 'episode':
+            stopping.append(True)  # Kodi asks the service to stop while the shows are scanned
+        return catalog(library_id, media_type)
+    silo.catalog = asked
+    logged = []
+    syncer.should_stop, syncer.log = lambda: bool(stopping), logged.append
+    with pytest.raises(sync_module.Stopped):
+        syncer.sync()
+    # Stopped in the scan: it never finished (its count of the library's titles), nothing was written.
+    assert not [line for line in logged if line.startswith('Library TV:')]
+    assert query('SELECT c00 FROM tvshow') == [] and listed(query) == []
+    assert ('season_episodes', 'series-1', 1) not in silo.calls
+
+
 # ----- seasons -----
 
 def test_a_season_whose_episode_came_first_is_recorded_once_and_keeps_its_row(syncer, silo, query):

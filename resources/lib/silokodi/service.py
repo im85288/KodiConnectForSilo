@@ -931,11 +931,17 @@ class Service(object):
                 return
             except SignedOut:
                 self.signed_out()
-            except (ApiError, requests.RequestException) as error:
-                kodi.log_warning('Task %s failed: %s' % (task, described(error)))
-                self.sync_failed(task, error)
             except Exception as error:
-                kodi.log_error('Task %s crashed: %s' % (task, error))
+                if self.monitor.abortRequested():
+                    # Kodi is stopping the service: a task still running
+                    # after WORKER_STOP_WAIT has the database closed under it.
+                    # Not a failed sync: it runs again at the next start.
+                    kodi.log('Task %s ended by the service stopping: %s' % (task, described(error)))
+                    return
+                if isinstance(error, (ApiError, requests.RequestException)):
+                    kodi.log_warning('Task %s failed: %s' % (task, described(error)))
+                else:
+                    kodi.log_error('Task %s crashed: %s' % (task, error))
                 self.sync_failed(task, error)
             if kind_of(task) in ('sync', 'fullsync', 'library'):
                 release_memory()

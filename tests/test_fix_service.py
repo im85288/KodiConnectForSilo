@@ -3,6 +3,7 @@
 of the cards per layout, the TV page's rows and the guide's restart row only
 while they show, state kept from growing, and a worker that survives an error."""
 import queue
+import sqlite3
 import threading
 import time
 
@@ -108,23 +109,45 @@ def test_the_worker_goes_on_after_a_failing_handler_or_refresh(monkeypatch):
     assert any('ZeroDivisionError' in line for line in logged)
 
 
-def test_the_worker_stops_after_a_failure_once_kodi_is_stopping(monkeypatch):
-    monkeypatch.setattr(kodi, 'log_error', lambda message: None)
-    stopping = []
+def test_the_worker_stops_quietly_when_the_stop_cuts_a_task_short(monkeypatch):
+    # An add-on update stopped the service mid-sync: 2 s later its database
+    # was closed under the sync, which logged "Task sync crashed", then a
+    # traceback as the failed-sync count read the closed database too.
+    errors, lines, failed, stopping = [], [], [], []
+    monkeypatch.setattr(kodi, 'log_error', errors.append)
+    monkeypatch.setattr(kodi, 'log_warning', errors.append)
+    monkeypatch.setattr(kodi, 'log', lines.append)
     service = bare_service(monitor=type('Monitor', (), {'abortRequested': lambda self: bool(stopping)})())
     service.syncer = type('Syncer', (), {'art_changed': set(), 'changed': False})()
 
     def do(task):
         stopping.append(True)
-        raise ValueError('bad answer')
-
-    def sync_failed(task, error):
-        raise IOError('database locked')
-    service.do, service.sync_failed = do, sync_failed
-    service.enqueue('progress')
+        raise sqlite3.ProgrammingError('Cannot operate on a closed database.')
+    service.do, service.sync_failed = do, lambda task, error: failed.append(task)
+    service.enqueue('sync')
     service.enqueue('recheck')
     service.work()  # returns: Kodi is stopping
-    assert service.tasks.qsize() == 1
+    assert service.tasks.qsize() == 1  # the next task is left
+    assert errors == [] and failed == []  # not a crash, nor a failed sync
+    assert lines == ['Task sync ended by the service stopping: Cannot operate on a closed database.']
+
+
+def test_a_failure_while_kodi_runs_on_is_still_a_failed_sync(monkeypatch):
+    errors, failed = [], []
+    monkeypatch.setattr(kodi, 'log_error', errors.append)
+    monkeypatch.setattr(kodi, 'log', lambda message: None)
+    service = bare_service(monitor=type('Monitor', (), {'abortRequested': lambda self: False})())
+    service.syncer = type('Syncer', (), {'art_changed': set(), 'changed': False})()
+
+    def do(task):
+        if task == 'sync':
+            raise ValueError('bad answer')
+        service.tasks.put((2, 10 ** 7, None))  # then stop
+    service.do, service.sync_failed = do, lambda task, error: failed.append((task, str(error)))
+    service.enqueue('sync')
+    service.enqueue('recheck')
+    service.work()
+    assert errors == ['Task sync crashed: bad answer'] and failed == [('sync', 'bad answer')]
 
 
 def test_forgetting_textures_takes_a_copy_of_a_set_still_growing(monkeypatch):
