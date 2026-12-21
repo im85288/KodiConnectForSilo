@@ -40,10 +40,10 @@ CARDS = 12
 # (HOME_HERO: its logo, age rating, quality badges and ratings).
 HOME_HERO = ('art.clearlogo', 'mpaa', 'badge1', 'badge2', 'badge3', 'dv', 'rating.imdb', 'rating.tmdb',
              'rating.rtcritic')
-# A place card's preview (place_preview), which Skyline draws by its kind:
-# 'house' (the Home page's house and its power flows, read live) or 'match'
-# (the two sides' badges and the score).
-PLACE_FIELDS = ('place.kind', 'place.badge1', 'place.badge2', 'place.score')
+# A place card's preview (place_preview), which Skyline draws by its kind: 'match' (the two sides' badges
+# and the score) on the card; and hero.kind 'house', the Home page's house, its car and its power flows (read
+# live) drawn as the hero's picture.
+PLACE_FIELDS = ('place.kind', 'place.badge1', 'place.badge2', 'place.score', 'hero.kind')
 CARD_FIELDS = ('type', 'dbid', 'dismiss', 'label', 'card.title', 'card.sub', 'card.wide_sub', 'hero.title', 'hero.meta',
                'hero.facts', 'hero.detail', 'plot', 'tint', 'percent', 'left', 'art.landscape', 'art.fanart',
                'tv.play', 'tv.logo', 'tv.recent', 'tv.tag', 'tv.icon', 'recents.verb', 'recents.start',
@@ -521,7 +521,8 @@ def place_preview(name, place, live, exists=os.path.exists):
         grid = live.get('house.grid.sub') or ''
         line = ' · '.join(p for p in ('Battery %s' % live['house.battery'] if live.get('house.battery') else '',
                                       grid if grid.startswith(('Importing', 'Exporting')) else '') if p)
-        return {'place.kind': 'house', 'tv.icon': '', 'tv.logo': '', 'line': line}
+        # The card keeps its icon on its colour; Skyline draws the house as the hero's picture.
+        return {'hero.kind': 'house', 'line': line}
     if name == 'cameras':
         try:
             count = int(live.get('cam.count') or 0)

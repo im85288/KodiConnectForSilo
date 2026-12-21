@@ -493,9 +493,10 @@ def test_places_on_their_own_colours_and_the_house(monkeypatch):
     assert (house['card.title'], house['tv.play']) == (
         'Home', 'plugin://plugin.video.kodiconnectforsilo/?mode=recents_open&place=house')
     assert cameras['art.landscape'] == house['art.landscape'] == ''  # no weather's sky any more
-    # with no stills yet, the cameras keep their icon; the house is drawn (its flows read live by Skyline)
-    assert (cameras['tv.icon'], house['tv.icon'], house['tv.logo'], house['place.kind']) == (
-        'silo/camera_icon.png', '', '', 'house')
+    # with no stills yet, the cameras keep their icon; the house its icon too, the hero drawing the house
+    # (its car and flows read live by Skyline)
+    assert (cameras['tv.icon'], house['tv.icon'], house['hero.kind'], house.get('place.kind')) == (
+        'silo/camera_icon.png', 'silo/house_icon.png', 'house', None)
     assert not cameras.get('art.fanart')
     recents.plain_tints(places)  # each keeps its own colour, the page's wash too
     assert [card['tint'] for card in places['places']] == ['FFA4692A', 'FF1C7F88']
@@ -583,8 +584,8 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
     assert (youtube['art.landscape'], youtube['tv.icon'], youtube['tint'], youtube['card.sub']) == (
         '', 'silo/youtube_mark.png', 'FFB0282C', 'just now')
     house = cards['house']
-    assert (house['place.kind'], house['art.landscape'], house['card.sub']) == (
-        'house', '', 'Battery 82% · Importing at 6.6p')
+    assert (house['hero.kind'], house['tv.icon'], house['art.landscape'], house['card.sub']) == (
+        'house', 'silo/house_icon.png', '', 'Battery 82% · Importing at 6.6p')
     # Cameras and Multiview: their icon on their colour, the hero's picture their first (a still on disk, a
     # channel's picture now)
     cameras, multiview = cards['cameras'], cards['multiview']
