@@ -493,8 +493,8 @@ def test_places_on_their_own_colours_and_the_house(monkeypatch):
     assert (house['card.title'], house['tv.play']) == (
         'Home', 'plugin://plugin.video.kodiconnectforsilo/?mode=recents_open&place=house')
     assert cameras['art.landscape'] == house['art.landscape'] == ''  # no weather's sky any more
-    # with no stills yet, the cameras keep their icon; the house its icon too, the hero drawing the house
-    # (its car and flows read live by Skyline)
+    # with no stills yet, the cameras keep their icon; the house its icon too, the hero showing the Home
+    # page's sky (read live by Skyline)
     assert (cameras['tv.icon'], house['tv.icon'], house['hero.kind'], house.get('place.kind')) == (
         'silo/camera_icon.png', 'silo/house_icon.png', 'house', None)
     assert not cameras.get('art.fanart')
