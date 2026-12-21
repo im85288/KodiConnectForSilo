@@ -78,6 +78,10 @@ NEWEST = {'method': 'lastplayed', 'order': 'descending'}
 # mv.last: Multiview's channels as the playlist server last had them (multiview.py).
 LIVE_KEYS = ('house.battery', 'house.grid.sub', 'house.door', 'cam.recent.ring', 'cam.count', 'hub.backdrop',
              'hub.next.heading', 'hub.next.title', 'mv.last') + tuple('cam.%d.image' % n for n in range(1, 5))
+# YouTube's place has its first recommended video behind the page (youtube_recommended), asked
+# for again as Recents opens once it's YOUTUBE_FRESH old.
+RECOMMENDED = 'plugin://plugin.video.youtube/special/recommendations/'
+YOUTUBE_FRESH = 1800
 
 # Places, the first showing counts (a match's centre opens over Sports):
 # name, when it shows, its card's title, icon (Skyline's media) and line.
@@ -368,7 +372,9 @@ class Tracker(object):
     def note_place(self, name, details, now):
         with LOCK:
             data = load(self.where)
-            data['places'][name] = dict(details, when=int(now))
+            # YouTube's video (refresh_youtube) stays: opening the place again doesn't change it.
+            kept = {key: value for key, value in (data['places'].get(name) or {}).items() if key == 'recommended'}
+            data['places'][name] = dict(kept, **details, when=int(now))
             save(data, self.where)
         self.changed = True
 
@@ -516,6 +522,10 @@ def place_preview(name, place, live, exists=os.path.exists):
     (place_card): what Skyline draws (PLACE_FIELDS, art.landscape, the
     hero's art.fanart, tv.logo) and 'line', the card's line under its title.
     {} when there's nothing to show (the place keeps its icon on its colour)."""
+    if name == 'youtube':
+        # The card keeps its mark on its red tile; the first recommended video is the hero's picture.
+        thumb = (place.get('recommended') or {}).get('thumb')
+        return {'art.fanart': thumb} if thumb else {}
     if name == 'house':
         # The grid's line only while power flows ('Importing at 6.6p'): idle, it's both rates, too long here.
         grid = live.get('house.grid.sub') or ''
@@ -586,6 +596,44 @@ def place_card(name, place, now, live=None):
     if line:
         card['card.sub'] = card['card.wide_sub'] = line
     return card
+
+
+def youtube_recommended():
+    """YouTube's first recommended video, as its TV screen's first row
+    (the YouTube add-on's Recommended shelf): {'title', 'thumb'}, or None.
+    Runs the add-on (about 4 s): from a background thread only."""
+    shelves = (kodi.jsonrpc('Files.GetDirectory', directory=RECOMMENDED, media='video',
+                            properties=['title', 'art'], limits={'start': 0, 'end': 2}) or {}).get('files') or []
+    for shelf in shelves:
+        videos = [shelf] if shelf.get('filetype') == 'file' else (
+            kodi.jsonrpc('Files.GetDirectory', directory=shelf.get('file') or '', media='video',
+                         properties=['title', 'art'], limits={'start': 0, 'end': 5}) or {}).get('files') or []
+        for video in videos:
+            art = video.get('art') or {}
+            thumb = art.get('landscape') or art.get('thumb')
+            if video.get('filetype') == 'file' and thumb:
+                return {'title': video.get('title') or video.get('label') or '', 'thumb': thumb}
+    return None
+
+
+def refresh_youtube(now=None, where=None, ask=youtube_recommended):
+    """YouTube's place's video (youtube_recommended), kept in its place and
+    asked for again once YOUTUBE_FRESH old (or tried that long ago): True
+    when its picture changed. Nothing while YouTube has no place yet."""
+    now = time.time() if now is None else now
+    place = load(where)['places'].get('youtube')
+    if not place or now - (place.get('recommended') or {}).get('at', 0) < YOUTUBE_FRESH:
+        return False
+    video = ask()
+    with LOCK:
+        data = load(where)
+        place = data['places'].get('youtube')
+        if not place:
+            return False
+        before = place.get('recommended') or {}
+        place['recommended'] = dict(video or before, at=int(now))  # none came: the last kept, tried again later
+        save(data, where)
+    return bool(video) and (video['title'], video['thumb']) != (before.get('title'), before.get('thumb'))
 
 
 def channel_cards(values, row=1, count=CARDS):
