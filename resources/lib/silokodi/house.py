@@ -11,7 +11,7 @@ import os
 import time
 
 from . import kodi
-from .dates import clock as at, day_and_time, time_or_day as day_time
+from .dates import clock as at, day_and_time, days_between, time_or_day as day_time
 
 PANEL = 1178
 CAMERAS_PAGE = 1185  # its strip shows the weather and the front door's lock: asked as often while it shows
@@ -136,12 +136,14 @@ def icon(condition, moment, weather):
 
 
 def car_line(car, now):
+    """The Car tile's line under the charge. It has one line of the tile's width (about 26 characters):
+    'Charging to 100% by 19:30', '201 mi · Not plugged in'."""
     status = (car.get('charging') or '').lower()
     distance = '%d mi' % car['range'] if car.get('range') is not None else ''
     if status == 'charging':
         state = 'Charging to %d%%' % car['target'] if car.get('target') else 'Charging'
         if car.get('ends'):
-            state += ' · done %s' % at(car['ends'])
+            state += (' by %s' if car.get('target') else ' · done %s') % at(car['ends'])
         return state
     if status.startswith('not') and (car.get('plug') or '').lower() in ('', 'ev disconnected'):
         state = 'Not plugged in'
@@ -254,7 +256,13 @@ def texts(values, server='', now=None):
         if car.get('updated'):
             out['car.age'] = 'Updated %s' % day_and_time(car['updated'], now)
         if car.get('locked') in ('locked', 'unlocked'):
-            out['car.age'] = ' · '.join(p for p in (car['locked'].capitalize(), out['car.age']) if p)
+            # Beside the lock, an older update is its day and time alone: 'Unlocked · yesterday 15:49' fits the
+            # tile's line, 'Unlocked · Updated yesterday 15:49' doesn't. Today's keeps the word ('Locked · 12:58'
+            # would read as when it was locked).
+            age = out['car.age']
+            if age and days_between(car['updated'], now):
+                age = day_and_time(car['updated'], now)
+            out['car.age'] = ' · '.join(p for p in (car['locked'].capitalize(), age) if p)
         if car.get('picture') and server:
             out['car.picture'] = server + car['picture']
     if values.get('plan'):

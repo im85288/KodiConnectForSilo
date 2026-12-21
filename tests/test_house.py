@@ -41,7 +41,22 @@ def test_charging_the_car_and_the_battery(monkeypatch):
                   car=dict(VALUES['car'], charging='charging', ends=NOW + 3600 * 14 - 16 * 60, plug='EV Connected'))
     out = house.texts(values, '', NOW)
     assert out['battery.sub'] == 'Charging 2.5 kW' and out['flow.grid'] == 'in'
-    assert out['car.sub'] == 'Charging to 100% · done 05:30' and out['car.picture'] == ''
+    assert out['car.sub'] == 'Charging to 100% by 05:30' and out['car.picture'] == ''
+    no_target = dict(values, car=dict(values['car'], target=None))
+    assert house.texts(no_target, '', NOW)['car.sub'] == 'Charging · done 05:30'
+
+
+def test_the_car_s_lines_fit_its_tile(monkeypatch):
+    """One line each, about 26 characters: the lock and an older update's day and time, or today's update."""
+    clock(monkeypatch)
+    for locked, updated, age in (('unlocked', NOW - 86400 + 3 * 60, 'Unlocked · yesterday 15:49'),
+                                 ('locked', NOW - 5 * 86400, 'Locked · 12 Dec'),
+                                 ('unlocked', NOW - 60 * 60, 'Unlocked · Updated 14:46'),
+                                 (None, NOW - 86400 + 3 * 60, 'Updated yesterday 15:49')):
+        out = house.texts(dict(VALUES, car=dict(VALUES['car'], locked=locked, updated=updated)), '', NOW)
+        assert out['car.age'] == age and len(age) <= 26
+    charging = dict(VALUES, car=dict(VALUES['car'], charging='charging', ends=NOW + 3600 * 14 - 16 * 60))
+    assert len(house.texts(charging, '', NOW)['car.sub']) <= 26
 
 
 def test_a_free_session_on_now_or_later(monkeypatch):
