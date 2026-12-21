@@ -241,6 +241,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.76.0 (2026-12-21)
+- **Recents' Places:** YouTube's card keeps its mark on its red tile, with the first video in YouTube's Recommended
+  shelf behind the page while it has focus (`art.fanart`), asked for as Recents opens and kept for half an hour.
+- Fixes and internal changes.
+
 ### v0.75.0 (2026-12-20)
 - **Recents' Places:** each place's card is its icon on a tile of the place's own colour (`tint`, which also tints
   the page behind it) instead of a plain one. The match centre's card shows both sides' badges and the score
