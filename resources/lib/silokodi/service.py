@@ -19,7 +19,7 @@ import xbmc
 import xbmcgui
 
 from . import catchup, jump, kodi, kodidb, mapping, migrate, tracks, upnext, keymap
-from . import bigart, cameras, channels, commands, customrows, house, display, errors, highlights, iplayer, liveprompts, multiview, notices, playeraudio, playersubs, recents, skinoptions, subtitlebrightness, theme, tvrows
+from . import bigart, cameras, channels, commands, customrows, house, display, errors, highlights, iplayer, liveprompts, multiview, notices, onshow, playeraudio, playersubs, recents, skinoptions, subtitlebrightness, theme, tvrows
 from .theme import ThemePlayer
 from . import api
 from .api import ApiError, SignedOut, SiloClient
@@ -474,6 +474,7 @@ class Service(object):
         self.cameras = cameras.Cameras(self.monitor)  # Skyline's Cameras page and doorbell panel
         self.multiview = multiview.Multiview(self.monitor)  # Skyline's Multiview page
         self.house = house.House()  # Skyline's Home panel and the screensaver's line (house.py)
+        self.on_show = onshow.OnShow()  # the screensaver waits while one of those pages is on show
         self.store = Store(kodi.profile_dir())
         self.client = SiloClient(self.store, self.version, xbmc.getInfoLabel('System.FriendlyName'))
         self.db = SyncDB(kodi.profile_dir())
@@ -642,6 +643,7 @@ class Service(object):
                 self.tick(ticks)
             except Exception as error:  # one bad second must not end the service
                 self.tick_failed(error)
+        self.on_show.release()
         kodi.log('Stopping KodiConnectForSilo')
         self.shut_down(worker)
 
@@ -709,6 +711,8 @@ class Service(object):
             self.remind_tv()
         if getattr(self, 'house', None):
             self.house.tick()
+        if getattr(self, 'on_show', None):
+            self.on_show.tick()
         self.publish_tv_title()  # the banner's picture as channels are browsed: each second
         # The overlay's previous / next channel cards: what's on them changes on its own.
         if ticks % 30 == 15 and (getattr(self, 'tv_playing', None) or ('', ''))[1]:

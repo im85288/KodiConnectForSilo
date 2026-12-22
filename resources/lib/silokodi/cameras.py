@@ -38,7 +38,7 @@ import xbmc
 import xbmcgui
 import xbmcvfs
 
-from . import dates, kodi
+from . import dates, kodi, onshow
 from .shown import Shown
 
 PAGE, PANEL = 1185, 1196         # Skyline's Cameras page and doorbell panel
@@ -52,7 +52,7 @@ STOP_GRACE = 15                  # seconds a camera has to start before a stop c
 GRID_RETRY = 5                   # seconds before the grid is tried again after it stopped by itself
 GRID_TRIES = 3                   # tries a page gets (the server down: its stills stay)
 RING_FRESH = 60                  # an older ring (missed while Kodi was off) is left alone
-PAGE_IDLE = 600                  # seconds with no key pressed before the page goes back to Home
+PAGE_IDLE = onshow.HOLD          # seconds with no key pressed before the page goes back to Home
 KEPT = 2                         # stills kept per camera: the one shown and the one under it
 FOLDER = 'special://temp/silocam/'
 RECENT_EVERY = 30                # seconds between asks for the strip while the page shows
