@@ -208,7 +208,7 @@ def request_status(card):
 
 # A row past a skin's inline ones (Skyline's first four on Home, Movies and
 # Series) is written as a playlist file instead. Inline cards are parsed as the
-# skin loads, and more slowly the more there are: on the Ugoos Kodi took 6 s
+# skin loads, and more slowly the more there are: on a TV box Kodi took 6 s
 # with four rows a page, 16 s with all 34. A playlist's #KODIPROP lines give
 # its items the same home.* properties, and Kodi lists it with no Python. With
 # no cost to the skin, it holds a row's every card (Silo's rows go up to 50).
@@ -285,8 +285,8 @@ def prune_row_files(folder, keep):
 
 # ----- the info page's rows -----
 # Its cast and Trailers & More rows as playlists, written as the page opens:
-# a list asking the plugin for them waited for Python to start (0.3 s on the
-# Ugoos) after the page had opened. Each item: (label, path, properties).
+# a list asking the plugin for them waited for Python to start (0.3 s on a
+# TV box) after the page had opened. Each item: (label, path, properties).
 
 INFO_FILES_FOR = 24 * 3600  # seconds an unused info page file is kept
 EMPTY = 'empty'  # an empty folder: an empty row (Kodi won't list an empty playlist)

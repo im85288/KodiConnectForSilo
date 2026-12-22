@@ -15,7 +15,7 @@ doorbell's rings.
   Back from it comes back to the page, and the grid starts again.
 - Under the grid, a strip of what happened lately (silokodi.cam.recent.ring /
   .sighting / .motion): the doorbell's last ring, the last person, vehicle,
-  animal or package Scrypted saw, and the last motion, from the server's list;
+  animal or package seen, and the last motion, from the server's list;
   asked again every RECENT_EVERY seconds while the page shows.
 - The service waits on the server's /events; a ring opens the doorbell panel
   (window PANEL: silokodi.cam.door.*) over whatever is on, for PANEL_SECONDS,

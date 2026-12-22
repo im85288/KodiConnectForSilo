@@ -459,7 +459,7 @@ msgid "My teams"
 msgstr ""
 
 msgctxt "#30222"
-msgid "Teams for Skyline's TV page, as the guide names them, separated by commas: Newcastle United, Newcastle Utd, Newcastle. A name followed by another word (Newcastle Jets) is a different team."
+msgid "Teams for Skyline's TV page, as the guide names them, separated by commas: Leeds United, Leeds Utd, Leeds. A name followed by another word (Leeds Rhinos) is a different team."
 msgstr ""
 
 msgctxt "#30223"

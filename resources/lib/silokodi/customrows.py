@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Custom menus' rows, kept ready: Skyline's custom pages (a Skin Shortcuts
 menu item with widgets, Stuff say) loaded each row from its path as the page
-opened, an add-on's list (1.4 s on the Ugoos, its Python started each time)
+opened, an add-on's list (1.4 s on a TV box, its Python started each time)
 or a network folder (a reconnect to the NAS, then its listing), one after
 another. The service lists every such row in the background (the menu's
 widgets, from Skin Shortcuts' properties file, and any row asked for),
@@ -41,7 +41,7 @@ def row_path(path):
     properties file keeps the placeholder, and the skin asks with it filled in
     (empty, or whatever the property says then). That made one row two (or more)
     rows here, each listed every REFRESH, its add-on's Python run each time (a
-    Favourites row twice, 2-3.4 s each, on the Ugoos). With the value emptied
+    Favourites row twice, 2-3.4 s each, on a TV box). With the value emptied
     they're one; the add-on is listed as the skin lists it today."""
     return RELOAD.sub(r'\1', path or '')
 

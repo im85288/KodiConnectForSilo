@@ -80,7 +80,7 @@ class SyncDB(object):
         connection.row_factory = sqlite3.Row
         if check:
             try:
-                result = connection.execute('PRAGMA quick_check').fetchone()[0]  # 0.04 s for 22 MB on a Ugoos
+                result = connection.execute('PRAGMA quick_check').fetchone()[0]  # 0.04 s for 22 MB on a TV box
             except sqlite3.DatabaseError:
                 connection.close()
                 raise

@@ -10,7 +10,7 @@ VALUES = {'updated': NOW,
           'battery': {'percent': 59.0, 'power': 1.29},
           'house': {'load': 1.29, 'solar': 0.0, 'grid': 0.0, 'rate': 34.9, 'cost_today': 295.0},
           'car': {'percent': 93.0, 'range': 201.0, 'charging': 'not_plugged', 'target': 100.0, 'ends': None,
-                  'power': 0.0, 'updated': NOW - 86400 + 3 * 60, 'zappi': 'Paused', 'plug': 'EV Disconnected',
+                  'power': 0.0, 'updated': NOW - 86400 + 3 * 60, 'charger': 'Paused', 'plug': 'EV Disconnected',
                   'picture': '/home/car.jpg'},
           'water': {'temp': 43.0, 'low': True, 'none': False},
           'weather': {'temp': 7.0, 'condition': 'cloudy', 'high': 7.0, 'low': 6.0},
@@ -76,7 +76,7 @@ PLAN = {'status': 'Demand', 'trend': -0.54, 'bill': {'today': 2.55, 'tomorrow': 
                    'export_rate': 19.9}]}
 
 
-def test_predbats_plan_on_the_page(monkeypatch):
+def test_the_plan_on_the_page(monkeypatch):
     clock(monkeypatch)
     values = dict(VALUES, plan=PLAN, energy={'export_rate': 13.97, 'battery_hours': 3.1, 'home': 29.3, 'solar': 2.3,
                                              'solar_forecast': 2.7, 'self_powered': 68.0, 'imported': 35.2,

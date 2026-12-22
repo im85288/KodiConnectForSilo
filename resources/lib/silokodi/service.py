@@ -91,7 +91,7 @@ def release_memory():
 PUBLISHED_PAGES = {'home': 20, 'movies': 20, 'series': 20, 'requests': 12}
 # Rows published per page: all a skin has slots for (Skyline's PAGE_ROWS), so
 # none loads through a plugin run. Home's past the fourth did, one at a time:
-# 8 s on the Ugoos after Kodi started and after every library change.
+# 8 s on a TV box after Kodi started and after every library change.
 PUBLISHED_ROWS = {'home': MAX_ROWS, 'movies': 8, 'series': 8, 'requests': 12}
 # Rows published as Home window properties, which a skin writes into its
 # rows (Skyline's PUBLISHED_ROWS): the rest are playlist files (rows.FILE_CARDS).
@@ -360,7 +360,7 @@ class Player(xbmc.Player):
             # place): on its own thread, as the worker may be busy with what
             # waited for playback to stop (a 6 s details check held it 7 s).
             # The other rows reload after it (note_refresh): together they took
-            # 3 s to show Continue Watching on the Ugoos, it alone about 1.
+            # 3 s to show Continue Watching on a TV box, it alone about 1.
             self.service.priority_cards = True
             kodi.background('cards', self.service.publish_home_cards_safely)
 
