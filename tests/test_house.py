@@ -163,6 +163,31 @@ def test_flows_the_other_way(monkeypatch):
     assert house.texts(values, '', NOW)['grid.sub'] == 'Importing at 34.9p'
 
 
+def test_the_numbers_pinned_to_the_house(monkeypatch):
+    clock(monkeypatch)
+    values = dict(VALUES, energy={'solar': 3.1, 'self_powered': 58.0},
+                  heating={'heat_pump': 863.0, 'heat': 3629.0})
+    out = house.texts(values, '', NOW)
+    assert (out['battery.power'], out['heat_pump'], out['car.plugged']) == ('1.3 kW', '0.9 kW', '')
+    assert out['today.line'] == 'Solar 3.1 kWh · 58% self-powered · £2.95'
+    other = dict(values, battery={'percent': 40, 'power': -2.5}, heating={'heat_pump': 6.0},
+                 car=dict(VALUES['car'], plug='EV Connected'), energy={'solar': 0.4},
+                 house=dict(VALUES['house'], cost_today=-45.0))
+    out = house.texts(other, '', NOW)
+    assert (out['battery.power'], out['heat_pump'], out['car.plugged']) == ('2.5 kW', 'Off', '1')
+    assert out['today.line'] == 'Solar 0.4 kWh · -£0.45'
+    idle = house.texts(dict(values, battery={'percent': 40, 'power': 0.02}, heating={}, house={}, energy={}), '', NOW)
+    assert (idle['battery.power'], idle['heat_pump'], idle['today.line']) == ('', '', '')
+
+
+def test_the_cable_follows_the_home_s_charger():
+    cases = ((('not_plugged', 'EV Disconnected'), False), (('charging', 'EV Disconnected'), False),  # charging elsewhere
+             (('not_plugged', 'EV Connected'), True), (('charging', 'Charging'), True), (('charging', None), True),
+             (('not_plugged', None), False), ((None, None), False))
+    for (charging, plug), wanted in cases:
+        assert house.plugged({'charging': charging, 'plug': plug}) is wanted, (charging, plug)
+
+
 def test_the_front_door_s_lock():
     assert house.door_line({'lock': 'locked', 'battery_low': False}) == 'Front door locked'
     assert house.door_line({'lock': 'unlocked', 'battery_low': True}) == 'Front door unlocked · battery low'

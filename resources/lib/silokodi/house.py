@@ -18,8 +18,9 @@ CAMERAS_PAGE = 1185  # its strip shows the weather and the front door's lock: as
 ACTIVE, IDLE = 30, 600
 TIMEOUT = 5
 # What Skyline shows (its build_house.py and the Cameras page's strip; house.on and house.error are ask()'s).
-FIELDS = ('battery', 'battery.sub', 'battery.level', 'outside', 'outside.sub', 'outside.line', 'outside.icon', 'sky',
-          'free', 'car', 'car.sub', 'car.age', 'car.picture', 'updated', 'plan.now', 'plan.now.kind', 'plan.now.sub',
+FIELDS = ('battery', 'battery.sub', 'battery.power', 'battery.level', 'outside', 'outside.sub', 'outside.line',
+          'outside.icon', 'sky', 'free', 'car', 'car.sub', 'car.age', 'car.picture', 'car.plugged', 'heat_pump',
+          'today.line', 'updated', 'plan.now', 'plan.now.kind', 'plan.now.sub',
           'plan.next', 'plan.next.kind', 'plan.next.sub', 'plan.next.sub2', 'plan.lowest', 'heating', 'heating.sub',
           'heating.sub2', 'alerts', 'solar', 'solar.sub', 'solar.sub2', 'home', 'home.sub', 'home.sub2', 'grid',
           'grid.sub', 'grid.sub2', 'door', 'door.ok', 'flow.solar', 'flow.battery', 'flow.grid', 'flow.heat', 'flow.car')
@@ -135,6 +136,12 @@ def icon(condition, moment, weather):
     return found or ''
 
 
+def plugged(car):
+    """Whether the home's charger is in the car: as the charger says (the car may be charging elsewhere), else the car."""
+    plug, status = (car.get('plug') or '').lower(), (car.get('charging') or '').lower()
+    return plug != 'ev disconnected' if plug else bool(status) and not status.startswith('not')
+
+
 def car_line(car, now):
     """The Car tile's line under the charge. It has one line of the tile's width (about 26 characters):
     'Charging to 100% by 19:30', '201 mi · Not plugged in'."""
@@ -152,6 +159,15 @@ def car_line(car, now):
     else:
         state = 'Plugged in'
     return ' · '.join(p for p in (distance, state) if p)
+
+
+def today_line(house, energy):
+    """Today so far: 'Solar 3.1 kWh · 58% self-powered · £2.76'."""
+    solar, own, cost = energy.get('solar'), energy.get('self_powered'), house.get('cost_today')
+    return ' · '.join(p for p in (
+        '' if solar is None else 'Solar %.1f kWh' % solar,
+        '' if own is None else '%d%% self-powered' % own,
+        '' if cost is None else '%s£%.2f' % ('-' if cost < 0 else '', abs(cost) / 100.0)) if p)
 
 
 DOOR_STATES = {'locked': 'locked', 'unlocked': 'unlocked', 'open': 'open', 'opening': 'opening',
@@ -203,6 +219,7 @@ def flows(out, values):
         out['grid.sub2'] = ' · '.join(p for p in ('Today £%.2f' % (house['cost_today'] / 100.0),
                                                    '%.1f kWh in' % energy['imported']
                                                    if energy.get('imported') is not None else '') if p)
+    out['today.line'] = today_line(house, energy)
     power = battery.get('power') or 0
     out['flow.battery'] = 'in' if power > SMALL else 'out' if power < -SMALL else ''
     out['flow.heat'] = 'in' if (heating.get('heat_pump') or 0) > HEAT_PUMP_ON else ''
@@ -222,6 +239,7 @@ def texts(values, server='', now=None):
         power = battery.get('power') or 0
         out['battery.sub'] = ('Discharging %s' % kw(power) if power > SMALL else
                               'Charging %s' % kw(-power) if power < -SMALL else 'Idle')
+        out['battery.power'] = kw(abs(power)) if abs(power) > SMALL else ''
         out['battery.level'] = str(int(battery['percent']))
     if energy.get('battery_hours') is not None and (battery.get('power') or 0) > SMALL:
         out['battery.sub'] = 'Out %s · %d h left' % (kw(battery['power']), round(energy['battery_hours']))
@@ -232,6 +250,8 @@ def texts(values, server='', now=None):
                                                               heating['heat'] / float(heating['heat_pump']))
         elif heating.get('heat_pump') is not None:
             out['heating.sub'] = 'Heat pump off'
+    if heating.get('heat_pump') is not None:
+        out['heat_pump'] = kw(heating['heat_pump'] / 1000.0) if heating['heat_pump'] > HEAT_PUMP_ON else 'Off'
     if water.get('temp') is not None:
         state = 'empty' if water.get('none') else 'low' if water.get('low') else 'hot'
         immersion = ' · immersion on' if (heating.get('immersion') or 0) > 50 else ''
@@ -253,6 +273,7 @@ def texts(values, server='', now=None):
     if car.get('percent') is not None:
         out['car'] = '%d%%' % car['percent']
         out['car.sub'] = car_line(car, now)
+        out['car.plugged'] = '1' if plugged(car) else ''
         if car.get('updated'):
             out['car.age'] = 'Updated %s' % day_and_time(car['updated'], now)
         if car.get('locked') in ('locked', 'unlocked'):
