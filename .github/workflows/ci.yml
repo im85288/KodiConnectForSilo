@@ -1,7 +1,9 @@
 name: CI
+# Once per commit: main takes only commits whose checks have passed on their branch, and a tag is put on one of those.
 on:
-- pull_request
-- push
+  pull_request:
+  push:
+    branches-ignore: [main]
 jobs:
   tests:
     name: Tests on Python ${{ matrix.python-version }}

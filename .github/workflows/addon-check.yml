@@ -1,12 +1,14 @@
 name: Kodi
+# Once per commit: main takes only commits whose checks have passed on their branch, and a tag is put on one of those.
 on:
-- pull_request
-- push
+  pull_request:
+  push:
+    branches-ignore: [main]
 jobs:
   addon-checker:
     name: Add-on checker (${{ matrix.kodi-branch }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 6  # normally under 1; the lists alone may take 2
     strategy:
       fail-fast: false
       matrix:
@@ -22,15 +24,16 @@ jobs:
     - name: Install kodi-addon-checker
       run: pip install kodi-addon-checker
     - name: Remove files not shipped in the add-on
-      run: awk '/export-ignore/ { print $1 }' .gitattributes | xargs rm -rf --
-      working-directory: plugin.video.kodiconnectforsilo
-    - name: Run kodi-addon-checker
-      # It once hung 10+ minutes (normally under 1.5): each try stops after 5, a hang gets one more try.
       run: |
-        for try in 1 2; do
-          timeout 300 kodi-addon-checker --branch=${{ matrix.kodi-branch }} plugin.video.kodiconnectforsilo/ && exit 0
-          status=$?
-          [ $status -eq 124 ] || exit $status
-          echo "::warning::kodi-addon-checker took over 5 minutes (try $try)"
-        done
-        exit 1
+        cp .github/addon_check.py ..
+        awk '/export-ignore/ { print $1 }' .gitattributes | xargs rm -rf --
+      working-directory: plugin.video.kodiconnectforsilo
+    # For when no mirror of Kodi's answers (addon_check.py).
+    - name: Kodi's add-on lists as last fetched
+      uses: actions/cache@v6
+      with:
+        path: kodi-lists
+        key: kodi-lists-${{ matrix.kodi-branch }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: kodi-lists-
+    - name: Run kodi-addon-checker
+      run: python3 addon_check.py ${{ matrix.kodi-branch }} plugin.video.kodiconnectforsilo/
