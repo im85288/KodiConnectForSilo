@@ -473,7 +473,7 @@ class Service(object):
         self.version = kodi.version()
         self.cameras = cameras.Cameras(self.monitor)  # Skyline's Cameras page and doorbell panel
         self.multiview = multiview.Multiview(self.monitor)  # Skyline's Multiview page
-        self.house = house.House()  # Skyline's Home panel and the screensaver's line (house.py)
+        self.house = house.House()  # Skyline's Home panel (house.py)
         self.on_show = onshow.OnShow()  # the screensaver waits while one of those pages is on show
         self.store = Store(kodi.profile_dir())
         self.client = SiloClient(self.store, self.version, xbmc.getInfoLabel('System.FriendlyName'))

@@ -24,12 +24,10 @@ def clock(monkeypatch):
 def test_the_panel_s_text(monkeypatch):
     clock(monkeypatch)
     out = house.texts(VALUES, 'http://cameras.example:8098', NOW)
-    assert (out['battery'], out['battery.sub']) == ('59%', 'Discharging 1.3 kW')
-    assert out['heating.sub2'] == 'Hot water 43° · low'
+    assert (out['battery'], out['battery.power'], out['battery.level']) == ('59%', '1.3 kW', '59')
     assert (out['outside'], out['outside.sub']) == ('7°', 'Cloudy · 7° / 6°')
     assert out['outside.line'] == '7° Cloudy'  # the Cameras page's strip
-    assert (out['car'], out['car.sub']) == ('93%', '201 mi · Not plugged in')
-    assert out['car.age'] == 'Updated yesterday 15:49'
+    assert (out['car'], out['car.plugged']) == ('93%', '')
     assert out['car.picture'] == 'http://cameras.example:8098/home/car.jpg'
     assert (out['free'], out['updated']) == ('None', '15:46')
 
@@ -40,23 +38,8 @@ def test_charging_the_car_and_the_battery(monkeypatch):
                   house=dict(VALUES['house'], grid=3.1),
                   car=dict(VALUES['car'], charging='charging', ends=NOW + 3600 * 14 - 16 * 60, plug='EV Connected'))
     out = house.texts(values, '', NOW)
-    assert out['battery.sub'] == 'Charging 2.5 kW' and out['flow.grid'] == 'in'
-    assert out['car.sub'] == 'Charging to 100% by 05:30' and out['car.picture'] == ''
-    no_target = dict(values, car=dict(values['car'], target=None))
-    assert house.texts(no_target, '', NOW)['car.sub'] == 'Charging · done 05:30'
-
-
-def test_the_car_s_lines_fit_its_tile(monkeypatch):
-    """One line each, about 26 characters: the lock and an older update's day and time, or today's update."""
-    clock(monkeypatch)
-    for locked, updated, age in (('unlocked', NOW - 86400 + 3 * 60, 'Unlocked · yesterday 15:49'),
-                                 ('locked', NOW - 5 * 86400, 'Locked · 12 Dec'),
-                                 ('unlocked', NOW - 60 * 60, 'Unlocked · Updated 14:46'),
-                                 (None, NOW - 86400 + 3 * 60, 'Updated yesterday 15:49')):
-        out = house.texts(dict(VALUES, car=dict(VALUES['car'], locked=locked, updated=updated)), '', NOW)
-        assert out['car.age'] == age and len(age) <= 26
-    charging = dict(VALUES, car=dict(VALUES['car'], charging='charging', ends=NOW + 3600 * 14 - 16 * 60))
-    assert len(house.texts(charging, '', NOW)['car.sub']) <= 26
+    assert (out['battery.power'], out['flow.battery'], out['flow.grid']) == ('2.5 kW', 'out', 'in')
+    assert (out['car.plugged'], out['flow.car'], out['car.picture']) == ('1', 'in', '')
 
 
 def test_a_free_session_on_now_or_later(monkeypatch):
@@ -103,10 +86,7 @@ def test_predbats_plan_on_the_page(monkeypatch):
     out = house.texts(values, '', NOW)
     assert (out['plan.now'], out['plan.now.kind'], out['plan.now.sub']) == ('Demand', 'demand', 'Falling · until 23:30')
     assert (out['plan.next'], out['plan.next.sub'], out['plan.next.sub2']) == ('Charge', '23:30 → 02:00', 'To 94% at 6.6p')
-    assert out['plan.lowest'] == 'Lowest 7% · Fri 23:30'
-    assert out['battery.sub'] == 'Out 1.3 kW · 3 h left' and out['battery.level'] == '59'
-    assert (out['heating'], out['heating.sub']) == ('2.0 kW', 'Heat pump 438 W · ×4.6')
-    assert out['heating.sub2'] == 'Hot water 43° · low' and out['alerts'] == 'Freezer door open'
+    assert (out['heat_pump'], out['alerts']) == ('0.4 kW', 'Freezer door open')
 
 
 def test_the_next_step_from_a_charge(monkeypatch):
@@ -142,10 +122,9 @@ def test_the_house_picture_s_tiles_and_flows(monkeypatch):
                                   'self_powered': 55.0, 'imported': 30.7, 'export_rate': 15.84},
                   heating={'heat_pump': 474.0, 'heat': 1991.0})
     out = house.texts(values, '', NOW)
-    assert (out['solar'], out['solar.sub'], out['solar.sub2']) == ('0.0 kW', 'Today 1.9 of 3.1 kWh', 'Tomorrow 1.3 kWh')
-    assert (out['home'], out['home.sub'], out['home.sub2']) == ('1.3 kW', 'Today 19.3 kWh', '55% self-powered')
-    assert (out['grid'], out['grid.sub'], out['grid.sub2']) == ('0.0 kW', '34.9p in · 15.84p out',
-                                                                 'Today £2.95 · 30.7 kWh in')
+    assert (out['solar'], out['home'], out['grid']) == ('0.0 kW', '1.3 kW', '0.0 kW')
+    assert out['grid.sub'] == '34.9p in · 15.84p out'
+    assert out['today.line'] == 'Solar 1.9 kWh · 55% self-powered · £2.95'
     # The battery runs the house and the heat pump is on; no sun, no grid, the car isn't charging.
     assert [out['flow.' + k] for k in ('solar', 'battery', 'grid', 'heat', 'car')] == ['', 'in', '', 'in', '']
 

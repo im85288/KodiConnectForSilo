@@ -11,19 +11,18 @@ import os
 import time
 
 from . import kodi
-from .dates import clock as at, day_and_time, days_between, time_or_day as day_time
+from .dates import clock as at, day_and_time, time_or_day as day_time
 
 PANEL = 1178
 CAMERAS_PAGE = 1185  # its strip shows the weather and the front door's lock: asked as often while it shows
 ACTIVE, IDLE = 30, 600
 TIMEOUT = 5
 # What Skyline shows (its build_house.py and the Cameras page's strip; house.on and house.error are ask()'s).
-FIELDS = ('battery', 'battery.sub', 'battery.power', 'battery.level', 'outside', 'outside.sub', 'outside.line',
-          'outside.icon', 'sky', 'free', 'car', 'car.sub', 'car.age', 'car.picture', 'car.plugged', 'heat_pump',
-          'today.line', 'updated', 'plan.now', 'plan.now.kind', 'plan.now.sub',
-          'plan.next', 'plan.next.kind', 'plan.next.sub', 'plan.next.sub2', 'plan.lowest', 'heating', 'heating.sub',
-          'heating.sub2', 'alerts', 'solar', 'solar.sub', 'solar.sub2', 'home', 'home.sub', 'home.sub2', 'grid',
-          'grid.sub', 'grid.sub2', 'door', 'door.ok', 'flow.solar', 'flow.battery', 'flow.grid', 'flow.heat', 'flow.car')
+FIELDS = ('battery', 'battery.power', 'battery.level', 'outside', 'outside.sub', 'outside.line', 'outside.icon', 'sky',
+          'free', 'car', 'car.picture', 'car.plugged', 'heat_pump', 'today.line', 'updated',
+          'plan.now', 'plan.now.kind', 'plan.now.sub', 'plan.next', 'plan.next.kind', 'plan.next.sub', 'plan.next.sub2',
+          'alerts', 'solar', 'home', 'grid', 'grid.sub', 'door', 'door.ok',
+          'flow.solar', 'flow.battery', 'flow.grid', 'flow.heat', 'flow.car')
 # The profile's folder of the plan's chart pictures, which earlier versions kept (Skyline 0.63 dropped the chart).
 OLD_CHARTS = 'house'
 # Home Assistant's conditions as the skin's weather icons (Kodi's weather codes: media/weather/small/N.png),
@@ -89,7 +88,7 @@ def step_detail(step):
 
 
 def plan_texts(out, plan, now):
-    """The plan's fields: the step now, the next one, the lowest point."""
+    """The plan's fields: the step now and the next one."""
     steps = plan.get('steps') or []
     if not steps:
         return
@@ -104,9 +103,6 @@ def plan_texts(out, plan, now):
         out['plan.next.sub2'] = step_detail(following)
     else:
         out['plan.next'], out['plan.next.kind'], out['plan.next.sub'] = 'Demand', 'demand', 'Nothing else planned'
-    lowest = plan.get('lowest')
-    if lowest:
-        out['plan.lowest'] = 'Lowest %d%% · %s' % (lowest['percent'], day_time(lowest['at'], now))
 
 
 def daytime(moment, sunrise, sunset):
@@ -142,25 +138,6 @@ def plugged(car):
     return plug != 'ev disconnected' if plug else bool(status) and not status.startswith('not')
 
 
-def car_line(car, now):
-    """The Car tile's line under the charge. It has one line of the tile's width (about 26 characters):
-    'Charging to 100% by 19:30', '201 mi · Not plugged in'."""
-    status = (car.get('charging') or '').lower()
-    distance = '%d mi' % car['range'] if car.get('range') is not None else ''
-    if status == 'charging':
-        state = 'Charging to %d%%' % car['target'] if car.get('target') else 'Charging'
-        if car.get('ends'):
-            state += (' by %s' if car.get('target') else ' · done %s') % at(car['ends'])
-        return state
-    if status.startswith('not') and (car.get('plug') or '').lower() in ('', 'ev disconnected'):
-        state = 'Not plugged in'
-    elif status in ('completed', 'charging_completed', 'complete') or (car.get('percent') or 0) >= (car.get('target') or 101):
-        state = 'Charged'
-    else:
-        state = 'Plugged in'
-    return ' · '.join(p for p in (distance, state) if p)
-
-
 def today_line(house, energy):
     """Today so far: 'Solar 3.1 kWh · 58% self-powered · £2.76'."""
     solar, own, cost = energy.get('solar'), energy.get('self_powered'), house.get('cost_today')
@@ -191,17 +168,8 @@ def flows(out, values):
     if house.get('solar') is not None:
         out['solar'] = kw(house['solar'])
         out['flow.solar'] = 'in' if house['solar'] > SMALL else ''
-    if energy.get('solar') is not None:
-        out['solar.sub'] = ('Today %.1f of %.1f kWh' % (energy['solar'], energy['solar_forecast'])
-                            if energy.get('solar_forecast') else 'Today %.1f kWh' % energy['solar'])
-    if energy.get('solar_tomorrow') is not None:
-        out['solar.sub2'] = 'Tomorrow %.1f kWh' % energy['solar_tomorrow']
     if house.get('load') is not None:
         out['home'] = kw(house['load'])
-    if energy.get('home') is not None:
-        out['home.sub'] = 'Today %.1f kWh' % energy['home']
-    if energy.get('self_powered') is not None:
-        out['home.sub2'] = '%d%% self-powered' % energy['self_powered']
     grid = house.get('grid')
     if grid is not None:
         out['grid'] = kw(abs(grid))
@@ -215,10 +183,6 @@ def flows(out, values):
         else:
             out['grid.sub'] = ' · '.join(p for p in ('%s in' % rate_in if rate_in else '',
                                                       '%s out' % rate_out if rate_out else '') if p)
-    if house.get('cost_today') is not None:
-        out['grid.sub2'] = ' · '.join(p for p in ('Today £%.2f' % (house['cost_today'] / 100.0),
-                                                   '%.1f kWh in' % energy['imported']
-                                                   if energy.get('imported') is not None else '') if p)
     out['today.line'] = today_line(house, energy)
     power = battery.get('power') or 0
     out['flow.battery'] = 'in' if power > SMALL else 'out' if power < -SMALL else ''
@@ -232,30 +196,14 @@ def texts(values, server='', now=None):
     now = now or time.time()
     out = dict.fromkeys(FIELDS, '')
     battery, car = values.get('battery') or {}, values.get('car') or {}
-    water, weather = values.get('water') or {}, values.get('weather') or {}
-    energy, heating = values.get('energy') or {}, values.get('heating') or {}
+    weather, heating = values.get('weather') or {}, values.get('heating') or {}
     if battery.get('percent') is not None:
         out['battery'] = '%d%%' % battery['percent']
         power = battery.get('power') or 0
-        out['battery.sub'] = ('Discharging %s' % kw(power) if power > SMALL else
-                              'Charging %s' % kw(-power) if power < -SMALL else 'Idle')
         out['battery.power'] = kw(abs(power)) if abs(power) > SMALL else ''
         out['battery.level'] = str(int(battery['percent']))
-    if energy.get('battery_hours') is not None and (battery.get('power') or 0) > SMALL:
-        out['battery.sub'] = 'Out %s · %d h left' % (kw(battery['power']), round(energy['battery_hours']))
-    if heating.get('heat') is not None:
-        out['heating'] = kw(heating['heat'] / 1000.0)
-        if heating.get('heat_pump'):
-            out['heating.sub'] = 'Heat pump %d W · ×%.1f' % (heating['heat_pump'],
-                                                              heating['heat'] / float(heating['heat_pump']))
-        elif heating.get('heat_pump') is not None:
-            out['heating.sub'] = 'Heat pump off'
     if heating.get('heat_pump') is not None:
         out['heat_pump'] = kw(heating['heat_pump'] / 1000.0) if heating['heat_pump'] > HEAT_PUMP_ON else 'Off'
-    if water.get('temp') is not None:
-        state = 'empty' if water.get('none') else 'low' if water.get('low') else 'hot'
-        immersion = ' · immersion on' if (heating.get('immersion') or 0) > 50 else ''
-        out['heating.sub2'] = 'Hot water %s · %s%s' % (degrees(water['temp']), state, immersion)
     if weather.get('temp') is not None:
         out['outside'] = degrees(weather['temp'])
         condition = CONDITIONS.get(weather.get('condition') or '', (weather.get('condition') or '').capitalize())
@@ -272,18 +220,7 @@ def texts(values, server='', now=None):
         out['free'] = 'None'
     if car.get('percent') is not None:
         out['car'] = '%d%%' % car['percent']
-        out['car.sub'] = car_line(car, now)
         out['car.plugged'] = '1' if plugged(car) else ''
-        if car.get('updated'):
-            out['car.age'] = 'Updated %s' % day_and_time(car['updated'], now)
-        if car.get('locked') in ('locked', 'unlocked'):
-            # Beside the lock, an older update is its day and time alone: 'Unlocked · yesterday 15:49' fits the
-            # tile's line, 'Unlocked · Updated yesterday 15:49' doesn't. Today's keeps the word ('Locked · 12:58'
-            # would read as when it was locked).
-            age = out['car.age']
-            if age and days_between(car['updated'], now):
-                age = day_and_time(car['updated'], now)
-            out['car.age'] = ' · '.join(p for p in (car['locked'].capitalize(), age) if p)
         if car.get('picture') and server:
             out['car.picture'] = server + car['picture']
     if values.get('plan'):

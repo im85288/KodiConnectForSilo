@@ -186,7 +186,8 @@ def test_the_home_page_publishes_only_what_skyline_shows(monkeypatch):
     out = house.texts(values, '', now)
     assert set(out) == set(house.FIELDS)
     gone = {'now', 'today', 'water', 'rates', 'bill', 'plan.steps', 'plan.on', 'power', 'energy', 'free.sub',
-            'heating.sub3', 't0', 'w0', 'wt0', 'plan.picture'}
+            'heating.sub3', 't0', 'w0', 'wt0', 'plan.picture', 'battery.sub', 'car.sub', 'car.age', 'plan.lowest',
+            'heating', 'heating.sub', 'heating.sub2', 'solar.sub', 'solar.sub2', 'home.sub', 'home.sub2', 'grid.sub2'}
     assert not gone & set(out)
     assert out['free'] == 'Fri 15:46' and out['plan.now'] == 'Demand'
 
