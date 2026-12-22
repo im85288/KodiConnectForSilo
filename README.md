@@ -241,6 +241,9 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.77.0 (2026-12-22)
+- Fixes and internal changes.
+
 ### v0.76.0 (2026-12-21)
 - **Recents' Places:** YouTube's card keeps its mark on its red tile, with the first video in YouTube's Recommended
   shelf behind the page while it has focus (`art.fanart`), asked for as Recents opens and kept for half an hour.
