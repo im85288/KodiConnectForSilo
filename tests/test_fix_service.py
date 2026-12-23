@@ -562,15 +562,65 @@ def ticking(monkeypatch, **screen):
     return service, screen, clock, run
 
 
-def test_the_guides_restart_row_is_built_off_the_main_loop_only_while_the_guide_is_open(monkeypatch):
+def restart_row(service, clock, cards=True):
+    """When the service builds the guide's restart row; each build finds cards, or none."""
+    published = []
+
+    def publish():
+        published.append(clock.now)
+        service.restart_shown = {'restart.1.title': 'Match of the Day' if cards else ''}
+        service.restart_publishing = False
+    service.publish_restart_cards = publish
+    return published
+
+
+def test_the_guides_restart_row_is_ready_before_the_guide_first_opens(monkeypatch):
+    # Built only while the guide was open, it had no cards as the guide first
+    # opened after a start, and Kodi can't focus an empty list: the guide
+    # opened on its channels instead, that once.
+    service, screen, clock, run = ticking(monkeypatch)
+    published = restart_row(service, clock)
+    run(1)
+    assert len(published) == 1  # at once, the guide closed
+    run(service_module.RESTART_AHEAD - 1)
+    assert len(published) == 1
+    run(1)
+    assert len(published) == 2  # then now and again, as programmes end
+    screen['playing'] = True
+    run(service_module.RESTART_AHEAD * 2)
+    assert len(published) == 2  # not during a film...
+    screen['playing'] = False
+    run(1)
+    assert len(published) == 3  # ...but as it ends
+
+
+def test_a_restart_row_without_cards_is_tried_again_soon_a_few_times(monkeypatch):
+    # Kodi may still be reading its channels and guide; with catch-up offline there never are any.
+    service, screen, clock, run = ticking(monkeypatch)
+    published = restart_row(service, clock, cards=False)
+    channels = service_module.xbmc.getCondVisibility
+    monkeypatch.setattr(service_module.xbmc, 'getCondVisibility', lambda condition: condition != 'PVR.HasTVChannels'
+                        and channels(condition))
+    run(30)
+    assert published == []  # Live TV not there yet: not a try
+    monkeypatch.setattr(service_module.xbmc, 'getCondVisibility', channels)
+    run(1 + service_module.RESTART_EVERY * (service_module.RESTART_TRIES - 1))
+    assert len(published) == service_module.RESTART_TRIES
+    run(service_module.RESTART_AHEAD - 1)
+    assert len(published) == service_module.RESTART_TRIES
+    run(1)
+    assert len(published) == service_module.RESTART_TRIES + 1
+
+
+def test_the_guides_restart_row_is_built_off_the_main_loop_each_minute_while_the_guide_is_open(monkeypatch):
     # Built on the main loop each minute, guide open or not: Kodi's callbacks
     # (a stop, a start) waited for what's on each catch-up channel.
     service, screen, clock, run = ticking(monkeypatch)
-    published = []
-    service.publish_restart_cards = lambda: (published.append(clock.now),
-                                             setattr(service, 'restart_publishing', False))
+    published = restart_row(service, clock)
+    run(1)
     run(300)
-    assert published == []  # the guide closed
+    assert len(published) == 1  # the guide closed
+    del published[:]
     screen['guide'] = True
     run(1)
     assert len(published) == 1  # as it opens

@@ -130,7 +130,9 @@ TV_IPLAYER_ROW = 1 + [key for key, _ in tvrows.ROWS].index('iplayer_continue')  
 SWITCHED_FOR = 20  # seconds Skyline may wait for Kodi's banner after a Live TV start (onPlayBackStarted)
 GUIDE_LOGO_EVERY = 0.1  # seconds between looks at the guide's focused channel (watch_guide_logo)...
 GUIDE_LOGO_IDLE = 0.5  # ...and for the guide opening, while it's closed
-RESTART_EVERY = 60  # seconds between the guide's restart rows while it's open
+RESTART_EVERY = 60  # seconds between the guide's restart rows while it's open...
+RESTART_AHEAD = 900  # ...and while it's closed, so it always has cards to open on (tick_restart_row)
+RESTART_TRIES = 5  # builds RESTART_EVERY apart until the first cards: Kodi may still be reading its guide
 TV_WATCHED_WAIT = 5  # seconds after a channel is watched before On now is rebuilt
 TV_NOTE_TRIES = 10  # seconds a channel gone full screen has for Kodi to say which it is (note_tv_watched)
 PLAYLIST_EVERY = 900  # seconds between reads of Live TV's playlist for its other screens (publish_playlist_facts)
@@ -465,6 +467,7 @@ class Service(object):
     playlist_reading, playlist_read_at = False, 0  # publish_playlist_facts
     restart_publishing, restart_published = False, 0  # publish_restart_cards_soon
     restart_shown = None  # the restart row's properties as last set
+    restart_tries = 0  # builds with the guide closed (tick_restart_row)
     tv_watching_seen = ('', False)  # tv_watching as the main loop last saw it
     tv_note_tries = 0  # seconds left to note the channel gone full screen as watched
 
@@ -717,11 +720,7 @@ class Service(object):
         # The overlay's previous / next channel cards: what's on them changes on its own.
         if ticks % 30 == 15 and (getattr(self, 'tv_playing', None) or ('', ''))[1]:
             self.publish_neighbours(self.tv_playing[1])
-        # The guide's restart row, at most a minute old while the guide is open:
-        # as it opens (unless built in the last minute), then each minute.
-        if time.time() - self.restart_published >= RESTART_EVERY \
-                and xbmc.getCondVisibility('Window.IsActive(tvguide)'):
-            self.publish_restart_cards_soon()
+        self.tick_restart_row()
         # A channel the TV page previewed, now watched full screen, counts as
         # watched: noted as it goes full screen (tv_watching), not every 2 s.
         if self.tv_watching != self.tv_watching_seen:
@@ -2111,6 +2110,25 @@ class Service(object):
             kodi.set_property('guide.logo', logo)
             kodi.set_property('guide.logo_for', name)
         return shown
+
+    def tick_restart_row(self):
+        """The guide's restart row, at most a minute old while the guide is open:
+        as it opens (unless built in the last minute), then each minute. And
+        ready before it opens: Skyline opens the guide on the row, and Kodi
+        gives a list focus only once it has cards, so built only while the
+        guide was open, the first opening after each start landed on the
+        channels instead. A build is about 0.1 s, on a thread of its own; none
+        during a film."""
+        age = time.time() - self.restart_published
+        if age < RESTART_EVERY:
+            return
+        if not xbmc.getCondVisibility('Window.IsActive(tvguide)'):
+            settled = (self.restart_shown or {}).get('restart.1.title') or self.restart_tries >= RESTART_TRIES
+            if (settled and age < RESTART_AHEAD) or not self.only_live_tv() \
+                    or not xbmc.getCondVisibility('PVR.HasTVChannels'):
+                return
+            self.restart_tries += 1
+        self.publish_restart_cards_soon()
 
     def publish_restart_cards_soon(self):
         """publish_restart_cards on a thread of its own: what's on each catch-up
