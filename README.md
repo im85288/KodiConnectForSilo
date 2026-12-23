@@ -241,6 +241,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.77.1 (2026-12-23)
+- **Restart what's on now:** Skyline's TV guide opens on the row the first time after Kodi starts too. The cards were
+  built only while the guide was open, so that once it had none and Kodi landed on the channels instead. They're
+  built once Kodi has its channels now, then every quarter hour while nothing but Live TV plays.
+
 ### v0.77.0 (2026-12-22)
 - Fixes and internal changes.
 
