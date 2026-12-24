@@ -33,7 +33,7 @@ def card_of(item):
     Like Silo's, cards carry watched state but no resume position."""
     keep = ('content_id', 'type', 'title', 'year', 'overview', 'genres', 'added_at', 'runtime',
             'duration_seconds', 'poster_url', 'backdrop_url', 'user_state', 'series_id', 'season_number',
-            'episode_number', 'rating_imdb', 'studios')
+            'episode_number', 'rating_imdb', 'studios', 'content_rating')
     return {key: copy.deepcopy(item[key]) for key in keep if key in item}
 
 

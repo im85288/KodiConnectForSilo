@@ -34,6 +34,8 @@ EPISODE_ART = (('still_url', 'thumb'),)
 WRITER_JOBS = ('writer', 'screenplay', 'story', 'novel', 'teleplay', 'author')
 # The fraction of seconds in an ISO 8601 time, before any zone offset.
 FRACTION = re.compile(r'T\d\d:\d\d:\d\d\.(\d+)')
+# An age rating written as France's are: -16, not for under 16s.
+UNDER_AGE = re.compile(r'-(\d{1,2})$')
 # Fields of a catalog card that change with viewing, not with the title itself.
 STATE_FIELDS = ('position_seconds', 'progress_updated_at', 'user_state', 'sort_metrics', 'user_data',
                 'badges', 'upcoming_event', 'search_diagnostics')
@@ -85,10 +87,18 @@ def unsigned(value):
     return value.split('?', 1)[0] if isinstance(value, str) else value
 
 
+def age_rating(value):
+    """A title's age rating as shown: France's -16 as 16+, any other as Silo has it."""
+    match = UNDER_AGE.match(value or '')
+    return match.group(1) + '+' if match else value
+
+
 def _hash(card, keys):
     data = {}
     for key in keys:
         value = card[key]
+        if key == 'content_rating':
+            value = age_rating(value)  # as written, so a title saved with -16 is written again
         if key.endswith(URL_FIELDS_SUFFIX):
             value = [unsigned(v) for v in value] if isinstance(value, list) else unsigned(value)
         data[key] = value
@@ -452,7 +462,7 @@ def movie_fields(item):
         'tagline': item.get('tagline') or '',
         'sorttitle': item.get('sort_title') or item.get('title') or '',
         'runtime': runtime_seconds(item),
-        'mpaa': item.get('content_rating') or '',
+        'mpaa': age_rating(item.get('content_rating')) or '',
         'genres': item.get('genres') or [],
         'studios': item.get('studios') or [],
         'countries': item.get('countries') or [],
@@ -470,7 +480,7 @@ def show_fields(item):
         'plot': item.get('overview') or '',
         'status': item.get('show_status') or '',
         'sorttitle': item.get('sort_title') or item.get('title') or '',
-        'mpaa': item.get('content_rating') or '',
+        'mpaa': age_rating(item.get('content_rating')) or '',
         'genres': item.get('genres') or [],
         'studios': item.get('networks') or item.get('studios') or [],
         'originaltitle': item.get('original_title') or item.get('title') or '',
@@ -1006,7 +1016,7 @@ def request_summary(detail):
     return {'title': detail.get('title') or '', 'requestable': bool(state.get('requestable')), 'reason': reason,
             'seasons': seasons, 'card': request_card(detail), 'cast': cast,
             'genres': list(detail.get('genres') or []), 'tagline': detail.get('tagline') or '',
-            'status': detail.get('status') or '', 'mpaa': detail.get('content_rating') or '',
+            'status': detail.get('status') or '', 'mpaa': age_rating(detail.get('content_rating')) or '',
             'runtime': int(detail.get('runtime') or 0),
             'studios': list(detail.get('networks') or detail.get('production_companies') or [])[:3],
             'directors': [director] if isinstance(director, str) and director else list(director or []),

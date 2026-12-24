@@ -201,6 +201,30 @@ def test_rows_saved_with_the_old_fingerprint_are_upgraded_not_rewritten(syncer, 
     assert all(syncer.db.get(cid)['fingerprint'] == mapping.fingerprint(card) for cid, card in cards.items())
 
 
+@pytest.mark.parametrize('silo_has, shown', [
+    ('-16', '16+'), ('-12', '12+'), ('TV-14', 'TV-14'), ('PG-13', 'PG-13'), ('16+', '16+'), ('16', '16'), ('', ''), (None, None)])
+def test_an_age_rating_with_a_minus_reads_as_that_age_and_over(silo_has, shown):
+    assert mapping.age_rating(silo_has) == shown
+    for fields in (mapping.show_fields, mapping.movie_fields, mapping.request_summary):
+        assert fields({'content_rating': silo_has})['mpaa'] == (shown or '')
+
+
+def test_a_show_saved_with_a_minus_rating_is_written_again_and_no_other(syncer, silo, query, monkeypatch):
+    silo.shows['series-1']['content_rating'] = '-16'
+    silo.movies['movie-1']['content_rating'] = 'PG-13'
+    with monkeypatch.context() as before:
+        before.setattr(mapping, 'age_rating', lambda value: value)
+        syncer.sync()
+    assert query('SELECT c13 FROM tvshow') == [('-16',)]
+    silo.calls = []
+    syncer.sync()
+    assert query('SELECT c13 FROM tvshow') == [('16+',)]
+    assert {c[1] for c in silo.calls if c[0] == 'item'} == {'series-1'}
+    silo.calls = []
+    assert syncer.sync() is False
+    assert [c for c in silo.calls if c[0] != 'catalog'] == []
+
+
 def test_a_new_episode_still_is_dropped_from_kodis_image_cache(syncer, silo):
     syncer.sync()
     syncer.art_changed = set()
