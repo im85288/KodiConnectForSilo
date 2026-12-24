@@ -281,18 +281,17 @@ class Player(xbmc.Player):
         self.service.multiview.stopped(failed=True)
         self.service.recents_stopped()
         kodi.clear_property(highlights.REEL_BACK)
+        self.reel_check(False)
         self._ended()
 
     def reel_check(self, ended):
-        """Goals in a row started from a match on now (highlights.play_goals):
-        a goal ended or was stopped; a moment later, the next, or the match live."""
-        if kodi.get_property(highlights.REEL_BACK):
+        """Goals in a row (highlights.play_goals): a goal ended or was stopped; a
+        moment later, the next, or its goals leave Kodi's queue and, started from
+        a match on now, the match is live again."""
+        if kodi.get_property(highlights.REEL_BACK) or highlights.reel_queue() is not None:
             self.service.later(highlights.REEL_WAIT, self.reel_after, ended)
 
     def reel_after(self, ended):
-        back = kodi.get_property(highlights.REEL_BACK)
-        if not back:
-            return
         try:
             playing = self.getPlayingFile() if self.isPlaying() else ''
         except RuntimeError:
@@ -300,8 +299,10 @@ class Player(xbmc.Player):
         step = highlights.reel_next(ended, playing)
         if step == 'wait':
             return
+        highlights.clear_reel(playing)
+        back = kodi.get_property(highlights.REEL_BACK)
         kodi.clear_property(highlights.REEL_BACK)
-        if step == 'live':
+        if back and step == 'live':
             from . import moments
             kodi.log('Goals: the last goal played: channel %s live again' % back)
             moments.play_live(back)

@@ -168,6 +168,27 @@ def is_goal(path):
     return '/highlights/' in (path or '') and '-goal-' in (path or '')
 
 
+def reel_queue():
+    """Kodi's video queue if it holds the reel's goals and nothing else, else None."""
+    import xbmc
+    queue = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
+    try:
+        size = queue.size()
+        return queue if size and all(is_goal(queue[n].getPath()) for n in range(size)) else None
+    except RuntimeError:  # the queue changed as it was read
+        return None
+
+
+def clear_reel(playing):
+    """The reel is over, or something else plays (playing): its goals out of
+    Kodi's queue. Kodi keeps them there, and a skin then offers the queue's next
+    with whatever plays afterwards. A place in the queue with nothing playing is
+    the next goal still loading: Kodi gives its place up when the last ends."""
+    queue = reel_queue()
+    if queue is not None and (playing or queue.getposition() < 0):
+        queue.clear()
+
+
 def reel_next(ended, playing):
     """REEL_WAIT s after a goal of the reel ended (ended) or was stopped, with
     playing (the address Kodi plays, '' for nothing): 'wait' (the next goal

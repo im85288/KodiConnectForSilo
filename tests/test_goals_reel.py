@@ -3,6 +3,8 @@
 after another from the match centre or the options panel, then the match live again."""
 import json
 
+import pytest
+
 from resources.lib.silokodi import highlights, matchcentre, options, service
 
 from test_highlights import ListItem, Reply
@@ -35,13 +37,33 @@ def test_the_servers_goals(monkeypatch):
 
 class PlayList(object):
     def __init__(self, kind):
-        self.kind, self.items = kind, []
+        self.kind, self.items, self.position = kind, [], -1
 
     def clear(self):
         self.items[:] = []
 
     def add(self, address, item):
         self.items.append((address, item))
+
+    def size(self):
+        return len(self.items)
+
+    def getposition(self):
+        return self.position
+
+    def __getitem__(self, n):
+        address = self.items[n][0]
+        return type('Item', (), {'getPath': lambda self: address})()
+
+
+@pytest.fixture(autouse=True)
+def queue(monkeypatch):
+    """Kodi's video queue, empty."""
+    import xbmc
+    queue = PlayList(1)
+    monkeypatch.setattr(xbmc, 'PLAYLIST_VIDEO', 1, raising=False)
+    monkeypatch.setattr(xbmc, 'PlayList', lambda kind: queue, raising=False)
+    return queue
 
 
 def test_play_them_one_after_another(monkeypatch):
@@ -130,6 +152,63 @@ def test_stopped_stays_stopped(monkeypatch):
     player.isPlaying = lambda: False
     player.reel_after(False)
     assert live == [] and props == {}
+
+
+GOAL = SERVER + '/highlights/%s-goal-%%d.ts' % MATCH
+
+
+@pytest.mark.parametrize('ended', [True, False])
+def test_the_goals_leave_kodis_queue_once_they_are_over(monkeypatch, queue, ended):
+    """A finished match's goals (no channel to go back to), played or stopped."""
+    monkeypatch.setattr(service.kodi, 'get_property', lambda key: '')
+    monkeypatch.setattr(service.kodi, 'clear_property', lambda key: None)
+    for n in (1, 2):
+        queue.add(GOAL % n, None)
+    queue.position = 1
+    fake, playing = FakeService(), [GOAL % 2]
+    player = service.Player(fake)
+    player.isPlaying = lambda: bool(playing[0])
+    player.getPlayingFile = lambda: playing[0]
+    player.reel_check(ended)
+    (delay, func, args), = fake.timers
+    func(*args)
+    assert queue.size() == 2  # the next goal's on
+    playing[0] = ''
+    func(*args)
+    assert queue.size() == 2  # or still loading
+    queue.position = -1
+    func(*args)
+    assert queue.size() == 0
+    fake.timers[:] = []
+    player.reel_check(ended)
+    assert fake.timers == []
+
+
+def test_something_else_started_over_a_goal_empties_the_queue(queue):
+    queue.add(GOAL % 1, None)
+    queue.position = 0
+    highlights.clear_reel('plugin://plugin.video.example/?id=1')
+    assert queue.size() == 0
+
+
+def test_a_queue_that_changes_as_it_is_read_counts_as_none(monkeypatch, queue):
+    queue.add(GOAL % 1, None)
+
+    def gone(self, n):
+        raise RuntimeError('out of range')
+    monkeypatch.setattr(PlayList, '__getitem__', gone)
+    assert highlights.reel_queue() is None
+
+
+@pytest.mark.parametrize('others', [['plugin://plugin.video.example/?id=1'], [GOAL % 1, 'plugin://plugin.video.example/?id=1']])
+def test_a_queue_with_anything_else_in_it_is_left_alone(monkeypatch, queue, others):
+    monkeypatch.setattr(service.kodi, 'get_property', lambda key: '')
+    for address in others:
+        queue.add(address, None)
+    fake = FakeService()
+    service.Player(fake).reel_check(True)
+    highlights.clear_reel('')
+    assert fake.timers == [] and queue.size() == len(others)
 
 
 def centre(monkeypatch, **values):
