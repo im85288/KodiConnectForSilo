@@ -241,6 +241,9 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.78.1 (2026-12-26)
+- Fixes and internal changes.
+
 ### v0.78.0 (2026-12-26)
 - **Match centre** (Skyline 0.72.0): each side's scorers and sendings-off for its header (`silokodi.mc.home_scorers.1`
   and `.2`, `home_reds`), the clubs' colours from ESPN (`home_colour`, and `home_ink` for the numbers on it; the away

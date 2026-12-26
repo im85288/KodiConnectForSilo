@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.78.0" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.78.1" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,7 +36,9 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.78.0: The match centre names each side's scorers and who was sent off, and its lineups show each player's goals and card, who came on for them, and the clubs' colours. The Sports page's On TV shows a match once however its channels spell it, with its score and minute, and offers the channels when it's on several. Fixtures say Tonight or Tomorrow and name the channel. Fixes and internal changes.
+    <news>0.78.1: Fixes and internal changes.
+
+0.78.0: The match centre names each side's scorers and who was sent off, and its lineups show each player's goals and card, who came on for them, and the clubs' colours. The Sports page's On TV shows a match once however its channels spell it, with its score and minute, and offers the channels when it's on several. Fixtures say Tonight or Tomorrow and name the channel. Fixes and internal changes.
 
 0.77.3: Fixes and internal changes.
 
