@@ -115,7 +115,7 @@ def match_moments(summary):
     (ESPN's short names: "NEW"), 'kick_off', 'second_half' (when each
     began: epoch seconds, 0 not yet), 'goals': [{'at', 'minute', 'text'
     (scorer()), 'score' (after it), 'side' (home or away: the one it counts
-    for)}], 'scored' (how many it lists, those without a time too)}. A goal
+    for), 'nth' (of that side's goals, from 1)}], 'scored' (how many it lists, those without a time too)}. A goal
     ESPN gave no time counts towards the score but isn't listed: it can't be
     played."""
     from .matchcentre import timeline, wall_seconds
@@ -140,7 +140,8 @@ def match_moments(summary):
         scored[found['side']] += 1
         if found['at']:
             out['goals'].append({'at': found['at'], 'minute': found['minute'], 'text': scorer(found),
-                                 'score': score_text(scored['home'], scored['away']), 'side': found['side']})
+                                 'score': score_text(scored['home'], scored['away']), 'side': found['side'],
+                                 'nth': scored[found['side']]})
     out['scored'] = scored['home'] + scored['away']
     return out
 
@@ -176,7 +177,7 @@ def board_goals(scoreboard, match):
         who = ((detail.get('athletesInvolved') or [{}])[0].get('displayName')) or ''
         text = who + (' (own goal)' if detail.get('ownGoal') else ' (penalty)' if detail.get('penaltyKick') else '')
         goals.append({'at': at, 'minute': minute, 'text': scorer({'who': who, 'text': text}) or 'Goal',
-                      'score': score_text(scored['home'], scored['away']), 'side': side})
+                      'score': score_text(scored['home'], scored['away']), 'side': side, 'nth': scored[side]})
     return goals
 
 

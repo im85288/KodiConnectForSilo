@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from resources.lib.silokodi import kodi, moments, multiview, sportshub, tilegoals
+from resources.lib.silokodi import bbcgoals, kodi, moments, multiview, sportshub, tilegoals
 from resources.lib.silokodi.sportshub import score_text
 
 UTC = lambda *parts: calendar.timegm(parts + (0,) * (6 - len(parts)))  # noqa: E731
@@ -62,11 +62,31 @@ def halves(answer):
     return answer
 
 
-def espn(monkeypatch, boards, summaries):
-    """ESPN's next answers; what was asked for, in order."""
-    asked, boards, summaries = [], iter(boards), iter(summaries)
+LEAGUE = 'urn:bbc:sportsdata:football:tournament:premier-league'
+
+
+def bbc(*goals, **match):
+    """The BBC's scores: Forest v Everton (match: other fields of it), with goals (minute, side, who, kind)."""
+    def actions(side):
+        return [{'playerName': 'A. Defender', 'actionType': 'card',
+                 'actions': [{'type': 'Red Card', 'timeLabel': {'value': "9'"}}]}] + [
+            {'playerName': who, 'actionType': 'goal', 'actions': [{'type': kind, 'timeLabel': {'value': minute}}]}
+            for minute, theirs, who, kind in goals if theirs == side]
+    event = dict({'id': 's-1', 'startDateTime': stamp(KICK_OFF - 30), 'tournament': {'urn': LEAGUE},
+                  'home': {'fullName': 'Nottingham Forest', 'shortName': 'Nottm Forest', 'actions': actions('home')},
+                  'away': {'fullName': 'Everton', 'shortName': 'Everton', 'actions': actions('away')}}, **match)
+    other = {'id': 's-2', 'startDateTime': stamp(KICK_OFF - 30), 'home': {'fullName': 'Sunderland'},
+             'away': {'fullName': 'Crystal Palace'}}
+    return {'eventGroups': [{'secondaryGroups': [{'events': [other]}, {'events': [event]}]}, {'secondaryGroups': None}]}
+
+
+def espn(monkeypatch, boards, summaries, scores=None):
+    """ESPN's next answers (and the BBC's, if any); what ESPN was asked for, in order."""
+    asked, boards, summaries, scores = [], iter(boards), iter(summaries), iter(scores or [])
 
     def fetch(url, **params):
+        if 'urn' in params:
+            return next(scores, None)
         asked.append('summary' if params else 'board')
         assert params == {'event': '401'} if params else url.endswith('/scoreboard/401')
         return next(summaries if params else boards)
@@ -225,7 +245,7 @@ def test_a_goal_the_scoreboard_lists_first_shows_once(props, monkeypatch):
     waiting, = goals.pending
     assert waiting['due'] == OPENER[0] - 1 + tilegoals.BEHIND  # not before it's in the picture
     assert waiting['goal'] == {'at': OPENER[0] - 1, 'minute': "20'", 'text': 'Hudson-Odoi', 'side': 'home',
-                               'score': score_text(1, 0)}
+                               'score': score_text(1, 0), 'nth': 1}
     assert tilegoals.score_line(waiting['match'], waiting['goal']) == '[B]NFO[/B]  %s  EVE' % score_text(1, 0)
     # The summary lists it too, its time a second off: the same goal.
     goals.look([FOREST], OPENER[0] - 10 + tilegoals.LIST_EVERY)
@@ -267,6 +287,210 @@ def test_the_scoreboards_goals():
     assert moments.board_goals({'events': [board()]}, match) == []
     assert moments.board_goals(None, match) is None and moments.board_goals({}, match) is None
     assert moments.board_goals(board((3000, "51'", '368', 'Beto', {})), {'kick_off': 1000})[0]['at'] == 0
+
+
+MATCH = moments.match_moments(halves(summary()))
+FIRST, SECOND = ("21'", 'home', 'C. Hudson-Odoi', 'Goal'), ("61'", 'away', 'I. Ndiaye', 'Penalty')
+
+
+def test_the_bbcs_goals():
+    found = bbcgoals.goals_of(entry(bbc(
+        ("90'+4", 'home', 'M. Gibbs-White', 'Goal'), ("45'+2", 'home', 'V. Mykolenko', 'Own Goal'), SECOND,
+        ("96'", 'away', 'Beto', 'Goal'))), MATCH)
+    assert [(g['minute'], g['text'], g['side'], g['nth'], g['score']) for g in found] == [
+        ("45'+2'", 'Mykolenko (og)', 'home', 1, score_text(1, 0)), ("61'", 'Ndiaye (pen)', 'away', 1, score_text(1, 1)),
+        ("90'+4'", 'Gibbs-White', 'home', 2, score_text(2, 1)), ("96'", 'Beto', 'away', 2, score_text(2, 2))]
+    # The latest each can have gone in: its minute's end ("61'" is 60:00 to 60:59); not known for extra time's.
+    assert [g['at'] for g in found] == [KICK_OFF + 47 * 60 + bbcgoals.SPARE, SECOND_HALF + 16 * 60 + bbcgoals.SPARE,
+                                          SECOND_HALF + 49 * 60 + bbcgoals.SPARE, 0]
+    assert bbcgoals.minute_over("61'", dict(MATCH, second_half=0)) == 0
+
+
+def events_of(answer):
+    return [e for group in answer['eventGroups'] for part in group['secondaryGroups'] or [] for e in part['events']]
+
+
+def entry(answer):
+    return bbcgoals.find(events_of(answer), MATCH)
+
+
+def test_the_bbcs_match_is_the_one_with_both_sides_and_its_kick_off():
+    assert entry(bbc())['id'] == 's-1' and bbcgoals.goals_of(entry(bbc()), MATCH) == []
+    assert bbcgoals.find(events_of(bbc()) * 2, MATCH)['id'] == 's-1'  # in two of its lists: one match
+    assert entry(bbc(startDateTime=stamp(KICK_OFF + 5 * 3600))) is None  # another day's, or the women's
+    assert entry(bbc(away={'fullName': 'Everton Lookalikes'}, home={'fullName': 'Leeds'})) is None
+    assert bbcgoals.find(events_of(bbc()) + events_of(bbc(id='s-9')), MATCH) is None  # which one?
+    assert bbcgoals.find(None, MATCH) is None
+    assert bbcgoals.competition_of(entry(bbc())) == LEAGUE and bbcgoals.competition_of({}) == ''
+
+
+def test_the_bbc_is_asked_for_the_matches_days(monkeypatch):
+    asked, answers = [], iter([bbc(), {'error': 'x'}, None, bbc(), None])
+    monkeypatch.setattr(sportshub, 'fetch', lambda url, **params: asked.append(params) or next(answers))
+    late = UTC(2026, 12, 20, 23, 30)
+    assert [e['id'] for e in bbcgoals.ask([KICK_OFF, late], late)] == ['s-2', 's-1']
+    assert (asked[0]['selectedStartDate'], asked[0]['selectedEndDate'], asked[0]['todayDate']) == (
+        '2026-12-20', '2026-12-21', '2026-12-20')
+    assert bbcgoals.ask([late], late) is None and bbcgoals.ask([late], late) is None  # not its scores; no answer
+    assert bbcgoals.ask([], late) is None and len(asked) == 3
+    # Its cache keeps an answer by its address: this order's is the one its page asks for.
+    assert list(asked[0]) == ['selectedEndDate', 'selectedStartDate', 'todayDate', 'urn']
+    assert len(bbcgoals.ask([late], late, ['a', 'b'])) == 2  # one of the two answered
+    assert [params['urn'] for params in asked] == [bbcgoals.FOOTBALL] * 3 + ['a', 'b']
+
+
+def test_a_matchs_competition_is_looked_up_once(props, monkeypatch):
+    asked = []
+    answers = {'events': events_of(bbc())}
+    monkeypatch.setattr(bbcgoals, 'ask', lambda kickoffs, now, leagues: asked.append(leagues) or answers['events'])
+    goals, now = tilegoals.TileGoals(), KICK_OFF + 600
+    goals.lists.update({'401': (MATCH, 0), '402': (dict(MATCH, home_words=['milan'], away_words=['napoli']), 0)})
+    goals.look_early(['401', '402'], now)
+    goals.look_early(['401', '402'], now + 5)
+    assert asked == [[bbcgoals.FOOTBALL], [LEAGUE]] and goals.leagues == {'401': (LEAGUE, now), '402': ('', now)}
+    goals.look_early(['402'], now + 10)
+    assert len(asked) == 2  # not one the BBC has: ESPN's alone
+    goals.look_early(['401', '402'], now + tilegoals.MISS_AGAIN)
+    assert asked[2:] == [[bbcgoals.FOOTBALL]]  # it may have it by now
+    answers['events'] = events_of(bbc(tournament=None))
+    goals.leagues = {}
+    goals.look_early(['401'], now)
+    assert goals.leagues['401'] == (bbcgoals.FOOTBALL, now)  # it doesn't say: all of football's, then
+
+
+def heads_up(monkeypatch, scores, boards=None, summaries=None):
+    """Both tiles' matches known, Forest v Everton's after its first look (no goals yet)."""
+    espn(monkeypatch, [board()] + (boards or [board()] * 9), [summary()] + (summaries or [summary()] * 9),
+         [bbc()] + scores)
+    goals = known(tilegoals.TileGoals(), (SUNDERLAND, ''), (FOREST, '401'))
+    goals.lists['401'] = (moments.match_moments(summary()), 0)
+    goals.look([FOREST], OPENER[0] - 10)
+    assert goals.listed['401'] == {'home': 0, 'away': 0, 'less': {}} and goals.pending == []
+    goals.looked = 10 ** 12
+    return goals
+
+
+def test_a_goal_the_bbc_has_shows_at_once_and_whose_it_was_once_its_in_the_picture(props, monkeypatch):
+    goals = heads_up(monkeypatch, [bbc(FIRST)] * 3)
+    tiles, now = [SUNDERLAND, FOREST], OPENER[0] + 30
+    goals.look([FOREST], now)
+    goals.tick(tiles, 1, True, now)
+    assert strips(props) == {'mv.2.goal': tilegoals.AHEAD, 'mv.2.goalnew': '1'}  # not who, nor the score
+    goals.tick(tiles, 1, True, now + tilegoals.FLASH)
+    assert strips(props) == {'mv.2.goal': tilegoals.AHEAD}
+    goals.look([FOREST], now + 5)  # listed still: no news
+    assert len(goals.pending) == 1
+    sure = now + tilegoals.BEHIND  # it had gone in by when it was listed
+    goals.tick(tiles, 1, True, sure - 1)
+    assert strips(props) == {'mv.2.goal': tilegoals.AHEAD}
+    goals.tick(tiles, 1, True, sure)
+    assert strips(props) == {'mv.2.goal': "Hudson-Odoi 21'",  # its edge doesn't pulse again
+                             'mv.2.goalscore': '[B]NFO[/B]  %s  EVE' % score_text(1, 0)}
+    goals.tick(tiles, 1, True, sure + tilegoals.SHOW)
+    assert strips(props) == {} and goals.pending == []
+
+
+def test_espns_time_for_the_bbcs_goal_says_whose_it_was_sooner(props, monkeypatch):
+    listed = (20 * 60, "21'", '393', 'Callum Hudson-Odoi', {})
+    goals = heads_up(monkeypatch, [bbc(FIRST)] * 4, [board()] + [board(listed)] * 3, [summary(OPENER)])
+    tiles, now = [SUNDERLAND, FOREST], OPENER[0] + 30
+    goals.look([FOREST], now)
+    goals.tick(tiles, 1, True, now)
+    assert goals.pending[0]['due'] == now + tilegoals.BEHIND
+    goals.look([FOREST], now + 10)
+    assert [w['due'] for w in goals.pending] == [OPENER[0] + tilegoals.BEHIND]  # the same goal: its time now known
+    goals.tick(tiles, 1, True, OPENER[0] + tilegoals.BEHIND)
+    assert props['mv.2.goal'] == "Hudson-Odoi 21'"
+    goals.look([FOREST], now + 20)
+    goals.tick(tiles, 1, True, OPENER[0] + tilegoals.BEHIND + tilegoals.SHOW)
+    assert goals.pending == [] and strips(props) == {}  # shown once
+
+
+def test_a_goal_espn_had_first_isnt_the_bbcs_news(props, monkeypatch):
+    listed = (20 * 60, "21'", '393', 'Callum Hudson-Odoi', {})
+    goals = heads_up(monkeypatch, [bbc(), bbc(FIRST)], [board(listed)] * 3)
+    goals.look([FOREST], OPENER[0] + 40)
+    goals.look([FOREST], OPENER[0] + 45)
+    waiting, = goals.pending
+    assert not waiting.get('early') and waiting['due'] == OPENER[0] + tilegoals.BEHIND
+    assert goals.listed['401']['home'] == 1
+
+
+def test_a_goal_the_bbc_lists_once_its_in_the_picture_says_whose_at_once(props, monkeypatch):
+    goals = heads_up(monkeypatch, [bbc(FIRST), bbc(FIRST, SECOND)])
+    over = KICK_OFF + 21 * 60  # "21'" was over by then
+    goals.look([FOREST], over + tilegoals.BEHIND + 5)
+    goals.tick([SUNDERLAND, FOREST], 1, True, over + tilegoals.BEHIND + 5)
+    assert props['mv.2.goal'] == "Hudson-Odoi 21'" and props['mv.2.goalnew'] == '1'
+    # One it only lists long after isn't news (its half's start known).
+    goals.lists['401'] = (MATCH, 10 ** 11)
+    goals.look([FOREST], SECOND_HALF + 16 * 60 + bbcgoals.SPARE + tilegoals.LATE + 1)
+    assert goals.pending == [] and goals.listed['401']['away'] == 1
+
+
+def test_no_heads_up_on_the_tile_heard_and_moving_there_takes_it_away(props, monkeypatch):
+    goals = heads_up(monkeypatch, [bbc(FIRST)])
+    tiles, now = [SUNDERLAND, FOREST], OPENER[0] + 30
+    goals.look([FOREST], now)
+    goals.tick(tiles, 2, True, now)
+    assert strips(props) == {}
+    goals.tick(tiles, 1, True, now + tilegoals.BEHIND)  # moved off it since: whose it was
+    assert props['mv.2.goal'] == "Hudson-Odoi 21'"
+    goals = heads_up(monkeypatch, [bbc(FIRST)])
+    goals.look([FOREST], now)
+    goals.tick(tiles, 1, True, now)
+    assert props['mv.2.goal'] == tilegoals.AHEAD
+    goals.tick(tiles, 2, True, now + 3)  # moved over to see it
+    assert strips(props) == {}
+    goals.tick(tiles, 2, True, now + tilegoals.BEHIND)
+    assert strips(props) == {} and goals.pending == []
+
+
+def test_a_goal_the_bbc_takes_back(props, monkeypatch):
+    goals = heads_up(monkeypatch, [bbc(FIRST), bbc(), bbc(FIRST), bbc(), bbc(), bbc(FIRST)])
+    tiles, now = [SUNDERLAND, FOREST], OPENER[0] + 30
+    goals.look([FOREST], now)
+    goals.tick(tiles, 1, True, now)
+    goals.look([FOREST], now + 5)   # an old answer came between
+    goals.look([FOREST], now + 10)
+    goals.tick(tiles, 1, True, now + 10)
+    assert props['mv.2.goal'] == tilegoals.AHEAD and len(goals.pending) == 1
+    goals.look([FOREST], now + 15)
+    goals.look([FOREST], now + 15 + tilegoals.GONE)
+    goals.tick(tiles, 1, True, now + 15 + tilegoals.GONE)
+    assert strips(props) == {} and goals.pending == [] and goals.listed['401']['home'] == 0
+    goals.look([FOREST], now + 40)  # the next one is news
+    goals.tick(tiles, 1, True, now + 40)
+    assert props['mv.2.goal'] == tilegoals.AHEAD
+
+
+def test_a_goal_taken_back_once_its_scorers_up(props, monkeypatch):
+    goals = heads_up(monkeypatch, [bbc(FIRST), bbc(), bbc()])
+    tiles, now = [SUNDERLAND, FOREST], OPENER[0] + 30
+    goals.look([FOREST], now)
+    goals.tick(tiles, 1, True, now)
+    at = now + tilegoals.BEHIND
+    goals.tick(tiles, 1, True, at)
+    assert props['mv.2.goal'] == "Hudson-Odoi 21'"
+    goals.look([FOREST], at - 1)
+    goals.look([FOREST], at - 1 + tilegoals.GONE)
+    goals.tick(tiles, 1, True, at - 1 + tilegoals.GONE)
+    assert strips(props) == {} and goals.pending == []
+
+
+def test_the_bbc_not_answering_is_left_a_while_and_only_asked_while_a_match_is_on(props, monkeypatch):
+    asked = []
+    monkeypatch.setattr(bbcgoals, 'ask', lambda kickoffs, now, leagues: asked.append(now))
+    goals = tilegoals.TileGoals()
+    goals.look_early(['401'], KICK_OFF + 60)
+    assert asked == []  # its sides aren't known yet
+    goals.lists['401'] = (MATCH, 0)
+    for now in (KICK_OFF - 60, KICK_OFF + 60, KICK_OFF + 65, KICK_OFF + 60 + tilegoals.BBC_AGAIN):
+        goals.look_early(['401'], now)
+    assert asked == [KICK_OFF + 60, KICK_OFF + 60 + tilegoals.BBC_AGAIN]
+    goals.lists['401'] = (dict(MATCH, state='post'), 0)
+    goals.look_early(['401'], KICK_OFF + 3 * 3600)
+    assert len(asked) == 2
 
 
 def test_the_tick_asks_espn_every_so_often_while_the_picture_is_up(props):
