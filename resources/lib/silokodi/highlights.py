@@ -17,7 +17,8 @@ catch-up. Its /goals.json lists them, newest first: [{'id', 'event' (ESPN's),
 scorer), 'score' (after it), 'side', 'at', 'seconds', 'url' (a kept one's:
 /highlights/<clip>.ts)}]}]. The match centre's button and the options panel's
 Goals play them one after another (a playlist: Next skips one), then the match
-live again when they were started from it (REEL_BACK)."""
+live again when they were started from it (REEL_BACK). One goal chosen by itself
+plays its clip too once the match is over (play_goal)."""
 import time
 
 import requests
@@ -32,6 +33,7 @@ GOALS_IN_A_ROW, GOAL_OF, NO_GOALS = 30315, 30316, 30317
 PLUGIN = 'plugin://plugin.video.kodiconnectforsilo/'
 REEL_BACK = 'reel.back'  # Home property: the channel Goals in a row goes back to, live, once over
 REEL_WAIT = 3  # s after a goal ends or stops: the next is playing by then
+SAME_GOAL = 120  # s a kept goal's time may be off the match centre's: ESPN puts some right after the match
 
 
 def listing(server=None):
@@ -125,27 +127,47 @@ def goals_url(event_id, back=''):
 
 
 def play_goals(event_id, back='', server=None):
-    """Goals in a row: the match's kept goals one after another, the Sports
-    windows closed; back (a channel id): that channel live once the last
-    has played (the service's Player, reel_next). Whether they play."""
-    import xbmc
-    import xbmcgui
+    """Goals in a row: the match's kept goals one after another; back (a
+    channel id): that channel live once the last has played (the service's
+    Player, reel_next). Whether they play."""
     from . import multiview
-    from .moments import SPORTS_WINDOWS
     server = multiview.server_address() if server is None else server
     sets = goal_sets(server) if server else []
     goals = kept_goals(event_id, sets)
     if not goals:
         kodi.notify(kodi.string(NO_GOALS))
         return False
+    return play_clips(server, event_id, sets, list(enumerate(goals, 1)), len(goals), back)
+
+
+def play_goal(event_id, at, server=None):
+    """One of the match's kept goals: the one scored at (epoch seconds, by ESPN).
+    Whether it plays: False, and nothing said, when the server keeps no such goal."""
+    from . import multiview
+    server = multiview.server_address() if server is None else server
+    sets = goal_sets(server) if server and event_id and at else []
+    goals = kept_goals(event_id, sets) if sets else []
+    near = [(abs((goal.get('at') or 0) - at), n) for n, goal in enumerate(goals, 1)]
+    off, n = min(near) if near else (SAME_GOAL + 1, 0)
+    if off > SAME_GOAL:
+        return False
+    return play_clips(server, event_id, sets, [(n, goals[n - 1])], len(goals))
+
+
+def play_clips(server, event_id, sets, numbered, count, back=''):
+    """Play these of a match's count goals ([(its number, the goal)]) as Kodi's queue,
+    the Sports windows closed."""
+    import xbmc
+    import xbmcgui
+    from .moments import SPORTS_WINDOWS
     match = next(s for s in sets if str(s.get('event')) == str(event_id)).get('title') or ''
     for window in SPORTS_WINDOWS:
         xbmc.executebuiltin('Dialog.Close(%d)' % window)
     playlist = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
     playlist.clear()
-    for n, goal in enumerate(goals, 1):
+    for n, goal in numbered:
         address = server + goal['url']
-        title = '%s: %s %s' % (kodi.string(GOAL_OF) % (n, len(goals)), goal.get('minute') or '', goal.get('text') or '')
+        title = '%s: %s %s' % (kodi.string(GOAL_OF) % (n, count), goal.get('minute') or '', goal.get('text') or '')
         item = xbmcgui.ListItem(title, offscreen=True)
         item.setPath(address)
         item.setMimeType('video/mp2t')
@@ -158,7 +180,7 @@ def play_goals(event_id, back='', server=None):
         kodi.set_property(REEL_BACK, str(back))
     else:
         kodi.clear_property(REEL_BACK)
-    kodi.log('Goals: playing %d of %s (%s)%s' % (len(goals), event_id, match, ', then channel %s live' % back if back else ''))
+    kodi.log('Goals: playing %d of %s (%s)%s' % (len(numbered), event_id, match, ', then channel %s live' % back if back else ''))
     xbmc.Player().play(playlist)
     return True
 

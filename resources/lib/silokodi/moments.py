@@ -379,11 +379,19 @@ def play_live(channel_id):
 
 def from_centre(n, now=None):
     """OK on row n of the match centre's timeline (Skyline's): the match's
-    catch-up from that moment."""
+    catch-up from that moment. A goal of a match that's over plays the clip the
+    playlist server keeps of it instead, if it does: at once, and still there
+    when the catch-up isn't. While the match is on, only without catch-up,
+    which goes on from the goal."""
     import xbmc
+    from . import highlights
     at, event_id = kodi.get_property('mc.ev.%s.at' % n), kodi.get_property('mc.event')
     if not at.isdigit() or not event_id:
         return False
+    goal = kodi.get_property('mc.ev.%s.kind' % n) == 'goal'
+    over = kodi.get_property('mc.state') == 'post'
+    if goal and over and highlights.play_goal(event_id, int(at)):
+        return True
     store = open_store(now or time.time())
     try:
         found = moments(store, event_id)
@@ -391,6 +399,8 @@ def from_centre(n, now=None):
     finally:
         keep(store)
     if not shown:
+        if goal and not over and highlights.play_goal(event_id, int(at)):
+            return True
         kodi.notify(kodi.string(NOT_IN_CATCHUP))
         return False
     for window in SPORTS_WINDOWS:

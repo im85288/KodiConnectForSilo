@@ -100,6 +100,34 @@ def test_play_them_one_after_another(monkeypatch):
     assert told == ['30317'] and len(played) == 2
 
 
+def test_one_goal_by_itself(monkeypatch, queue):
+    import xbmc
+    import xbmcgui
+    played, closed, told, props = [], [], [], {'reel.back': 'old'}
+    monkeypatch.setattr(xbmcgui, 'ListItem', ListItem, raising=False)
+    monkeypatch.setattr(xbmc, 'executebuiltin', closed.append, raising=False)
+    monkeypatch.setattr(xbmc, 'Player', lambda: type('Player', (), {'play': lambda self, item: played.append(item)})(),
+                        raising=False)
+    timed = json.loads(json.dumps(SETS))
+    for goal, at in zip(timed[1]['goals'], (1000, 1200, 1400)):
+        goal['at'] = at
+    monkeypatch.setattr(highlights, 'goal_sets', lambda server=None: timed)
+    monkeypatch.setattr(highlights.kodi, 'notify', told.append)
+    monkeypatch.setattr(highlights.kodi, 'string', lambda string_id: {30316: 'Goal %d of %d'}.get(string_id, str(string_id)))
+    monkeypatch.setattr(highlights.kodi, 'clear_property', lambda key: props.pop(key, None))
+    assert highlights.play_goal('401879203', 1190, SERVER) is True  # ESPN put its time right since
+    (address, item), = queue.items
+    assert played == [queue] and address == SERVER + '/highlights/%s-goal-2.ts' % MATCH
+    assert item.tag.values['title'] == "Goal 2 of 2: 34' Barnes"  # its number among the match's
+    assert closed == ['Dialog.Close(1187)', 'Dialog.Close(1186)', 'Dialog.Close(1184)']
+    assert props == {}  # nothing to go back to
+    # Not kept, too far off, another match, no server: nothing plays, nothing's said (the catch-up is tried).
+    for event_id, at, server in (('401879203', 1400, SERVER), ('401879203', 5000, SERVER), ('401879300', 1000, SERVER),
+                                 ('', 1000, SERVER), ('401879203', 0, SERVER), ('401879203', 1000, '')):
+        assert highlights.play_goal(event_id, at, server) is False, (event_id, at, server)
+    assert not told and len(played) == 1
+
+
 def test_after_each_goal():
     goal = SERVER + '/highlights/%s-goal-2.ts' % MATCH
     assert highlights.reel_next(True, goal) == 'wait'  # the next one's on

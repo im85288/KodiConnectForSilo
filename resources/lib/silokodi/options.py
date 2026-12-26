@@ -453,10 +453,14 @@ def run(n):
         highlights.play_goals((target.get('moments') or {}).get('event') or '',
                               back=target.get('channelid') if target.get('when') == 'now' else '')
     elif key in ('kick_off', 'second_half') or key.startswith('goal.'):
-        from . import moments
+        from . import highlights, moments
         at = moment_at(key, target)
         if at and showing:
             xbmc.executebuiltin('Dialog.Close(%d)' % banner.WINDOW)
+            # A goal of a programme that's over: its kept clip, if there is one (moments.from_centre).
+            if key.startswith('goal.') and target.get('when') == 'past' and highlights.play_goal(
+                    (target.get('moments') or {}).get('event') or '', at):
+                return
             moments.play(showing['channelid'], showing['start'], moments.start_at(at))
     elif key == 'from_start' and target.get('simulcast') and showing:
         # A channel keeping no catch-up: the same match's on another channel, from its start.

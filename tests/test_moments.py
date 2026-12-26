@@ -310,6 +310,28 @@ def test_a_match_centre_row_without_catch_up_says_so(monkeypatch, tmp_path):
     assert not moments.from_centre('2', now=PENALTY) and not told and not played  # a row ESPN gave no time
 
 
+def test_a_goal_of_a_match_that_s_over_plays_its_kept_clip(monkeypatch, tmp_path):
+    from resources.lib.silokodi import highlights
+    shown = [{'channelid': 2, 'name': 'Sky Sports Premier League', 'start': PROGRAMME}]
+    row = {'mc.event': '401879319', 'mc.ev.1.at': str(ELANGA), 'mc.ev.1.kind': 'goal'}
+    kept, clips = [True], []
+    monkeypatch.setattr(highlights, 'play_goal', lambda event_id, at: clips.append((event_id, at)) or kept[0])
+
+    def press(state, shown, **changed):
+        clips[:] = []
+        played, _, told = centre(monkeypatch, tmp_path, dict(row, **dict({'mc.state': state}, **changed)), shown)
+        return moments.from_centre('1', now=PENALTY), len(clips), len(played), len(told)
+    assert press('post', shown) == (True, 1, 0, 0)  # at once, not from the catch-up
+    assert press('post', []) == (True, 1, 0, 0)  # a week later: the catch-up is gone
+    assert press('in', shown) == (True, 0, 1, 0)  # on now: the match goes on from the goal
+    assert press('in', []) == (True, 1, 0, 0)  # on now, on no channel with catch-up
+    assert press('post', shown, **{'mc.ev.1.kind': 'yellow'}) == (True, 0, 1, 0)  # only goals have clips
+    kept[0] = False
+    assert press('post', shown) == (True, 1, 1, 0)
+    assert press('post', []) == (False, 1, 0, 1)
+    assert clips == [('401879319', ELANGA)]
+
+
 # ----- the options panel -----
 
 def test_a_matchs_moments_come_first_in_the_options():
@@ -364,6 +386,20 @@ def test_a_goal_plays_from_just_before_it(monkeypatch):
     options.run('2')  # 55' Dan Burn (own goal)
     assert ran[-2:] == ['Dialog.Close(1181)', 'Dialog.Close(1183)']  # the panel, then Live TV's banner
     assert played == [(2, PROGRAMME, moments.start_at(OWN_GOAL))]
+
+
+def test_a_goal_in_the_panel_plays_its_kept_clip_once_its_programme_is_over(monkeypatch):
+    from resources.lib.silokodi import highlights
+    played, clips, kept = [], [], [True]
+    monkeypatch.setattr(moments, 'play', lambda *args: played.append(args) or True)
+    monkeypatch.setattr(highlights, 'kept_goals', lambda event_id, sets=None: [])
+    monkeypatch.setattr(highlights, 'play_goal', lambda event_id, at: clips.append(at) or kept[0])
+    for when, has_clip, wanted in (('past', True, (1, 0)), ('past', False, (1, 1)), ('now', True, (0, 1))):
+        played[:], clips[:], kept[0] = [], [], has_clip
+        panel(monkeypatch, dict(TARGET, when=when))
+        options.run('3')
+        options.run('2')
+        assert (len(clips), len(played)) == wanted, (when, has_clip)
 
 
 def test_from_kick_off_and_start_over_through_the_channel_showing_it(monkeypatch):
