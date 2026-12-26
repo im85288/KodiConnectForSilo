@@ -7,7 +7,10 @@ shows it.
 One answer has every match of a day in the competitions the BBC covers
 (30 KB); one competition's is 2 KB and comes some 5 seconds fresher
 (measured), so the first is only for which competition a match is in. Either
-can be asked every 5 seconds. They say a goal's minute, not its time. Checked
+can be asked every 5 seconds. They say a goal's minute, not its time. A new
+goal is a 'goal-unconfirmed' entry of its own at first, with its scorer and
+minute; 30 to 60 s later, as the score changes, it's among its scorer's
+'goal' entries. The first is the soonest, so both count. Checked
 against ESPN's on 53 matches (172 goals): the same sides, minutes and scores
 for all."""
 import re
@@ -20,6 +23,7 @@ FOOTBALL = 'urn:bbc:sportsdata:football:tournament-collection:collated'  # every
 NEAR = 3600  # seconds the two may differ on a match's kick-off (the clubs' women's match may be the same day)
 MINUTE = re.compile(r"(\d+)'(?:\+(\d+))?")
 SPARE = 2  # seconds the two can differ on when a minute was over
+GOALS = ('goal', 'goal-unconfirmed')
 KINDS = {'Own Goal': ' (own goal)', 'Penalty': ' (penalty)'}
 
 
@@ -71,13 +75,16 @@ def goals_of(event, match):
     from .moments import scorer
     goals = []
     for side in ('home', 'away'):
-        for player in (event.get(side) or {}).get('actions') or []:
-            if player.get('actionType') != 'goal':
-                continue
+        players = [player for player in (event.get(side) or {}).get('actions') or []
+                   if player.get('actionType') in GOALS]
+        listed = set()
+        for player in sorted(players, key=lambda player: GOALS.index(player['actionType'])):
             who = player.get('playerName') or ''
             for goal in player.get('actions') or []:
                 minute = (goal.get('timeLabel') or {}).get('value') or ''
-                if minute_of(minute):
+                again = player['actionType'] != 'goal' and (who, minute) in listed  # confirmed, and not yet taken out
+                listed.add((who, minute))
+                if minute_of(minute) and not again:
                     goals.append({
                         'at': minute_over(minute, match), 'side': side,
                         'minute': minute.rstrip("'") + "'",  # added time's as ESPN has it: "45'+2'"

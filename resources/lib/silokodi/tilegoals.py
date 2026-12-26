@@ -41,6 +41,7 @@ EVERY = 5           # seconds between asks of the BBC and ESPN's scoreboards whi
 BBC_AGAIN = 30      # ... of the BBC after it didn't answer
 GONE = 15           # seconds a goal is off the BBC's list before it's taken back (an old answer can come between)
 AHEAD = 'Watch it here'  # a tile's strip until its goal has been in the picture
+BRIEF = 3           # ... unless that's within these seconds: the scorer alone, then
 LIST_EVERY = 60     # ... of a match's summary, when its scoreboard answers
 LIST_ALONE = 20     # ... and when it doesn't
 SAME = 30           # seconds between two times for one goal (the scoreboard's and the summary's: a second)
@@ -307,7 +308,7 @@ class TileGoals(object):
             kept = [waiting for waiting in self.pending if not waiting.get('off')]
             due = [waiting for waiting in kept if waiting['due'] <= now]
             self.pending = [waiting for waiting in kept if waiting['due'] > now]
-            ahead = [waiting for waiting in self.pending if waiting.get('early')]
+            ahead = [waiting for waiting in self.pending if waiting.get('early') and waiting['due'] - now > BRIEF]
         for waiting in off:
             self.take_back(waiting)
         for waiting in ahead:
@@ -323,7 +324,8 @@ class TileGoals(object):
             n = showing[0]
             kodi.set_property('mv.%d.goal' % n, goal_line(goal))
             kodi.set_property('mv.%d.goalscore' % n, score_line(waiting['match'], goal))
-            flash = 0 if waiting.get('strip') else now + FLASH  # its edge has pulsed already
+            said = waiting.get('strip')
+            flash = now + FLASH if not said else said[1] if self.shown.get(n) is said else 0  # its edge pulses once
             if flash:
                 kodi.set_property('mv.%d.goalnew' % n, '1')
             else:

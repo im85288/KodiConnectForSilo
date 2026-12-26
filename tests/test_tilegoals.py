@@ -70,8 +70,9 @@ def bbc(*goals, **match):
     def actions(side):
         return [{'playerName': 'A. Defender', 'actionType': 'card',
                  'actions': [{'type': 'Red Card', 'timeLabel': {'value': "9'"}}]}] + [
-            {'playerName': who, 'actionType': 'goal', 'actions': [{'type': kind, 'timeLabel': {'value': minute}}]}
-            for minute, theirs, who, kind in goals if theirs == side]
+            {'playerName': who, 'actionType': 'goal' + ('-unconfirmed' if new else ''),
+             'actions': [{'type': kind, 'timeLabel': {'value': minute}}]}
+            for minute, theirs, who, kind, new in [(goal + (False,))[:5] for goal in goals] if theirs == side]
     event = dict({'id': 's-1', 'startDateTime': stamp(KICK_OFF - 30), 'tournament': {'urn': LEAGUE},
                   'home': {'fullName': 'Nottingham Forest', 'shortName': 'Nottm Forest', 'actions': actions('home')},
                   'away': {'fullName': 'Everton', 'shortName': 'Everton', 'actions': actions('away')}}, **match)
@@ -306,6 +307,16 @@ def test_the_bbcs_goals():
     assert bbcgoals.minute_over("61'", dict(MATCH, second_half=0)) == 0
 
 
+def test_a_goal_the_bbc_hasnt_confirmed_counts_once():
+    """How it lists a new one: an entry of its own, then one of its scorer's."""
+    before, new = ("55'", 'home', 'B. Touré', 'Goal'), ("90'+4", 'home', 'B. Touré', 'Goal')
+    unsure = new + (True,)
+    both = [("55'", 1, score_text(1, 0)), ("90'+4'", 2, score_text(2, 0))]
+    for listed in ([before, unsure], [unsure, before], [before, new], [before, new, unsure]):
+        found = bbcgoals.goals_of(entry(bbc(*listed)), MATCH)
+        assert [(g['minute'], g['nth'], g['score']) for g in found] == both, listed
+
+
 def events_of(answer):
     return [e for group in answer['eventGroups'] for part in group['secondaryGroups'] or [] for e in part['events']]
 
@@ -388,6 +399,40 @@ def test_a_goal_the_bbc_has_shows_at_once_and_whose_it_was_once_its_in_the_pictu
                              'mv.2.goalscore': '[B]NFO[/B]  %s  EVE' % score_text(1, 0)}
     goals.tick(tiles, 1, True, sure + tilegoals.SHOW)
     assert strips(props) == {} and goals.pending == []
+
+
+def test_a_goal_isnt_news_again_once_the_bbc_confirms_it(props, monkeypatch):
+    goals = heads_up(monkeypatch, [bbc(FIRST + (True,)), bbc(FIRST + (True,)), bbc(FIRST), bbc(FIRST)])
+    tiles, now = [SUNDERLAND, FOREST], OPENER[0] + 30
+    for later in (0, 5, 10):
+        goals.look([FOREST], now + later)
+        goals.tick(tiles, 1, True, now + later)
+        assert props['mv.2.goal'] == tilegoals.AHEAD and len(goals.pending) == 1
+    goals.tick(tiles, 1, True, now + tilegoals.BEHIND)
+    goals.look([FOREST], now + tilegoals.BEHIND + 5)
+    goals.tick(tiles, 1, True, now + tilegoals.BEHIND + tilegoals.SHOW)
+    assert goals.pending == [] and strips(props) == {}
+
+
+def test_a_heads_up_too_short_to_read_is_left_out(props, monkeypatch):
+    goals = heads_up(monkeypatch, [bbc(FIRST)])
+    sure = KICK_OFF + 21 * 60 + bbcgoals.SPARE + tilegoals.BEHIND
+    now, tiles = sure - tilegoals.BRIEF, [SUNDERLAND, FOREST]
+    goals.look([FOREST], now)
+    goals.tick(tiles, 1, True, now)
+    assert strips(props) == {} and len(goals.pending) == 1
+    goals.tick(tiles, 1, True, sure)
+    assert props['mv.2.goal'] == "Hudson-Odoi 21'" and props['mv.2.goalnew'] == '1'
+    # One a little longer: the edge's pulse goes on as the scorer comes.
+    goals = heads_up(monkeypatch, [bbc(FIRST)])
+    now = sure - tilegoals.BRIEF - 0.5
+    goals.look([FOREST], now)
+    goals.tick(tiles, 1, True, now)
+    assert props['mv.2.goal'] == tilegoals.AHEAD
+    goals.tick(tiles, 1, True, sure)
+    assert props['mv.2.goal'] == "Hudson-Odoi 21'" and props['mv.2.goalnew'] == '1'
+    goals.tick(tiles, 1, True, now + tilegoals.FLASH)
+    assert 'mv.2.goalnew' not in props
 
 
 def test_espns_time_for_the_bbcs_goal_says_whose_it_was_sooner(props, monkeypatch):
