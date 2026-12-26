@@ -467,7 +467,7 @@ OTHER_SQUAD = re.compile(r"\b(w|women'?s?|ladies|u\d\d)\b", re.I)
 
 def same_game(title, start, other, other_start):
     """Whether two programmes are one match, however each channel spells it
-    ("Newcastle v Man City", "Newcastle United v Manchester City"): near in
+    ("Leeds v Man City", "Leeds United v Manchester City"): near in
     time, and the same title or a word in common on each side."""
     from . import tvrows
     if abs(start - other_start) > tvrows.MATCH_WINDOW.total_seconds():

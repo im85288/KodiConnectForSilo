@@ -140,7 +140,7 @@ def ink_on(colour):
 def on_the_pitch(events, names):
     """What the match's events (timeline's) say of each player, for the
     pitch: {player_key: {'goals' (a ball each), 'card' ('yellow' or 'red'),
-    'sub' ("63'  Schade": who came on for him)}}. An own goal isn't his."""
+    'sub' ("63'  Rice": who came on for him)}}. An own goal isn't his."""
     found, scored = {}, {}
     for event in events:
         keys = event['keys']
@@ -160,7 +160,7 @@ def on_the_pitch(events, names):
 
 def told(events, side, kind, names):
     """A side's goals (kind 'goal') or sendings-off ('red') for the header, a
-    player once: ["Barnes 34', 51'", "Wissa 60' og"]."""
+    player once: ["Saka 34', 51'", "Rice 60' og"]."""
     from .sportshub import scorer
     order, minutes, called = [], {}, {}
     for event in events:

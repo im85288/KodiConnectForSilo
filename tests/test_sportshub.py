@@ -210,14 +210,14 @@ def test_a_match_is_one_card_however_its_channels_spell_it():
     found = [channel(1, 1, 'Sky Sports Football', on('EFL: Sheff Utd v Middlesbrough')),
              channel(2, 2, 'Sky Sports UHD 2', on('Sheffield United v Middlesbrough')),
              channel(3, 50, 'Our match', on('Sheffield Utd v Boro')),
-             channel(4, 4, 'TNT Sports 1', on('Aston Villa v Leeds Utd')), channel(5, 5, 'TNT Sports 2', on('Aston Villa v Leeds United')),
+             channel(4, 4, 'Sports One', on('Aston Villa v Leeds Utd')), channel(5, 5, 'Sports Two', on('Aston Villa v Leeds United')),
              channel(6, 51, 'Our other match', on('Napoli v AC Milan'))]
     groups = {c['label']: 'Match day' if c['label'].startswith('Our') else 'Sky Sports' for c in found}
     cards = sportshub.live_cards(found, 0, groups, sportshub.events(board), NOW)
     assert [(c['heading'], c['badge'], c['channels']) for c in cards] == [
         # The UHD feed first; the Match day group's channel, the same feed again, isn't one more.
         ('Sheffield Utd 2 – 0 Boro', 'LIVE  90+6\'', ['Sky Sports UHD 2', 'Sky Sports Football']),
-        ('Aston Villa v Leeds Utd', 'LIVE', ['TNT Sports 1', 'TNT Sports 2']),  # without ESPN's: by the titles
+        ('Aston Villa v Leeds Utd', 'LIVE', ['Sports One', 'Sports Two']),  # without ESPN's: by the titles
         ('Napoli v AC Milan', 'LIVE', ['Our other match'])]  # on no other
     assert cards[0]['play'].endswith('ids=2,1') and cards[0]['logo'] == 'Sky Sports UHD 2.png'
     # However it's spelled, one title to compare: what's still to come skips it.
@@ -229,9 +229,9 @@ def test_a_match_is_one_card_however_its_channels_spell_it():
 
 def test_a_channel_on_a_listed_match_still_gives_its_next():
     match = programme('Leeds v Wolves', NOW - 600, NOW + 600)
-    found = [channel(1, 1, 'TNT Sports 1', match),
-             channel(2, 2, 'TNT Sports 2', match, programme('Darts Final', NOW + 600, NOW + 7200))]
-    groups = {'TNT Sports 1': 'TNT Sports', 'TNT Sports 2': 'TNT Sports'}
+    found = [channel(1, 1, 'Sports One', match),
+             channel(2, 2, 'Sports Two', match, programme('Darts Final', NOW + 600, NOW + 7200))]
+    groups = {'Sports One': 'Sports', 'Sports Two': 'Sports'}
     cards = sportshub.live_cards(found, 0, groups, [], NOW)
     assert [(c['title'], c['tag']) for c in cards] == [('Leeds v Wolves', 'LIVE'), ('Darts Final', 'UPCOMING')]
 
@@ -386,11 +386,11 @@ def test_fixture_cards_give_the_channel_and_a_reminder_or_watch():
     assert card['play'] == card['remind'] and 'mode=tv_remind&start=%d&ids=11,12&' % KICK_OFF in card['play']
     assert card['foot'] == card['where'] == 'Sky Sports Main Event' and card['top'] == 'Sat 19 Dec  ·  Premier League'
     # A channel named after one of the sides goes by its number.
-    ours = [dict(shows[0], channels=['Newcastle United'])]
-    own, = sportshub.fixture_cards([a_fixture(KICK_OFF)], ours, {'Newcastle United': {
-        'channelid': 13, 'label': 'Newcastle United', 'channelnumber': 50}}, [], now)
-    assert (own['foot'], own['where'], own['channel']) == ('Channel 50', 'channel 50', 'Newcastle United')
-    assert sportshub.next_match(own, now)['next.channel'] == 'On channel 50'
+    ours = [dict(shows[0], channels=['Brentford'])]
+    own, = sportshub.fixture_cards([a_fixture(KICK_OFF)], ours, {'Brentford': {
+        'channelid': 13, 'label': 'Brentford', 'channelnumber': 90}}, [], now)
+    assert (own['foot'], own['where'], own['channel']) == ('Channel 90', 'channel 90', 'Brentford')
+    assert sportshub.next_match(own, now)['next.channel'] == 'On channel 90'
     # Not in the guide yet: a reminder without channels; on now: watch it.
     later, = sportshub.fixture_cards([a_fixture(KICK_OFF)], [], CHANNELS, [], now)
     assert later['foot'] == 'Not in the guide yet'

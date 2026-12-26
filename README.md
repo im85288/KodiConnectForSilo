@@ -241,6 +241,17 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.78.0 (2026-12-26)
+- **Match centre** (Skyline 0.72.0): each side's scorers and sendings-off for its header (`silokodi.mc.home_scorers.1`
+  and `.2`, `home_reds`), the clubs' colours from ESPN (`home_colour`, and `home_ink` for the numbers on it; the away
+  side takes its other colour when the two are too alike), and each player's `goals`, `card` and `sub` (who came on for
+  them, "63'  Rice") in place of `off` and the list of substitutes.
+- **On TV:** a match is one card however its channels spell it ("Leeds v Man City", "Leeds United v Manchester City"),
+  on now or to come. Its `heading` has the score and its `badge` the minute, and OK offers its channels when it's on
+  several, UHD first.
+- **Fixtures:** `top` is the day in words (Tonight, Tomorrow) with the competition, `foot` the channel.
+- Fixes and internal changes.
+
 ### v0.77.3 (2026-12-26)
 - Fixes and internal changes.
 
