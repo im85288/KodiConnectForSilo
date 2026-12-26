@@ -18,6 +18,7 @@ What ESPN and Kodi's guide said is kept in the profile's moments.json (a
 sportshub.Store): a day's matches for DAY_TTL, a match's moments while they
 can still change, the channels showing it for SHOWING_TTL."""
 import os
+import re
 import time
 
 from . import kodi
@@ -31,6 +32,7 @@ OVER_TTL = 7 * 86400  # once it's over they don't change
 SHOWING_TTL = 3 * 3600  # the channels showing a match
 MISS_TTL = 10 * 60  # none showing it: asked again after (the guide may yet list it)
 FORGET = 8 * 86400  # anything kept longer goes: catch-up keeps 7 days
+HALF = 45 * 60  # the match clock (s) as the second half starts
 ESPN_DAY = 5 * 3600  # ESPN's days are US Eastern's: a programme's is the UTC date this long before it starts
 BEHIND = 15  # seconds the catch-up's clock runs behind ESPN's (calibrated on the TV)
 BUILD_UP = 20  # seconds before a moment to play from, at least: the whole minute adds up to 59
@@ -113,8 +115,9 @@ def match_moments(summary):
     (ESPN's short names: "NEW"), 'kick_off', 'second_half' (when each
     began: epoch seconds, 0 not yet), 'goals': [{'at', 'minute', 'text'
     (scorer()), 'score' (after it), 'side' (home or away: the one it counts
-    for)}]}. A goal ESPN gave no time counts towards the score but isn't
-    listed: it can't be played."""
+    for)}], 'scored' (how many it lists, those without a time too)}. A goal
+    ESPN gave no time counts towards the score but isn't listed: it can't be
+    played."""
     from .matchcentre import timeline, wall_seconds
     from .sportshub import score_text, stamp_seconds, team_words
     competition = (((summary or {}).get('header') or {}).get('competitions') or [{}])[0]
@@ -124,7 +127,7 @@ def match_moments(summary):
            'kickoff': stamp_seconds(competition.get('date')),
            'home_words': sorted(team_words(home)), 'away_words': sorted(team_words(away)),
            'home_abbr': home.get('abbreviation') or '', 'away_abbr': away.get('abbreviation') or '',
-           'kick_off': 0, 'second_half': 0, 'goals': []}
+           'kick_off': 0, 'second_half': 0, 'goals': [], 'scored': 0}
     key_events = summary.get('keyEvents') or []
     for found in key_events:
         field = {'Kickoff': 'kick_off', 'Start 2nd Half': 'second_half'}.get((found.get('type') or {}).get('text'))
@@ -138,7 +141,43 @@ def match_moments(summary):
         if found['at']:
             out['goals'].append({'at': found['at'], 'minute': found['minute'], 'text': scorer(found),
                                  'score': score_text(scored['home'], scored['away']), 'side': found['side']})
+    out['scored'] = scored['home'] + scored['away']
     return out
+
+
+def board_goals(scoreboard, match):
+    """The goals in ESPN's scoreboard of one match (BOARD), which lists one
+    some seconds before its summary does, as match_moments()'s, or None
+    without the match in it. It has the match's clock for a goal, not the
+    time of day: that's from the period's start as the summary gave it
+    (match: match_moments()'s). 'at' is 0 when that isn't sure: a start not
+    known yet, or added time, where the clock stands still ("45'+2'")."""
+    from .sportshub import score_text
+    event = ((scoreboard or {}).get('events') or [scoreboard or {}])[0]
+    competition = (event.get('competitions') or [{}])[0]
+    home = [str(c.get('id')) for c in competition.get('competitors') or [] if c.get('homeAway') == 'home']
+    if not home:
+        return None
+    goals = []
+    scored = {'home': 0, 'away': 0}
+    for detail in competition.get('details') or []:
+        if not detail.get('scoringPlay') or detail.get('shootout'):
+            continue
+        side = 'home' if str((detail.get('team') or {}).get('id')) == home[0] else 'away'
+        scored[side] += 1
+        minute = (detail.get('clock') or {}).get('displayValue') or ''
+        clock = (detail.get('clock') or {}).get('value') or 0
+        at = 0
+        played = re.match(r"(\d+)'$", minute)
+        if played and clock and int(played.group(1)) <= 90:
+            first = int(played.group(1)) <= 45
+            start = match.get('kick_off' if first else 'second_half')
+            at = int(start + clock - (0 if first else HALF)) if start else 0
+        who = ((detail.get('athletesInvolved') or [{}])[0].get('displayName')) or ''
+        text = who + (' (own goal)' if detail.get('ownGoal') else ' (penalty)' if detail.get('penaltyKick') else '')
+        goals.append({'at': at, 'minute': minute, 'text': scorer({'who': who, 'text': text}) or 'Goal',
+                      'score': score_text(scored['home'], scored['away']), 'side': side})
+    return goals
 
 
 def scorer(goal):

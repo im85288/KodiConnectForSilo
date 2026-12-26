@@ -42,6 +42,38 @@ def summary(*goals):
             key_event(kind, at, minute, side, who) for at, minute, side, who, kind in goals]}
 
 
+def board(*goals):
+    """ESPN's scoreboard of the match, with goals (clock, minute, team id, who, flags)."""
+    return {'id': '401', 'competitions': [{
+        'competitors': [{'homeAway': 'home', 'id': '393'}, {'homeAway': 'away', 'id': '368'}],
+        'details': [{'type': {'text': 'Yellow Card'}, 'clock': {'value': 60.0, 'displayValue': "2'"},
+                     'team': {'id': '393'}, 'scoringPlay': False}] + [
+            dict({'clock': {'value': float(clock), 'displayValue': minute}, 'team': {'id': side}, 'scoringPlay': True,
+                  'athletesInvolved': [{'displayName': who}] if who else []}, **flags)
+            for clock, minute, side, who, flags in goals]}]}
+
+
+SECOND_HALF = KICK_OFF + 62 * 60
+
+
+def halves(answer):
+    """summary() with the second half begun."""
+    answer['keyEvents'].append(key_event('Start 2nd Half', SECOND_HALF, "45'"))
+    return answer
+
+
+def espn(monkeypatch, boards, summaries):
+    """ESPN's next answers; what was asked for, in order."""
+    asked, boards, summaries = [], iter(boards), iter(summaries)
+
+    def fetch(url, **params):
+        asked.append('summary' if params else 'board')
+        assert params == {'event': '401'} if params else url.endswith('/scoreboard/401')
+        return next(summaries if params else boards)
+    monkeypatch.setattr(sportshub, 'fetch', fetch)
+    return asked
+
+
 OPENER = (KICK_OFF + 20 * 60, "21'", '393', 'Callum Hudson-Odoi', 'Goal')
 EQUALISER = (KICK_OFF + 50 * 60, "61'", '368', 'Iliman Ndiaye', 'Goal')
 WINNER = (KICK_OFF + 75 * 60, "83'", '393', 'Morgan Gibbs-White', 'Goal - Header')
@@ -167,18 +199,74 @@ def test_moving_to_the_tile_or_other_channels_take_its_strip_away(props):
 
 
 def test_espn_asked_once_a_match_and_a_failure_isnt_a_first_look(props, monkeypatch):
-    asked = []
-    answers = iter([None, summary(OPENER), summary(OPENER, EQUALISER)])
-    monkeypatch.setattr(sportshub, 'fetch', lambda url, **params: asked.append(params) or next(answers))
+    asked = espn(monkeypatch, [None] * 4, [None, summary(OPENER), summary(OPENER, EQUALISER)])
     same = dict(FOREST, key='sspl', name='Sky Sports Premier League')  # the match on two channels
     goals = known(tilegoals.TileGoals(), (FOREST, '401'), (same, '401'), (RUSH, ''))
     goals.looking = True
     goals.look([FOREST, same, RUSH], EQUALISER[0] - 600)
-    assert asked == [{'event': '401'}] and goals.seen == {} and not goals.looking  # no answer: nothing kept
-    goals.look([FOREST, same], EQUALISER[0] - 300)
+    assert asked == ['board', 'summary'] and goals.seen == {} and not goals.looking  # no answer: nothing kept
+    goals.look([FOREST, same], EQUALISER[0] - 5)
     assert goals.seen == {'401': {OPENER[0]}} and goals.pending == []
-    goals.look([FOREST, same], EQUALISER[0] + 20)
-    assert [w['goal']['text'] for w in goals.pending] == ['Ndiaye'] and len(asked) == 3
+    goals.look([FOREST, same], EQUALISER[0] - 5 + tilegoals.LIST_ALONE - 1)
+    assert asked[4:] == ['board']  # its scoreboard doesn't answer: the summary alone, less often
+    goals.look([FOREST, same], EQUALISER[0] - 5 + tilegoals.LIST_ALONE)
+    assert [w['goal']['text'] for w in goals.pending] == ['Ndiaye'] and asked[5:] == ['board', 'summary']
+
+
+def test_a_goal_the_scoreboard_lists_first_shows_once(props, monkeypatch):
+    """The scoreboard has a goal's match clock: its time is the half's start and that."""
+    opener = (20 * 60 - 1, "20'", '393', 'Callum Hudson-Odoi', {})
+    asked = espn(monkeypatch, [board(), board(opener), board(opener), board(opener)], [summary(), summary(OPENER)])
+    goals = known(tilegoals.TileGoals(), (FOREST, '401'))
+    goals.look([FOREST], OPENER[0] - 10)
+    assert goals.pending == []
+    goals.look([FOREST], OPENER[0] + 40)
+    assert asked == ['board', 'summary', 'board']  # its time is known: no need of the summary
+    waiting, = goals.pending
+    assert waiting['due'] == OPENER[0] - 1 + tilegoals.BEHIND  # not before it's in the picture
+    assert waiting['goal'] == {'at': OPENER[0] - 1, 'minute': "20'", 'text': 'Hudson-Odoi', 'side': 'home',
+                               'score': score_text(1, 0)}
+    assert tilegoals.score_line(waiting['match'], waiting['goal']) == '[B]NFO[/B]  %s  EVE' % score_text(1, 0)
+    # The summary lists it too, its time a second off: the same goal.
+    goals.look([FOREST], OPENER[0] - 10 + tilegoals.LIST_EVERY)
+    goals.look([FOREST], OPENER[0] + tilegoals.LIST_EVERY)
+    assert asked[3:] == ['board', 'summary', 'board'] and len(goals.pending) == 1
+
+
+def test_a_goal_the_scoreboard_cant_time_waits_for_the_summarys(props, monkeypatch):
+    """In added time the scoreboard's clock stands still, and a half's start isn't known till the summary is asked."""
+    added = (45 * 60, "45'+2'", '368', 'Iliman Ndiaye', {'penaltyKick': True})
+    second = (50 * 60, "51'", '393', 'Morgan Gibbs-White', {})
+    at = KICK_OFF + 45 * 60 + 100
+    listed = (at, "45'+2'", '368', 'Iliman Ndiaye', 'Penalty - Scored')
+    later = SECOND_HALF + 5 * 60
+    asked = espn(monkeypatch, [board(), board(added), board(added), board(added), board(added, second)],
+                 [summary(), summary(), summary(listed), halves(summary(listed))])
+    goals = known(tilegoals.TileGoals(), (FOREST, '401'))
+    goals.look([FOREST], at - 10)
+    goals.look([FOREST], at + 30)
+    assert asked[2:] == ['board', 'summary'] and goals.pending == []  # asked at once, but not listed there yet
+    goals.look([FOREST], at + 35)
+    assert [(w['goal']['at'], w['goal']['text']) for w in goals.pending] == [(at, 'Ndiaye (pen)')]
+    goals.look([FOREST], at + 40)
+    assert asked[6:] == ['board']  # listed now: the summary isn't asked each look
+    goals.look([FOREST], later + 50)
+    assert [(w['goal']['at'], w['goal']['score']) for w in goals.pending] == [
+        (at, score_text(0, 1)), (later, score_text(1, 1))]
+
+
+def test_the_scoreboards_goals():
+    match = {'kick_off': 1000, 'second_half': 5000}
+    found = moments.board_goals(board(
+        (600, "11'", '393', 'Vitalii Mykolenko', {'ownGoal': True}), (2700, "45'+3'", '368', 'Beto', {}),
+        (3000, "51'", '368', '', {}), (5700, "96'", '368', 'Beto', {}), (0, "120'", '393', 'Chris Wood', {'shootout': True})),
+        match)
+    assert [(g['at'], g['text'], g['side'], g['score']) for g in found] == [
+        (1600, 'Mykolenko (og)', 'home', score_text(1, 0)), (0, 'Beto', 'away', score_text(1, 1)),
+        (5300, 'Goal', 'away', score_text(1, 2)), (0, 'Beto', 'away', score_text(1, 3))]
+    assert moments.board_goals({'events': [board()]}, match) == []
+    assert moments.board_goals(None, match) is None and moments.board_goals({}, match) is None
+    assert moments.board_goals(board((3000, "51'", '368', 'Beto', {})), {'kick_off': 1000})[0]['at'] == 0
 
 
 def test_the_tick_asks_espn_every_so_often_while_the_picture_is_up(props):

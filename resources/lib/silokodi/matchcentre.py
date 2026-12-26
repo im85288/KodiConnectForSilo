@@ -33,6 +33,7 @@ from . import dates, kodi
 
 WINDOW = 1187
 SUMMARY = 'https://site.api.espn.com/apis/site/v2/sports/soccer/all/summary'
+BOARD = 'https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard/%s'  # one match's, by its id
 PLUGIN = 'plugin://plugin.video.kodiconnectforsilo/'
 LINES, PER_LINE, EVENTS = 5, 5, 24  # the skin's places
 SCORER_LINES, SCORER_CHARS = 2, 46  # the header's lines of scorers a side, and what fits on one
