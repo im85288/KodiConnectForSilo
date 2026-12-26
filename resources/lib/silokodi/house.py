@@ -152,11 +152,12 @@ DOOR_STATES = {'locked': 'locked', 'unlocked': 'unlocked', 'open': 'open', 'open
 
 
 def door_line(door):
-    """The front door's lock for the Cameras page's strip: 'Front door locked', '... · battery low'."""
+    """The front door's lock for the Cameras page's strip: 'Door unlocked', 'Door locked'; locked with a battery
+    that's low, 'Door battery low'. One thing at a time: the strip is one row."""
     state = DOOR_STATES.get(((door or {}).get('lock') or '').lower())
     if not state:
         return ''
-    return 'Front door %s%s' % (state, ' · battery low' if door.get('battery_low') else '')
+    return 'Door %s' % ('battery low' if state == 'locked' and door.get('battery_low') else state)
 
 
 def flows(out, values):

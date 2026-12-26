@@ -116,16 +116,6 @@ def recent_day(moment, now, other=day_month):
     return other(moment)
 
 
-def time_ago(moment, now):
-    """'14:32' today, 'yesterday 17:50', 'Wed 17:50' before that (epoch seconds)."""
-    days = days_between(moment, now)
-    if days == 0:
-        return clock(moment)
-    if days == 1:
-        return 'yesterday %s' % clock(moment)
-    return weekday_time(moment)
-
-
 def day_and_time(moment, now):
     """'15:49' today, 'yesterday 15:49', 'Sat 13:00' in the six days to come, else '14 Dec' (epoch seconds)."""
     days = days_between(moment, now)

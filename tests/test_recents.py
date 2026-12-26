@@ -567,8 +567,8 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
     still = tmp_path / 'front-3.jpg'
     still.write_bytes(b'jpg')
     monkeypatch.setattr(recents, 'channel_picture', lambda name: {'One': 'one.jpg', 'Two': ''}.get(name, 'pic.jpg'))
-    live = {'house.battery': '82%', 'house.grid.sub': 'Importing at 6.6p', 'house.door': 'Front door locked',
-            'cam.recent.ring': 'Doorbell rang 2h ago', 'cam.count': '3', 'cam.1.image': str(still),
+    live = {'house.battery': '82%', 'house.grid.sub': 'Importing at 6.6p', 'house.door': 'Door locked',
+            'cam.recent.ring': 'Doorbell Wed 17:03', 'cam.count': '3', 'cam.1.image': str(still),
             'cam.2.image': str(tmp_path / 'gone.jpg'), 'cam.3.image': '',
             'hub.backdrop': 'team.jpg', 'hub.next.heading': 'Next match',
             'hub.next.title': 'Rovers v United'}
@@ -593,7 +593,7 @@ def test_each_place_shows_its_own_preview_and_a_live_line(monkeypatch, tmp_path)
     cameras, multiview = cards['cameras'], cards['multiview']
     assert (cameras['tv.icon'], cameras['art.landscape'], cameras['art.fanart']) == (
         'silo/camera_icon.png', '', str(still))
-    assert cameras['card.sub'] == 'Door locked · Rang 2h ago' and not cameras.get('place.kind')
+    assert cameras['card.sub'] == 'Door locked · Rang Wed 17:03' and not cameras.get('place.kind')
     assert (multiview['tv.icon'], multiview['art.landscape'], multiview['art.fanart']) == (
         'silo/multiview.png', '', 'one.jpg')
     assert multiview['card.sub'] == 'One + 2 · 4 min ago'  # no live line: as before

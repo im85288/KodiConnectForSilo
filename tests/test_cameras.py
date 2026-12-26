@@ -238,10 +238,10 @@ def test_the_strip_under_the_grid(monkeypatch):
     recent = {'ring': {'kind': 'ring', 'name': 'Front Door', 'at': now - 2 * 3600},
               'sighting': {'kind': 'person', 'name': 'Rear', 'at': now - 86400},
               'motion': {'kind': 'motion', 'name': 'Garage', 'at': now - 3 * 86400}}
-    assert cameras.recent_texts(recent, now) == {'ring': 'Doorbell rang 13:20',
-                                                 'sighting': 'Person · Rear · yesterday 15:20',
+    assert cameras.recent_texts(recent, now) == {'ring': 'Doorbell 13:20',
+                                                 'sighting': 'Person · Rear · Thu 15:20',
                                                  'motion': ''}  # older than two days
     recent['ring']['at'] = now - 2 * 86400
-    assert cameras.recent_texts(recent, now)['ring'] == 'Doorbell rang Wed 15:20'
+    assert cameras.recent_texts(recent, now)['ring'] == 'Doorbell Wed 15:20'
     assert cameras.recent_texts({'ring': None}, now) == {'ring': '', 'sighting': '', 'motion': ''}
     assert cameras.recent_texts(None, now)['sighting'] == ''

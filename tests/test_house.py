@@ -168,9 +168,10 @@ def test_the_cable_follows_the_home_s_charger():
 
 
 def test_the_front_door_s_lock():
-    assert house.door_line({'lock': 'locked', 'battery_low': False}) == 'Front door locked'
-    assert house.door_line({'lock': 'unlocked', 'battery_low': True}) == 'Front door unlocked · battery low'
+    assert house.door_line({'lock': 'locked', 'battery_low': False}) == 'Door locked'
+    assert house.door_line({'lock': 'locked', 'battery_low': True}) == 'Door battery low'
+    assert house.door_line({'lock': 'unlocked', 'battery_low': True}) == 'Door unlocked'  # what matters more
     assert house.door_line({'lock': None}) == house.door_line(None) == house.door_line({'lock': 'gone'}) == ''
     out = house.texts(dict(VALUES, door={'lock': 'jammed'}), '', NOW)
-    assert (out['door'], out['door.ok']) == ('Front door jammed', '')
+    assert (out['door'], out['door.ok']) == ('Door jammed', '')
     assert house.texts(dict(VALUES, door={'lock': 'locked', 'battery_low': False}), '', NOW)['door.ok'] == '1'

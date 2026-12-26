@@ -60,8 +60,8 @@ RECENT_DAYS = {'ring': 7, 'sighting': 7, 'motion': 2}  # older than this, a stri
 
 
 def recent_texts(recent, now):
-    """The strip's texts from the server's recent: 'Doorbell rang 14:32', 'Person · Rear · 13:05',
-    'Motion · Garage · 15:02'; '' for what's missing or too old."""
+    """The strip's texts from the server's recent: 'Doorbell 14:32', 'Person · Rear · 13:05', 'Motion · Garage ·
+    Wed 15:02'; '' for what's missing or too old. Kept short: they share one row with the weather and the lock."""
     out = {}
     for slot in ('ring', 'sighting', 'motion'):
         item = (recent or {}).get(slot) or {}
@@ -69,10 +69,10 @@ def recent_texts(recent, now):
         if not moment or now - moment > RECENT_DAYS[slot] * 86400:
             out[slot] = ''
         elif slot == 'ring':
-            out[slot] = 'Doorbell rang %s' % dates.time_ago(moment, now)
+            out[slot] = 'Doorbell %s' % dates.time_or_day(moment, now)
         else:
             out[slot] = ' · '.join(p for p in ((item.get('kind') or slot).capitalize(), item.get('name') or '',
-                                               dates.time_ago(moment, now)) if p)
+                                               dates.time_or_day(moment, now)) if p)
     return out
 
 

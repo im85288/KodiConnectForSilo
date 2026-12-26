@@ -539,8 +539,8 @@ def place_preview(name, place, live, exists=os.path.exists):
         except ValueError:
             count = 0
         stills = [s for s in (live.get('cam.%d.image' % n) for n in range(1, min(count, 4) + 1)) if s and exists(s)]
-        door = (live.get('house.door') or '').replace('Front door ', 'Door ')
-        ring = (live.get('cam.recent.ring') or '').replace('Doorbell rang ', 'Rang ')
+        door = live.get('house.door') or ''
+        ring = (live.get('cam.recent.ring') or '').replace('Doorbell ', 'Rang ')
         line = ' · '.join(p for p in (door, ring) if p)
         # The card keeps its icon on its colour; the first still is the hero's picture.
         out = {'line': line} if line else {}
