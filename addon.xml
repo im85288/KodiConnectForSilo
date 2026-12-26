@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.78.1" provider-name="im85288">
+<addon id="plugin.video.kodiconnectforsilo" name="KodiConnectForSilo" version="0.78.2" provider-name="im85288">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -36,7 +36,9 @@
       <icon>icon.png</icon>
     </assets>
     <reuselanguageinvoker>true</reuselanguageinvoker>
-    <news>0.78.1: Fixes and internal changes.
+    <news>0.78.2: The match centre's lineups are right before kick-off too: each player stands where they'll play, and nobody reads Came off before they have.
+
+0.78.1: Fixes and internal changes.
 
 0.78.0: The match centre names each side's scorers and who was sent off, and its lineups show each player's goals and card, who came on for them, and the clubs' colours. The Sports page's On TV shows a match once however its channels spell it, with its score and minute, and offers the channels when it's on several. Fixtures say Tonight or Tomorrow and name the channel. Fixes and internal changes.
 
@@ -48,8 +50,6 @@
 
 0.77.0: Fixes and internal changes.
 
-0.76.0: Recents' Places: YouTube's card keeps its red tile, with the first video in your Recommended shelf behind the page while it has focus (asked for as Recents opens, kept for half an hour). Fixes and internal changes.
-
-0.75.0: Recents' Places: each card is the place's icon on a tile of its own colour, which also tints the page. The match centre's card shows both badges and the score, the Sports card your next match, with the Sports page's picture behind the page as soon as Kodi starts. Fixes and internal changes.</news>
+0.76.0: Recents' Places: YouTube's card keeps its red tile, with the first video in your Recommended shelf behind the page while it has focus (asked for as Recents opens, kept for half an hour). Fixes and internal changes.</news>
   </extension>
 </addon>

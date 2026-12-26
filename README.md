@@ -241,6 +241,11 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.78.2 (2026-12-26)
+- **Match centre:** lineups are right before kick-off too. ESPN's positions then say only defender, midfielder or
+  forward, so each player's place in the formation says where they stand; and nobody reads "Came off" until they have.
+  A holding midfielder and a second striker no longer land in the defence.
+
 ### v0.78.1 (2026-12-26)
 - Fixes and internal changes.
 
