@@ -188,7 +188,9 @@ def logo(url, size=LOGO_SIZE):
 
 # How guides shorten teams' names ("Sheff Utd v Man City").
 SHORTENED = ((r'\bman (?=utd\b|united\b|city\b)', 'manchester '), (r'\butd\b', 'united'), (r'\bsheff\b', 'sheffield'),
-             (r'\bwed\b', 'wednesday'), (r"\bnott'?m\b", 'nottingham'))
+             (r'\bwed\b', 'wednesday'), (r"\bnott'?m\b", 'nottingham'), (r"\bp'?boro\b", 'peterborough'),
+             (r'\bboro\b', 'middlesbrough'), (r'\bspurs\b', 'tottenham hotspur'), (r'\bwolves\b', 'wolverhampton'),
+             (r'\bhearts\b', 'heart of midlothian'))
 
 
 def spelled(name):
@@ -459,6 +461,48 @@ def title_key(title):
     return re.sub(r'[^a-z0-9]', '', spelled(title))
 
 
+# A side that isn't the club's first men's team ("Arsenal W v Chelsea W"): another match.
+OTHER_SQUAD = re.compile(r"\b(w|women'?s?|ladies|u\d\d)\b", re.I)
+
+
+def same_game(title, start, other, other_start):
+    """Whether two programmes are one match, however each channel spells it
+    ("Newcastle v Man City", "Newcastle United v Manchester City"): near in
+    time, and the same title or a word in common on each side."""
+    from . import tvrows
+    if abs(start - other_start) > tvrows.MATCH_WINDOW.total_seconds():
+        return False
+    if title_key(title) == title_key(other):
+        return True
+    if bool(OTHER_SQUAD.search(title)) != bool(OTHER_SQUAD.search(other)):
+        return False
+    pairs = [MATCH_TITLE.split(t, maxsplit=1) for t in (title, other)]  # [first side, the "v", second side]
+    return all(len(p) == 3 for p in pairs) and all(words(pairs[0][n]) & words(pairs[1][n]) for n in (0, 2))
+
+
+def one_each(shows, groups):
+    """The guide's shows to come (guide_sport's), a match once: under its
+    shortest title, on all its channels, the best feed first. The Match day
+    group's channels show a match's best feed again: only when no other has it."""
+    from . import tvrows
+    games = []
+    for show in shows:
+        game = next((g for g in games if same_game(show['title'], show['start'], g[0]['title'], g[0]['start'])), None)
+        if game:
+            game.append(show)
+        else:
+            games.append([show])
+    out = []
+    for game in games:
+        names = [n for show in game for n in show['channels']]
+        names = [n for n in names if groups.get(n) != tvrows.MATCH_DAY] or names
+        real = [show for show in game if set(show['channels']) & set(names)]
+        out.append(dict(real[0], title=min((show['title'] for show in real), key=len),
+                        channels=sorted(dict.fromkeys(names), key=tvrows.feed_rank),
+                        picture=next((show['picture'] for show in real if show['picture']), '')))
+    return out
+
+
 def live_heading(title, event):
     """A live match's name with its score ("Aston Villa 2 – 0 Leeds"), else its title."""
     if not event or not event['score']:
@@ -498,7 +542,8 @@ def live_cards(found, playing, groups, scores, now, soon_too=True):
                 continue
             event = event_for(title, scores) if which == 'now' else None
             key = title_key(title)
-            card = seen.get(key) or (seen.get((event['home'], event['away'])) if event else None)
+            card = seen.get(key) or (seen.get((event['home'], event['away'])) if event else None) or next(
+                (c for c in on if which == 'now' and same_game(title, start, c['title'], c['start'])), None)
             if card:
                 seen[key] = card
                 if which == 'now' and card['tag'] == 'LIVE':
@@ -567,8 +612,8 @@ def when_text(start, now):
 
 
 def guide_sport(now, groups, names, guide):
-    """The guide's live matches starting within ONTV_AHEAD (its live mark: not
-    the night's repeats; MATCH_TITLE's): [{'title', 'start', 'stop', 'channels' (names, the
+    """The guide's live matches starting within ONTV_AHEAD, each once (one_each;
+    its live mark: not the night's repeats; MATCH_TITLE's): [{'title', 'start', 'stop', 'channels' (names, the
     best feed first), 'picture'}], soonest first. names: the playlist's
     (tvrows.playlist_names); guide: where IPTV Simple reads it."""
     import datetime
@@ -582,7 +627,7 @@ def guide_sport(now, groups, names, guide):
             continue
         out.append({'title': title, 'start': int(match['start'].timestamp()), 'stop': int(match['stop'].timestamp()),
                     'channels': match['channels'], 'picture': match.get('icon') or ''})
-    return out
+    return one_each(out, groups)
 
 
 def upcoming_cards(shows, by_name, reminded, now, skip=()):
@@ -1261,7 +1306,10 @@ def gather(online=True):
     reminded = tvrows.load_reminders()  # with each's title and channels: see upcoming_cards
     on_now = [{'title': c['title'], 'start': c['start'], 'channels': c['channels']} for c in live
               if c.get('tag') == 'LIVE']
-    live += upcoming_cards(shows or [], by_name, reminded, now, {title_key(t) for c in live for t in c['titles']})
+    begun = {title_key(t) for c in live for t in c['titles']} | {  # on already on one of its channels
+        title_key(s['title']) for s in shows or []
+        if any(same_game(s['title'], s['start'], c['title'], c['start']) for c in live)}
+    live += upcoming_cards(shows or [], by_name, reminded, now, begun)
     live.sort(key=lambda c: (c.get('tag') != 'LIVE', c['start']))
     named = [(name, team) for name, team in ((name, store.team(name)) for name in teams) if team]
     known = [team for _, team in named]

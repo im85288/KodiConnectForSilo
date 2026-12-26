@@ -220,8 +220,8 @@ def test_a_match_is_one_card_however_its_channels_spell_it():
         ('Aston Villa v Leeds Utd', 'LIVE', ['TNT Sports 1', 'TNT Sports 2']),  # without ESPN's: by the titles
         ('Napoli v AC Milan', 'LIVE', ['Our other match'])]  # on no other
     assert cards[0]['play'].endswith('ids=2,1') and cards[0]['logo'] == 'Sky Sports UHD 2.png'
-    # What's still to come skips the match under any of its titles.
-    assert {sportshub.title_key(t) for t in cards[0]['titles']} >= {'sheffieldunitedvmiddlesbrough', 'sheffieldunitedvboro'}
+    # However it's spelled, one title to compare: what's still to come skips it.
+    assert {sportshub.title_key(t) for t in cards[0]['titles']} == {'sheffieldunitedvmiddlesbrough'}
     # Over, its programme still on.
     board['events'][0]['competitions'][0]['status'] = {'type': {'state': 'post', 'shortDetail': 'FT'}}
     assert sportshub.live_cards(found, 0, groups, sportshub.events(board), NOW)[0]['badge'] == 'FT'
@@ -234,6 +234,37 @@ def test_a_channel_on_a_listed_match_still_gives_its_next():
     groups = {'TNT Sports 1': 'TNT Sports', 'TNT Sports 2': 'TNT Sports'}
     cards = sportshub.live_cards(found, 0, groups, [], NOW)
     assert [(c['title'], c['tag']) for c in cards] == [('Leeds v Wolves', 'LIVE'), ('Darts Final', 'UPCOMING')]
+
+
+def show(title, start, *names, **more):
+    return dict({'title': title, 'start': start, 'stop': start + 7200, 'channels': list(names), 'picture': ''}, **more)
+
+
+def test_a_match_to_come_is_listed_once_on_its_real_channels():
+    groups = {'Leeds United': 'Match day', 'Premier League 2': 'Match day'}
+    shows = [show('Leeds United v Manchester City', NOW, 'Leeds United', picture='slot.jpg'),
+             show('Leeds v Man City', NOW, 'Sky Sports Main Event', 'Sky Sports Premier League', picture='sky.jpg'),
+             show('Everton v Sunderland', NOW, 'Premier League 2'),  # on no other
+             show('Peterborough United v Wycombe Wanderers', NOW, 'Sky Sports UHD 2'),
+             show("P'boro v Wycombe", NOW + 900, 'Sky Sports Football')]
+    found = sportshub.one_each(shows, groups)
+    assert [(s['title'], s['channels'], s['picture']) for s in found] == [
+        ('Leeds v Man City', ['Sky Sports Main Event', 'Sky Sports Premier League'], 'sky.jpg'),
+        ('Everton v Sunderland', ['Premier League 2'], ''),
+        ("P'boro v Wycombe", ['Sky Sports UHD 2', 'Sky Sports Football'], '')]
+    # The fixture's card names the real channel, and its reminder offers those.
+    assert sportshub.showing({'home': {'words': ['leeds']}, 'away': {'words': ['manchester']}, 'start': NOW},
+                             found)['channels'][0] == 'Sky Sports Main Event'
+
+
+def test_other_matches_stay_apart():
+    same = lambda a, b, gap=0: sportshub.same_game(a, NOW, b, NOW + gap)  # noqa: E731
+    assert same('Bristol Bears v Newcastle Red Bulls', 'Bristol Bears v Newcastle RB', 900)
+    assert same('Spurs v Bournemouth', 'Tottenham Hotspur v AFC Bournemouth') and same('Hearts v Hibs', 'Hearts v Hibs')
+    assert not same('Leeds v Man City', 'Leeds v Man City', 5 * 3600)  # the night's repeat
+    assert not same('Arsenal v Chelsea', 'Arsenal W v Chelsea W')
+    assert not same('Leeds United v Newcastle United', 'Leeds United v Sheffield United')
+    assert not same('Darts Final', 'Darts: Final Night') and same('Darts Final', 'Darts Final')
 
 
 def test_a_shortened_team_is_the_team():
