@@ -56,6 +56,48 @@ def test_lineups_in_the_formations_lines_left_to_right():
         "61'  Sub", 'AAM', 'Came off', '')
 
 
+def test_before_kick_off_the_places_say_where_each_plays_and_nobody_came_off():
+    """ESPN's positions are then only G, D, M and F, in no order, and subbedOut is {'didSub': False}."""
+    match = summary('pre')
+    for team in match['rosters']:
+        team['formation'] = '4-2-3-1'
+        for n, p in enumerate(team['roster'][:11]):
+            p['position'] = {'abbreviation': 'G' if n == 0 else 'F' if n == 8 else 'D' if n in (1, 2, 4, 5) else 'M'}
+            p['athlete'] = {'lastName': str(n + 1)}
+            p['subbedOut'] = {'didSub': False}
+        team['roster'][:11] = [team['roster'][n] for n in (0, 5, 2, 1, 4, 10, 6, 7, 3, 9, 8)]
+    v = mc.summary_values(match)
+    # From the team's left: the back four, the two behind, the three, the striker.
+    want = [['1'], ['3', '6', '5', '2'], ['4', '8'], ['11', '10', '7'], ['9']]
+    assert [names(v, 'home', n) for n in range(5)] == want and [names(v, 'away', n) for n in range(5)] == want
+    assert not [key for key, value in v.items() if value == 'Came off']
+
+
+def test_a_player_came_off_however_espn_says_it():
+    said = (True, False, None, {'didSub': True}, {'didSub': False}, {})
+    assert [mc.came_off({'subbedOut': off}) for off in said] == [True, False, False, True, False, False]
+
+
+def test_every_formations_places_fill_its_lines():
+    for formation, roles in mc.ROLES.items():
+        players = [{'starter': True, 'formationPlace': str(n), 'position': {'abbreviation': 'G' if n == 1 else 'M'},
+                    'athlete': {'lastName': role}} for n, role in enumerate(roles, 1)]
+        found = [[p['name'] for p in line] for line in mc.lines(players, formation)]
+        assert [len(line) for line in found] == [1] + [int(n) for n in formation.split('-')], formation
+        deep = [[mc.depth(name) for name in line] for line in found[1:]]
+        assert all(max(a) <= min(b) for a, b in zip(deep, deep[1:])), (formation, found)
+        assert all([mc.across(n) for n in line] == sorted(mc.across(n) for n in line) for line in found), (formation, found)
+
+
+def test_an_unknown_formation_or_a_missing_place_keeps_espns_order():
+    players = [{'starter': True, 'formationPlace': str(n), 'position': {'abbreviation': 'G' if n == 1 else 'D' if n < 6 else 'M'},
+                'athlete': {'lastName': str(n)}} for n in range(1, 12)]
+    assert mc.positions(players, '2-3-5') == ['G', 'D', 'D', 'D', 'D'] + ['M'] * 6
+    players[4]['formationPlace'] = None
+    assert mc.positions(players, '4-4-2') == ['G', 'D', 'D', 'D', 'D'] + ['M'] * 6
+    assert [len(line) for line in mc.lines(players, '4-4-2')] == [1, 4, 4, 2]
+
+
 def event(kind, minute, side, *players):
     return {'type': {'text': kind}, 'clock': {'displayValue': minute}, 'team': {'id': side},
             'participants': [{'athlete': {'id': i, 'displayName': name}} for i, name in players]}

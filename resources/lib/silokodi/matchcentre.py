@@ -40,6 +40,28 @@ SCORER_LINES, SCORER_CHARS = 2, 46  # the header's lines of scorers a side, and 
 # The sides' colours where ESPN gives none (or the away side's are too like the home side's):
 # the skin's white and near-black. Nearer than ALIKE (in RGB), two colours pass for one.
 WHITE, DARK, ALIKE = 'EDEDED', '14181F', 110
+# What each place (formationPlace, 1 to 11) is in a formation, in ESPN's own positions. Before
+# kick-off its positions say only G, D, M and F; these are what it gives the places afterwards
+# (the same in all but a few of 1,108 lineups).
+ROLES = {name: roles.split() for name, roles in {
+    '3-1-4-2': 'G RM LM CD CD-R CD-L CM-R SW CF-R CF-L CM-L',
+    '3-4-1-2': 'G RM LM CD-L CD CD-R CM-R CM-L AM CF-R CF-L',
+    '3-4-2-1': 'G RM LM CD-L CD CD-R CM-R CM-L F CF-R CF-L',
+    '3-4-3': 'G RM LM CD-L CD CD-R CM-R CM-L F CF-R CF-L',
+    '3-5-1-1': 'G RM LM CD-L CD CD-R CM-R CM-L F RCF AM',
+    '3-5-2': 'G RM LM CD-L CD CD-R CM-R CM-L CF-L CF-R AM',
+    '4-1-2-1-2': 'G RB LB DM CD-R CD-L RM AM CF-L CF-R LM',
+    '4-1-3-2': 'G RB LB SW CD-R CD-L RM CM CF-R CF-L LM',
+    '4-1-4-1': 'G RB LB DM CD-R CD-L RM CM-R F CM-L LM',
+    '4-2-2-2': 'G RB LB CM-R CD-R CD-L AM-R CM-L CF-L CF-R AM-L',
+    '4-2-3-1': 'G RB LB LM CD-R CD-L AM-R RM F AM AM-L',
+    '4-3-2-1': 'G RB LB CM CD-R CD-L CM-L CM-R F CF-R CF-L',
+    '4-3-3': 'G RB LB CM CD-R CD-L RM LM F RF LF',
+    '4-4-1-1': 'G RB LB CM-R CD-R CD-L RM CM-L F RCF LM',
+    '4-4-2': 'G RB LB CM-R CD-R CD-L RM CM-L CF-L CF-R LM',
+    '4-5-1': 'G RB LB CM-R CD-R CD-L RM CM-L F AM LM',
+    '5-3-2': 'G RB LB CD-L CD CD-R CM-R CM CF-L CF-R CM-L',
+    '5-4-1': 'G RB LB CD-L CD CD-R RM CM-R F CM-L LM'}.items()}
 PLAYER_FIELDS = ('no', 'name', 'goals', 'card', 'sub')
 FORM, MEETINGS, TABLE = 5, 5, 6
 BADGE = 256
@@ -72,11 +94,11 @@ def depth(position):
     position = (position or '').upper()
     if position in ('F', 'CF', 'LF', 'RF', 'SS', 'ST'):
         return 5
-    if position.startswith('CF-'):
+    if position.startswith('CF-') or position in ('RCF', 'LCF'):
         return 4.5
     if position.startswith('AM') or position in ('LW', 'RW'):
         return 4
-    if position.startswith('DM'):
+    if position.startswith('DM') or position == 'SW':  # ESPN's SW holds in front of the defence
         return 2
     if position.startswith(('CM', 'LM', 'RM', 'M')):
         return 3
@@ -95,6 +117,30 @@ def across(position):
     if position[:1] == 'R':
         return 2
     return 0
+
+
+def place(player):
+    """Which of the eleven places he has (formationPlace), 99 if ESPN doesn't say."""
+    try:
+        return int(player.get('formationPlace') or 99)
+    except (TypeError, ValueError):
+        return 99
+
+
+def positions(starters, formation):
+    """Each starter's position, in their order: ESPN's, or his place's in the
+    formation while ESPN says no more than defender, midfielder, forward."""
+    said = [((p.get('position') or {}).get('abbreviation') or '').upper() for p in starters]
+    roles = ROLES.get(formation or '')
+    if roles and set(said) <= {'G', 'D', 'M', 'F', ''} and sorted(map(place, starters)) == list(range(1, 12)):
+        return [roles[place(p) - 1] for p in starters]
+    return said
+
+
+def came_off(player):
+    """ESPN's subbedOut: true or false, or (before the match) {'didSub': false}."""
+    off = player.get('subbedOut')
+    return bool(off.get('didSub') if isinstance(off, dict) else off)
 
 
 def player_name(athlete):
@@ -194,11 +240,11 @@ def lines(roster, formation, marks=None):
     starters = [p for p in roster or [] if p.get('starter')]
     if len(starters) < 11:
         return []
-    keeper = next((p for p in starters if (p.get('position') or {}).get('abbreviation') == 'G'), None)
+    role = dict(zip(map(id, starters), positions(starters, formation)))
+    keeper = next((p for p in starters if role[id(p)] == 'G'), None)
     if keeper is None:
-        keeper = min(starters, key=lambda p: int(p.get('formationPlace') or 99))
-    outfield = sorted((p for p in starters if p is not keeper),
-                      key=lambda p: depth((p.get('position') or {}).get('abbreviation')))
+        keeper = min(starters, key=place)
+    outfield = sorted((p for p in starters if p is not keeper), key=lambda p: (depth(role[id(p)]), place(p)))
     try:
         counts = [int(n) for n in (formation or '').split('-') if n]
     except ValueError:
@@ -215,8 +261,8 @@ def lines(roster, formation, marks=None):
         mark = (marks or {}).get(player_key(p.get('athlete'))) or {}
         return {'no': str(p.get('jersey') or ''), 'name': player_name(p.get('athlete') or {}),
                 'goals': mark.get('goals', ''), 'card': mark.get('card', ''),
-                'sub': mark.get('sub') or ('Came off' if p.get('subbedOut') else '')}
-    return [[player(p) for p in sorted(line, key=lambda p: across((p.get('position') or {}).get('abbreviation')))][:PER_LINE]
+                'sub': mark.get('sub') or ('Came off' if came_off(p) else '')}
+    return [[player(p) for p in sorted(line, key=lambda p: across(role[id(p)]))][:PER_LINE]
             for line in found]
 
 
