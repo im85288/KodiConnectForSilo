@@ -241,6 +241,9 @@ Android, in the `python:3.8` image), 3.11 (Kodi 21) and 3.14. Kodi's embedded Py
 
 ## Changes
 
+### v0.77.3 (2026-12-26)
+- Fixes and internal changes.
+
 ### v0.77.2 (2026-12-24)
 - **Age ratings:** one written as France's are, `-16`, reads `16+`. Shows already in Kodi's library with one are written
   again by the next sync, and no others.
