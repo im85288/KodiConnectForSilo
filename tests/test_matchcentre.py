@@ -48,11 +48,62 @@ def test_lineups_in_the_formations_lines_left_to_right():
         ['HG'], ['HCD-L', 'HCD', 'HCD-R'], ['HLM', 'HCM-L', 'HCM-R', 'HRM'], ['HCF-L', 'HCF-R'], ['HF'], []]
     assert [names(v, 'away', n) for n in range(5)] == [
         ['AG'], ['ALB', 'ACD-L', 'ACD-R', 'ARB'], ['ALM', 'ARM'], ['AAM-L', 'AAM', 'AAM-R'], ['AF']]
-    assert v['home.4.1.off'] == '1' and v['home.4.1.no'] == '11' and v['home_lineup'] == '1'
+    assert v['home.4.1.no'] == '11' and v['home_lineup'] == '1'
     assert v['home_formation'] == '3-4-2-1'
     assert (v['home_lines'], v['away_lines']) == ('4', '4')
-    # The substitute who came on, with the minute; not the unused one.
-    assert (v['home.sub.1.minute'], v['home.sub.1.name'], v['home.sub.2.name']) == ("61'", 'Sub', '')
+    # Who came on for a player, with the minute; that he came off, when ESPN doesn't say for whom.
+    assert (v['home.4.1.sub'], v['away.3.2.name'], v['away.3.1.sub'], v['away.0.1.sub']) == (
+        "61'  Sub", 'AAM', 'Came off', '')
+
+
+def event(kind, minute, side, *players):
+    return {'type': {'text': kind}, 'clock': {'displayValue': minute}, 'team': {'id': side},
+            'participants': [{'athlete': {'id': i, 'displayName': name}} for i, name in players]}
+
+
+def test_goals_cards_and_replacements_on_the_pitch_and_scorers_in_the_header():
+    match = summary()
+    for team in match['rosters']:
+        for n, p in enumerate(team['roster']):
+            p['athlete']['id'] = '%s%d' % (team['team']['id'], n)
+    hg, hcd, hf, hsub = ('H0', 'H Keeper'), ('H2', 'H Back'), ('H10', 'HF'), ('H11', 'H Sub')
+    af, aam = ('A8', 'AF'), ('A9', 'AAM')
+    match['keyEvents'] = [
+        event('Goal', "4'", 'A', af, aam), event('Goal - Header', "9'", 'A', aam), event('Yellow Card', "12'", 'A', af),
+        event('Penalty - Scored', "34'", 'A', af), event('Own Goal', "40'", 'A', hcd), event('Red Card', "41'", 'H', hg),
+        event('Yellow Card', "50'", 'H', hcd), event('Second Yellow Card', "55'", 'H', hcd),
+        event('Substitution', "61'", 'H', hsub, hf), event('Goal', "90'+2'", 'H', hsub)]
+    v = mc.summary_values(match)
+    placed = {v['%s.%d.%d.name' % (s, l, n)]: tuple(v['%s.%d.%d.%s' % (s, l, n, f)] for f in ('goals', 'card', 'sub'))
+              for s in ('home', 'away') for l in range(6) for n in range(1, 6)}  # noqa: E741
+    assert placed['AF'] == ('⚽⚽', 'yellow', '') and placed['AAM'][:2] == ('⚽', '')
+    assert placed['HG'] == ('', 'red', '')
+    assert placed['HCD'] == ('', 'red', '')  # his own goal isn't a goal of his; sent off for a second yellow
+    assert placed['HF'] == ('', '', "61'  Sub")
+    assert v['home_scorers.1'] == "Sub 90'+2'" and v['home_scorers.2'] == ''
+    assert (v['away_scorers.1'], v['away_scorers.2']) == ("AF 4', 34' pen  ·  AAM 9'  ·  HCD 40' og", '')
+    assert v['home_reds'] == "HG 41'  ·  HCD 55'" and v['away_reds'] == ''
+
+
+def test_the_headers_scorers_fit_its_lines_and_two_of_a_name_stay_two():
+    events = mc.timeline([event('Goal', "%d'" % n, 'A', (str(n), 'First Surname%d' % n)) for n in range(1, 6)], 'H', None)
+    lines = mc.packed(mc.told(events, 'away', 'goal', {}))
+    assert lines == ["Surname1 1'  ·  Surname2 2'  ·  Surname3 3'", "Surname4 4'  ·  Surname5 5'"]
+    pair = mc.timeline([event('Goal', "1'", 'A', ('1', 'Jo Murphy')), event('Goal', "2'", 'A', ('2', 'Al Murphy'))], 'H')
+    assert mc.told(pair, 'away', 'goal', {}) == ["Murphy 1'", "Murphy 2'"]
+    assert mc.packed([]) == ['', ''] and len(mc.packed(['x' * 30] * 7)) == 2
+
+
+def test_the_sides_colours_differ_and_their_numbers_read():
+    team = lambda colour, other='': {'color': colour, 'alternateColor': other}  # noqa: E731
+    assert mc.club_colours(team('e20520'), team('0606fa', 'ffffff')) == ('E20520', '0606FA')
+    assert mc.club_colours(team('0606fa'), team('0606fa', '005F60')) == ('0606FA', '005F60')  # alike: the away side's other
+    assert mc.club_colours(team('ffffff'), team('ffffff', 'fefefe')) == ('FFFFFF', mc.DARK)  # both alike
+    assert mc.club_colours({}, None) == (mc.WHITE, mc.DARK) and mc.club_colours(team('red'), team('')) == (mc.WHITE, mc.DARK)
+    assert (mc.ink_on('FFFFFF'), mc.ink_on('99C5EA'), mc.ink_on('E20520')) == ('FF000000', 'FF000000', 'FFFFFFFF')
+    v = mc.summary_values(summary())
+    assert (v['home_colour'], v['home_ink'], v['away_colour'], v['away_ink']) == (
+        'FF' + mc.WHITE, 'FF000000', 'FF' + mc.DARK, 'FFFFFFFF')
 
 
 def test_header_stats_and_timeline():

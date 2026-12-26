@@ -4,10 +4,11 @@ Results or Fixtures (or its next match's Match preview). ESPN's summary of
 the match gives:
 
 - the header: the teams, their badges and formations, the competition, the
-  day, the ground, how it stands (full time, the clock, kick-off) and the
-  score;
+  day, the ground, how it stands (full time, the clock, kick-off), the score,
+  each side's scorers and who was sent off;
 - Lineups: each side's starting eleven in its formation's lines (the skin
-  draws them on a pitch) and the substitutes who came on, with the minute;
+  draws them on a pitch) in its club's colour, each player's goals and card,
+  and who came on for him, with the minute;
 - Stats: ten of ESPN's team stats, each side's share for the skin's bars;
 - Timeline: goals, cards and substitutions by minute, each with ESPN's
   time of it to the second: OK on one plays the match's catch-up from just
@@ -33,7 +34,12 @@ from . import dates, kodi
 WINDOW = 1187
 SUMMARY = 'https://site.api.espn.com/apis/site/v2/sports/soccer/all/summary'
 PLUGIN = 'plugin://plugin.video.kodiconnectforsilo/'
-LINES, PER_LINE, SUBS, EVENTS = 5, 5, 7, 24  # the skin's places
+LINES, PER_LINE, EVENTS = 5, 5, 24  # the skin's places
+SCORER_LINES, SCORER_CHARS = 2, 46  # the header's lines of scorers a side, and what fits on one
+# The sides' colours where ESPN gives none (or the away side's are too like the home side's):
+# the skin's white and near-black. Nearer than ALIKE (in RGB), two colours pass for one.
+WHITE, DARK, ALIKE = 'EDEDED', '14181F', 110
+PLAYER_FIELDS = ('no', 'name', 'goals', 'card', 'sub')
 FORM, MEETINGS, TABLE = 5, 5, 6
 BADGE = 256
 # The Stats section's rows: ESPN's stat, its label, and how it reads.
@@ -94,10 +100,96 @@ def player_name(athlete):
     return athlete.get('lastName') or (athlete.get('displayName') or '').split(' ')[-1]
 
 
-def lines(roster, formation):
+def player_key(athlete):
+    """What tells a player from the others: ESPN's id, else his name."""
+    return str((athlete or {}).get('id') or (athlete or {}).get('displayName') or '')
+
+
+def names_of(rosters):
+    """{player_key: the name the skin shows} for both sides' players."""
+    return {player_key(p.get('athlete')): player_name(p['athlete'])
+            for roster in rosters or [] for p in roster.get('roster') or [] if p.get('athlete')}
+
+
+def rgb(colour):
+    return [int(colour[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+def club_colours(home, away):
+    """The two sides' colours, from ESPN's teams (their color, else for the
+    away side its alternateColor when the two are too alike): (home, away),
+    each 'RRGGBB'."""
+    def known(team, key):
+        colour = str((team or {}).get(key) or '').upper()
+        return colour if re.match(r'^[0-9A-F]{6}$', colour) else ''
+
+    def apart(colour):
+        return sum((a - b) ** 2 for a, b in zip(rgb(first), rgb(colour))) ** 0.5
+
+    first = known(home, 'color') or WHITE
+    others = (known(away, 'color'), known(away, 'alternateColor'), DARK, WHITE)
+    return first, next(c for c in others if c and apart(c) >= ALIKE)
+
+
+def ink_on(colour):
+    """The text colour that reads on a club's colour: black or white."""
+    red, green, blue = rgb(colour)
+    return 'FF000000' if 0.299 * red + 0.587 * green + 0.114 * blue > 150 else 'FFFFFFFF'
+
+
+def on_the_pitch(events, names):
+    """What the match's events (timeline's) say of each player, for the
+    pitch: {player_key: {'goals' (a ball each), 'card' ('yellow' or 'red'),
+    'sub' ("63'  Schade": who came on for him)}}. An own goal isn't his."""
+    found, scored = {}, {}
+    for event in events:
+        keys = event['keys']
+        if not keys:
+            continue
+        player = found.setdefault(keys[0], {})
+        if event['kind'] == 'goal' and '(own goal)' not in event['text']:
+            scored[keys[0]] = scored.get(keys[0], 0) + 1
+            player['goals'] = '⚽' * scored[keys[0]] if scored[keys[0]] < 4 else '⚽×%d' % scored[keys[0]]
+        elif event['kind'] in ('yellow', 'red') and player.get('card') != 'red':
+            player['card'] = event['kind']
+        elif event['kind'] == 'sub' and len(keys) > 1:
+            on = names.get(keys[0]) or event['who'].split(' ')[-1]
+            found.setdefault(keys[1], {})['sub'] = '  '.join(p for p in (event['minute'], on) if p)
+    return found
+
+
+def told(events, side, kind, names):
+    """A side's goals (kind 'goal') or sendings-off ('red') for the header, a
+    player once: ["Barnes 34', 51'", "Wissa 60' og"]."""
+    from .sportshub import scorer
+    order, minutes, called = [], {}, {}
+    for event in events:
+        if event['side'] != side or event['kind'] != kind:
+            continue
+        last, how = scorer(event['text'])
+        player = event['keys'][0] if event['keys'] else last  # two of a side can share a surname
+        if player not in minutes:
+            order.append(player)
+            called[player] = names.get(player) or last
+        minutes.setdefault(player, []).append((event['minute'] + how).strip())
+    return [' '.join([called[player], ', '.join(m for m in minutes[player] if m)]).strip() for player in order]
+
+
+def packed(parts, most=SCORER_LINES, chars=SCORER_CHARS):
+    """The parts on at most most lines of about chars, the last taking the rest."""
+    out = []
+    for part in parts:
+        if out and (len(out) == most or len(out[-1]) + 5 + len(part) <= chars):
+            out[-1] += '  ·  ' + part
+        else:
+            out.append(part)
+    return out + [''] * (most - len(out))
+
+
+def lines(roster, formation, marks=None):
     """The starting eleven as lines, the goalkeeper's first, each from the
-    team's left to its right: [[{'no', 'name', 'off'}]]; [] before ESPN has
-    the lineup."""
+    team's left to its right: [[{'no', 'name', 'goals', 'card', 'sub'}]] (the
+    last three from marks, on_the_pitch's); [] before ESPN has the lineup."""
     starters = [p for p in roster or [] if p.get('starter')]
     if len(starters) < 11:
         return []
@@ -119,8 +211,10 @@ def lines(roster, formation):
     found[-1].extend(outfield[at:])
 
     def player(p):
+        mark = (marks or {}).get(player_key(p.get('athlete'))) or {}
         return {'no': str(p.get('jersey') or ''), 'name': player_name(p.get('athlete') or {}),
-                'off': '1' if p.get('subbedOut') else ''}
+                'goals': mark.get('goals', ''), 'card': mark.get('card', ''),
+                'sub': mark.get('sub') or ('Came off' if p.get('subbedOut') else '')}
     return [[player(p) for p in sorted(line, key=lambda p: across((p.get('position') or {}).get('abbreviation')))][:PER_LINE]
             for line in found]
 
@@ -179,8 +273,9 @@ def wall_seconds(stamp):
 def timeline(key_events, home_id, most=EVENTS):
     """Goals, cards and substitutions: [{'minute', 'side' ('home'/'away'),
     'kind' ('goal', 'yellow', 'red', 'sub'), 'text', 'who' (the player's
-    name), 'at' (when, epoch seconds; 0 if ESPN didn't say)}]. An own goal
-    is the side's it counts for (ESPN's team for it)."""
+    name), 'keys' (the players', player_key: a substitution's on, then off),
+    'at' (when, epoch seconds; 0 if ESPN didn't say)}]. An own goal is the
+    side's it counts for (ESPN's team for it). most: None for all of them."""
     found = []
     for event in key_events or []:
         kind_text = ((event.get('type') or {}).get('text') or '')
@@ -206,22 +301,10 @@ def timeline(key_events, home_id, most=EVENTS):
             text = names[0] if names else kind_text
         found.append({'minute': ((event.get('clock') or {}).get('displayValue') or ''),
                       'side': 'home' if str(team.get('id')) == home_id else 'away', 'kind': kind, 'text': text,
-                      'who': names[0] if names else '', 'at': wall_seconds(event.get('wallclock'))})
+                      'who': names[0] if names else '',
+                      'keys': [player_key(p.get('athlete')) for p in event.get('participants') or []],
+                      'at': wall_seconds(event.get('wallclock'))})
     return found[:most]
-
-
-def subs(roster, key_events, team_id):
-    """The substitutes who came on, with the minute: [{'minute', 'name'}]."""
-    minutes = {}
-    for event in key_events or []:
-        if ((event.get('type') or {}).get('text')) == 'Substitution' and str((event.get('team') or {}).get('id')) == team_id:
-            athlete = ((event.get('participants') or [{}])[0].get('athlete') or {})
-            minutes[athlete.get('displayName')] = ((event.get('clock') or {}).get('displayValue') or '')
-    found = [{'minute': minutes.get((p.get('athlete') or {}).get('displayName'), ''),
-              'name': player_name(p.get('athlete') or {})}
-             for p in roster or [] if not p.get('starter') and p.get('subbedIn')]
-    found.sort(key=lambda s: int(re.sub(r'\D.*', '', s['minute']) or 999))
-    return found[:SUBS]
 
 
 def kick_off(stamp):
@@ -387,6 +470,10 @@ def summary_values(answer):
                       (status.get('displayClock') or (status.get('type') or {}).get('shortDetail') or '') if state == 'in'
                       else 'Kick-off ' + kick_off(competition.get('date')).split('·')[-1].strip()),
            'score': '%s – %s' % (home.get('score') or '0', away.get('score') or '0') if state != 'pre' else ''}
+    everything = timeline(key_events, home_id, None)
+    names = names_of(rosters.values())
+    marks = on_the_pitch(everything, names)
+    colours = dict(zip(('home', 'away'), club_colours(home.get('team'), away.get('team'))))
     has_lineup = {}
     for side, record, team_id in (('home', home, home_id), ('away', away, away_id)):
         team = record.get('team') or {}
@@ -394,26 +481,25 @@ def summary_values(answer):
         out[side] = team.get('shortDisplayName') or team.get('displayName') or ''
         out[side + '_badge'] = logo(((team.get('logos') or [{}])[0]).get('href'))
         out[side + '_formation'] = roster.get('formation') or ''
-        found = lines(roster.get('roster'), roster.get('formation'))
+        out[side + '_colour'], out[side + '_ink'] = 'FF' + colours[side], ink_on(colours[side])
+        for n, line in enumerate(packed(told(everything, side, 'goal', names)), 1):
+            out['%s_scorers.%d' % (side, n)] = line
+        out[side + '_reds'] = '  ·  '.join(told(everything, side, 'red', names))
+        found = lines(roster.get('roster'), roster.get('formation'), marks)
         has_lineup[side] = bool(found)
         out[side + '_lines'] = str(len(found) - 1) if found else ''  # the outfield lines: the skin spaces them
         for line in range(LINES + 1):
             players = found[line] if line < len(found) else []
             for n in range(1, PER_LINE + 1):
                 player = players[n - 1] if n <= len(players) else {}
-                for field in ('no', 'name', 'off'):
+                for field in PLAYER_FIELDS:
                     out['%s.%d.%d.%s' % (side, line, n, field)] = player.get(field, '')
-        came_on = subs(roster.get('roster'), key_events, team_id)
-        for n in range(1, SUBS + 1):
-            sub = came_on[n - 1] if n <= len(came_on) else {}
-            for field in ('minute', 'name'):
-                out['%s.sub.%d.%s' % (side, n, field)] = sub.get(field, '')
     rows = stats(answer.get('boxscore'), home_id, away_id)
     for n in range(1, len(STATS) + 1):
         row = rows[n - 1] if n <= len(rows) else {}
         for field in ('label', 'home', 'away', 'away_share', 'home_rest'):
             out['stat.%d.%s' % (n, field)] = row.get(field, '')
-    events = timeline(key_events, home_id)
+    events = everything[:EVENTS]
     for n in range(1, EVENTS + 1):
         event = events[n - 1] if n <= len(events) else {}
         for field in ('minute', 'side', 'kind', 'text'):

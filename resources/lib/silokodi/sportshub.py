@@ -186,8 +186,21 @@ def logo(url, size=LOGO_SIZE):
     return 'https://a.espncdn.com/combiner/i?img=%s&h=%d&w=%d' % (match.group(1), size, size)
 
 
+# How guides shorten teams' names ("Sheff Utd v Man City").
+SHORTENED = ((r'\bman (?=utd\b|united\b|city\b)', 'manchester '), (r'\butd\b', 'united'), (r'\bsheff\b', 'sheffield'),
+             (r'\bwed\b', 'wednesday'), (r"\bnott'?m\b", 'nottingham'))
+
+
+def spelled(name):
+    """A name in lower case, its teams' in full: "Leeds Utd" is "leeds united"."""
+    name = (name or '').lower()
+    for short, full in SHORTENED:
+        name = re.sub(short, full, name)
+    return name
+
+
 def words(name):
-    return {w for w in re.findall(r'[a-z]{4,}', (name or '').lower()) if w not in TEAM_COMMON}
+    return {w for w in re.findall(r'[a-z]{4,}', spelled(name)) if w not in TEAM_COMMON}
 
 
 def team_words(team):
@@ -201,8 +214,8 @@ def score_text(home, away):
 
 
 def events(scoreboard):
-    """ESPN's scoreboard as [{'home', 'away', 'home_words', 'away_words',
-    'state' (pre, in or post), 'score', 'clock'}]."""
+    """ESPN's scoreboard as [{'home', 'away', 'home_short', 'away_short',
+    'home_words', 'away_words', 'state' (pre, in or post), 'score', 'clock'}]."""
     found = []
     for event in (scoreboard or {}).get('events') or []:
         try:
@@ -219,6 +232,8 @@ def events(scoreboard):
         elif state == 'in' and (status.get('type') or {}).get('name') == 'STATUS_HALFTIME':
             clock = 'HT'
         found.append({'home': home['team'].get('displayName') or '', 'away': away['team'].get('displayName') or '',
+                      'home_short': home['team'].get('shortDisplayName') or '',
+                      'away_short': away['team'].get('shortDisplayName') or '',
                       'home_words': sorted(team_words(home['team'])), 'away_words': sorted(team_words(away['team'])),
                       'state': state, 'clock': clock if state != 'pre' else '',
                       'score': score_text(goals(home) or '0', goals(away) or '0') if state != 'pre' else ''})
@@ -440,16 +455,34 @@ def sporty(group, title):
 
 
 def title_key(title):
-    return re.sub(r'[^a-z0-9]', '', (title or '').lower())
+    """A title as compared with another's: "Leeds Utd" is "Leeds United"."""
+    return re.sub(r'[^a-z0-9]', '', spelled(title))
+
+
+def live_heading(title, event):
+    """A live match's name with its score ("Aston Villa 2 – 0 Leeds"), else its title."""
+    if not event or not event['score']:
+        return title
+    return '%s %s %s' % (event.get('home_short') or event['home'], event['score'],
+                         event.get('away_short') or event['away'])
+
+
+def live_badge(event):
+    """A live card's badge: LIVE and the match's minute ("LIVE  90+6'"), FT once it's over."""
+    clock = (event or {}).get('clock') or ''
+    if not clock or event['state'] == 'post':
+        return clock or 'LIVE'
+    return 'LIVE  ' + clock.replace("'+", '+')
 
 
 def live_cards(found, playing, groups, scores, now, soon_too=True):
     """On TV's values for what's on: live sport on now (with its score and
     clock when ESPN knows the match) and, with soon_too (when the guide
-    couldn't be read), starting within AHEAD; one card a match (its first
-    channel by number), the playing channel's left out."""
+    couldn't be read), starting within AHEAD; one card a match, however its
+    channels spell it, the playing channel left out. OK plays its channel,
+    or offers its channels when it's on several."""
     from . import channels, tvrows
-    on, soon, seen = [], [], set()
+    on, soon, seen = [], [], {}
     for channel in sorted(found, key=lambda c: (c.get('channelnumber') or 10 ** 6, c.get('label') or '')):
         if channel.get('hidden') or channel.get('channelid') == playing:
             continue
@@ -463,25 +496,41 @@ def live_cards(found, playing, groups, scores, now, soon_too=True):
             stop = channels.utc_seconds(programme['endtime']) if programme.get('endtime') else start
             if which == 'next' and (not soon_too or start - now > AHEAD):
                 continue
+            event = event_for(title, scores) if which == 'now' else None
             key = title_key(title)
-            if key in seen:
+            card = seen.get(key) or (seen.get((event['home'], event['away'])) if event else None)
+            if card:
+                seen[key] = card
+                if which == 'now' and card['tag'] == 'LIVE':
+                    card['on'].append(channel)
+                    card['titles'].append(title)
                 continue
-            seen.add(key)
             # The programme's picture (the guide's), else the skin shows the logo.
-            card = {'title': title, 'channel': name, 'logo': channel.get('icon') or '',
-                    'picture': programme.get('thumbnail') or '',
-                    'play': watch_url([str(channel['channelid'])]), 'start': start, 'reminded': ''}
+            card = {'title': title, 'titles': [title], 'channel': name, 'logo': channel.get('icon') or '',
+                    'picture': programme.get('thumbnail') or '', 'on': [channel], 'start': start, 'reminded': ''}
+            seen[key] = card
             if which == 'now':
-                event = event_for(title, scores)
+                if event:
+                    seen[(event['home'], event['away'])] = card
                 card.update(tag='LIVE', progress=str(int(programme.get('progresspercentage') or 0)),
                             score=event['score'] if event else '', clock=event['clock'] if event else '',
-                            sub='  ·  '.join(p for p in (name, mapping.seconds_left(stop - now)) if p))
+                            heading=live_heading(title, event), badge=live_badge(event), stop=stop)
                 on.append(card)
             else:
-                card.update(tag='UPCOMING', progress='', score='', clock='',
+                card.update(tag='UPCOMING', progress='', score='', clock='', heading=title, badge='',
+                            play=watch_url([str(channel['channelid'])]),
                             sub='Starts %s  ·  %s' % (kodi.clock(start), name))
                 soon.append(card)
             break  # what's on now; what's next only when nothing live is on
+    for card in on:
+        # The Match day group's channels show a match's best feed again: not one more.
+        shown = [c for c in card['on'] if groups.get(c.get('label')) != tvrows.MATCH_DAY] or card['on'][:1]
+        shown.sort(key=lambda c: tvrows.feed_rank(c.get('label') or ''))
+        card['channels'] = [c.get('label') or '' for c in shown]
+        card['channel'], card['logo'] = card['channels'][0], shown[0].get('icon') or ''
+        card['play'] = watch_url([str(c['channelid']) for c in shown])
+        where = card['channel'] if len(shown) == 1 else '%d channels' % len(shown)
+        card['sub'] = '  ·  '.join(p for p in (where, mapping.seconds_left(card['stop'] - now)) if p)
     on.sort(key=lambda c: c['start'])
     soon.sort(key=lambda c: c['start'])
     return (on + soon)[:LIVE]
@@ -550,13 +599,35 @@ def upcoming_cards(shows, by_name, reminded, now, skip=()):
             continue
         ids = [str(by_name[n]['channelid']) for n in names]
         reminder = tvrows.reminded_near(show['start'], reminded, ids, show['title'])
-        cards.append({'title': show['title'], 'channel': names[0], 'logo': by_name[names[0]].get('icon') or '',
+        cards.append({'title': show['title'], 'heading': show['title'], 'badge': '', 'channel': names[0],
+                      'logo': by_name[names[0]].get('icon') or '',
                       'sub': '%s  ·  %s%s' % (when_text(show['start'], now), names[0],
                                               '  ·  reminder set' if reminder else ''),
                       'picture': show.get('picture') or '', 'tag': 'UPCOMING', 'progress': '', 'score': '',
                       'clock': '', 'start': show['start'], 'reminded': '1' if reminder else '',
                       'play': remind_url(show['start'], ids, show['title'])})
     return cards
+
+
+def day_word(start, now):
+    """A match's day as its card says it: Tonight (from five), Today,
+    Tomorrow, else 'Wed 30 Dec'."""
+    import datetime
+    at = datetime.datetime.fromtimestamp(start)
+    days = (at.date() - datetime.date.fromtimestamp(now)).days
+    if days == 0:
+        return 'Tonight' if at.hour >= 17 else 'Today'
+    return 'Tomorrow' if days == 1 else dates.short_day(start)
+
+
+def where_on(name, channel, sides):
+    """Where a match is on, as the page says it: its channel's name, or its
+    number for a channel named after one of the sides ("On Leeds United"
+    reads as the team)."""
+    said, number = words(name), (channel or {}).get('channelnumber')
+    if number and said and any(said <= set(side.get('words') or ()) for side in sides):
+        return 'channel %s' % number
+    return name
 
 
 def fixture_cards(found, shows, by_name, reminded, now):
@@ -573,6 +644,7 @@ def fixture_cards(found, shows, by_name, reminded, now):
         ids = [str(by_name[n]['channelid']) for n in names]
         title = '%s v %s' % (fixture['home']['name'], fixture['away']['name'])
         on = fixture['start'] <= now and bool(ids)
+        where = where_on(names[0], by_name[names[0]], (fixture['home'], fixture['away'])) if names else ''
         reminder = tvrows.reminded_near(fixture['start'], reminded, ids, title)
         cards.append({
             'title': title, 'start': fixture['start'],
@@ -583,6 +655,8 @@ def fixture_cards(found, shows, by_name, reminded, now):
             'home_big': fixture['home']['big_badge'], 'away_big': fixture['away']['big_badge'],
             'line': '  ·  '.join(p for p in (day_text(fixture['when']), fixture['competition'],
                                              names[0] if names else '') if p),
+            'top': '  ·  '.join(p for p in (day_word(fixture['start'], now), fixture['competition']) if p),
+            'where': where, 'foot': where[:1].upper() + where[1:] if where else 'Not in the guide yet',
             'reminded': '1' if reminder and not on else '', 'live': '1' if on else '',
             'watch': watch_url(ids) if on else '', 'remind': remind_url(fixture['start'], ids, title),
             'play': watch_url(ids) if on else remind_url(fixture['start'], ids, title),
@@ -669,7 +743,7 @@ def next_match(card, now, match=None):
             'next.when': match['clock'] if match.get('state') == 'in' else
             '%s  ·  %s' % (dates.long_day(card['start']), dates.clock(card['start'])),
             'next.facts': (match.get('scorers') or 'No goals yet') if playing else '  ·  '.join(p for p in facts if p),
-            'next.channel': ('On %s' % card['channel']) if card['channel'] else "Its channel shows once it's in the guide",
+            'next.channel': ('On %s' % (card.get('where') or card['channel'])) if card['channel'] else "Its channel shows once it's in the guide",
             'next.reminded': card['reminded'], 'next.live': card['live'], 'next.watch': card['watch'],
             'next.remind': card['remind'], 'next.centre': card.get('centre', ''),
             'next.centre_label': 'Match centre' if playing else 'Match preview'}
@@ -961,9 +1035,10 @@ def highlights():
 
 # The cards' values Skyline reads (its build_hub.py and build_sports.py); a fixture's play, live,
 # reminded and start are the match centre's too (matchcentre.open_match).
-LIVE_FIELDS = ('title', 'sub', 'logo', 'picture', 'tag', 'progress', 'score', 'clock', 'reminded', 'play')
-FIXTURE_FIELDS = ('time', 'home', 'away', 'home_badge', 'away_badge', 'line', 'reminded', 'live', 'play', 'centre',
-                  'start')
+LIVE_FIELDS = ('title', 'heading', 'badge', 'sub', 'logo', 'picture', 'tag', 'progress', 'score', 'clock', 'reminded',
+               'play')
+FIXTURE_FIELDS = ('time', 'home', 'away', 'home_badge', 'away_badge', 'line', 'top', 'foot', 'reminded', 'live', 'play',
+                  'centre', 'start')
 RESULT_FIELDS = ('date', 'competition', 'line', 'home', 'away', 'home_badge', 'away_badge', 'score', 'outcome',
                  'centre')
 TABLE_FIELDS = ('rank', 'name', 'badge', 'played', 'gd', 'points', 'mine')
@@ -1184,9 +1259,9 @@ def gather(online=True):
     live = live_cards(found, playing, groups, scores, now, soon_too=shows is None)
     by_name = {c.get('label'): c for c in found if not c.get('hidden') and c.get('label')}
     reminded = tvrows.load_reminders()  # with each's title and channels: see upcoming_cards
-    on_now = [{'title': c['title'], 'start': c['start'], 'channels': [c['channel']]} for c in live
+    on_now = [{'title': c['title'], 'start': c['start'], 'channels': c['channels']} for c in live
               if c.get('tag') == 'LIVE']
-    live += upcoming_cards(shows or [], by_name, reminded, now, {title_key(c['title']) for c in live})
+    live += upcoming_cards(shows or [], by_name, reminded, now, {title_key(t) for c in live for t in c['titles']})
     live.sort(key=lambda c: (c.get('tag') != 'LIVE', c['start']))
     named = [(name, team) for name, team in ((name, store.team(name)) for name in teams) if team]
     known = [team for _, team in named]

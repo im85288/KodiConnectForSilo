@@ -192,11 +192,55 @@ def test_live_now_is_live_sport_on_now_then_soon_without_the_playing_one():
         ('Leeds v Wolves', 'TNT Sports 1', 'LIVE'),
         ('DP World Tour', 'Sky Sports Golf', 'UPCOMING')]
     assert cards[0]['score'] == '1 – 0' and cards[0]['clock'] == "62'" and cards[0]['progress'] == '65'
-    assert cards[0]['sub'] == 'Sky Sports Main Event  ·  30 min left'
-    assert cards[0]['play'].endswith('mode=play_channel&id=1')
+    # On two channels, one titled otherwise: one card, OK offers both.
+    assert cards[0]['sub'] == '2 channels  ·  30 min left' and cards[0]['play'].endswith('mode=tv_watch&ids=1,2')
+    assert cards[1]['sub'] == 'TNT Sports 1  ·  1 h left' and cards[1]['play'].endswith('mode=play_channel&id=3')
+    assert [(c['badge'], c['heading']) for c in cards] == [
+        ("LIVE  62'", 'Newcastle United 1 – 0 Chelsea'), ('LIVE  HT', 'Leeds United 0 – 0 Wolves'), ('', 'DP World Tour')]
     assert cards[0]['picture'] == 'http://playlist/img/match.jpg' and cards[1]['picture'] == ''
     assert cards[1]['logo'] == 'TNT Sports 1.png'
     assert cards[2]['sub'].startswith('Starts ') and cards[2]['score'] == ''
+
+
+def test_a_match_is_one_card_however_its_channels_spell_it():
+    board = {'events': [{'competitions': [{'status': {'displayClock': "90'+6'", 'type': {'state': 'in'}}, 'competitors': [
+        {'homeAway': 'home', 'score': '2', 'team': {'displayName': 'Sheffield United', 'shortDisplayName': 'Sheffield Utd'}},
+        {'homeAway': 'away', 'score': '0', 'team': {'displayName': 'Middlesbrough', 'shortDisplayName': 'Boro'}}]}]}]}
+    on = lambda title: programme(title, NOW - 3600, NOW + 1800)  # noqa: E731
+    found = [channel(1, 1, 'Sky Sports Football', on('EFL: Sheff Utd v Middlesbrough')),
+             channel(2, 2, 'Sky Sports UHD 2', on('Sheffield United v Middlesbrough')),
+             channel(3, 50, 'Our match', on('Sheffield Utd v Boro')),
+             channel(4, 4, 'TNT Sports 1', on('Aston Villa v Leeds Utd')), channel(5, 5, 'TNT Sports 2', on('Aston Villa v Leeds United')),
+             channel(6, 51, 'Our other match', on('Napoli v AC Milan'))]
+    groups = {c['label']: 'Match day' if c['label'].startswith('Our') else 'Sky Sports' for c in found}
+    cards = sportshub.live_cards(found, 0, groups, sportshub.events(board), NOW)
+    assert [(c['heading'], c['badge'], c['channels']) for c in cards] == [
+        # The UHD feed first; the Match day group's channel, the same feed again, isn't one more.
+        ('Sheffield Utd 2 – 0 Boro', 'LIVE  90+6\'', ['Sky Sports UHD 2', 'Sky Sports Football']),
+        ('Aston Villa v Leeds Utd', 'LIVE', ['TNT Sports 1', 'TNT Sports 2']),  # without ESPN's: by the titles
+        ('Napoli v AC Milan', 'LIVE', ['Our other match'])]  # on no other
+    assert cards[0]['play'].endswith('ids=2,1') and cards[0]['logo'] == 'Sky Sports UHD 2.png'
+    # What's still to come skips the match under any of its titles.
+    assert {sportshub.title_key(t) for t in cards[0]['titles']} >= {'sheffieldunitedvmiddlesbrough', 'sheffieldunitedvboro'}
+    # Over, its programme still on.
+    board['events'][0]['competitions'][0]['status'] = {'type': {'state': 'post', 'shortDetail': 'FT'}}
+    assert sportshub.live_cards(found, 0, groups, sportshub.events(board), NOW)[0]['badge'] == 'FT'
+
+
+def test_a_channel_on_a_listed_match_still_gives_its_next():
+    match = programme('Leeds v Wolves', NOW - 600, NOW + 600)
+    found = [channel(1, 1, 'TNT Sports 1', match),
+             channel(2, 2, 'TNT Sports 2', match, programme('Darts Final', NOW + 600, NOW + 7200))]
+    groups = {'TNT Sports 1': 'TNT Sports', 'TNT Sports 2': 'TNT Sports'}
+    cards = sportshub.live_cards(found, 0, groups, [], NOW)
+    assert [(c['title'], c['tag']) for c in cards] == [('Leeds v Wolves', 'LIVE'), ('Darts Final', 'UPCOMING')]
+
+
+def test_a_shortened_team_is_the_team():
+    assert sportshub.words('Sheff Utd') == {'sheffield'} and sportshub.words("Nott'm Forest") == sportshub.words('Nottingham Forest')
+    assert sportshub.words('Notts County') & sportshub.words('Nottingham Forest') == set()  # another club
+    assert 'manchester' in sportshub.words('Man City') and 'manchester' not in sportshub.words('Isle of Man TT')
+    assert sportshub.title_key('Leeds Utd v Sheff Wed') == sportshub.title_key('Leeds United v Sheffield Wednesday')
 
 
 def test_sport_is_a_sports_group_or_a_fixture_never_news():
@@ -309,11 +353,26 @@ def test_fixture_cards_give_the_channel_and_a_reminder_or_watch():
     assert card['channel'] == 'Sky Sports Main Event' and card['line'].endswith('Premier League  ·  Sky Sports Main Event')
     assert card['reminded'] == '1' and card['live'] == ''
     assert card['play'] == card['remind'] and 'mode=tv_remind&start=%d&ids=11,12&' % KICK_OFF in card['play']
+    assert card['foot'] == card['where'] == 'Sky Sports Main Event' and card['top'] == 'Sat 19 Dec  ·  Premier League'
+    # A channel named after one of the sides goes by its number.
+    ours = [dict(shows[0], channels=['Newcastle United'])]
+    own, = sportshub.fixture_cards([a_fixture(KICK_OFF)], ours, {'Newcastle United': {
+        'channelid': 13, 'label': 'Newcastle United', 'channelnumber': 50}}, [], now)
+    assert (own['foot'], own['where'], own['channel']) == ('Channel 50', 'channel 50', 'Newcastle United')
+    assert sportshub.next_match(own, now)['next.channel'] == 'On channel 50'
     # Not in the guide yet: a reminder without channels; on now: watch it.
     later, = sportshub.fixture_cards([a_fixture(KICK_OFF)], [], CHANNELS, [], now)
+    assert later['foot'] == 'Not in the guide yet'
     assert later['channel'] == '' and 'ids=&title=Brentford%20v%20Newcastle' in later['play']
     on, = sportshub.fixture_cards([a_fixture(KICK_OFF)], shows, CHANNELS, [str(KICK_OFF)], KICK_OFF + 600)
     assert on['live'] == '1' and on['reminded'] == '' and 'mode=tv_watch&ids=11,12' in on['play']
+
+
+def test_a_fixtures_day_in_words():
+    import datetime
+    at = lambda day, hour: int(datetime.datetime(2026, 12, day, hour).timestamp())  # noqa: E731
+    assert [sportshub.day_word(at(day, hour), at(26, 9)) for day, hour in ((26, 15), (26, 17), (27, 15), (30, 19))] == [
+        'Today', 'Tonight', 'Tomorrow', 'Wed 30 Dec']
 
 
 def test_on_tv_adds_the_guides_live_sport_to_come_with_reminders():

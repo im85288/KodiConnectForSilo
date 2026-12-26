@@ -761,7 +761,7 @@ def test_the_match_centre_publishes_only_what_the_skin_reads(monkeypatch):
     assert (values['home_lineup'], values['lineups_out']) == ('', '')
     assert not {'away_lineup', 'ev.count', 'stat.count', 'stat.1.home_share'} & set(values)
     # The lineups: the home side's first, then both.
-    monkeypatch.setattr(matchcentre, 'lines', lambda roster, formation: [[{'no': '1', 'name': 'G', 'off': ''}]]
+    monkeypatch.setattr(matchcentre, 'lines', lambda roster, formation, marks: [[{'no': '1', 'name': 'G'}]]
                         if roster else [])
     sides = [{'homeAway': 'home', 'team': {'id': 'H'}}, {'homeAway': 'away', 'team': {'id': 'A'}}]
     answer = {'header': {'competitions': [{'competitors': sides}]},
