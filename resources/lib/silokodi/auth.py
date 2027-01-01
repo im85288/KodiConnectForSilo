@@ -225,7 +225,8 @@ def wait_for_approval(client, request):
     """poll_for_approval with Kodi's dialog showing the code."""
     code = request['user_code']
     shown = '%s-%s' % (code[:4], code[4:]) if len(code) == 8 and code.isdigit() else code
-    text = kodi.string(30102) % (request.get('verification_uri') or client.server_url + '/activate', shown)
+    # The code first: a skin's box may have no room for the lines after a long address.
+    text = kodi.string(30102) % (shown, request.get('verification_uri') or client.server_url + '/activate')
     dialog = xbmcgui.DialogProgress()
     dialog.create('KodiConnectForSilo', text)
     started, length = time.time(), request.get('expires_in') or 900

@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
+import re
 import socket
 import struct
+from pathlib import Path
 
 import pytest
 import requests
@@ -240,3 +242,13 @@ def test_a_first_address_that_fails_is_offered_again(signing_in, tmp_path, monke
     assert auth.ask_server(kept) is None and offered == ['https://other.example']
     assert kept.get('server_url') is None and kept.get('device_id') == store.get('device_id')
 
+
+def test_the_code_is_on_the_dialogs_first_line(signing_in, tmp_path, monkeypatch):
+    strings = (Path(__file__).parent.parent / 'resources/language/resource.language.en_gb/strings.po').read_text('utf-8')
+    monkeypatch.setattr(auth.kodi, 'string', lambda number: re.search(r'"#%d"\nmsgid "(.*)"' % number, strings).group(1))
+    shown = []
+    monkeypatch.setattr(auth.xbmcgui.DialogProgress, 'create', lambda self, heading, text: shown.append(text))
+    _Silo.answer = {'status': 'approved', 'tokens': TOKENS}
+    assert auth.sign_in(Store(str(tmp_path)))
+    lines = shown[0].split('[CR]')
+    assert '1234-5678' in lines[0] and 'https://other.example/activate' in lines[-1]

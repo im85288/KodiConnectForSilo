@@ -115,7 +115,7 @@ msgid "Could not reach %s:[CR]%s"
 msgstr ""
 
 msgctxt "#30102"
-msgid "On your phone or computer, open[CR][B]%s[/B][CR]and enter the code[CR][B]%s[/B]"
+msgid "Your code: [B]%s[/B][CR]Enter it on your phone or computer at[CR][B]%s[/B]"
 msgstr ""
 
 msgctxt "#30103"
