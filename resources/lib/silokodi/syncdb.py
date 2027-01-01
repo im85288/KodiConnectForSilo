@@ -230,7 +230,7 @@ class SyncDB(object):
         with self._lock:
             self._run('DELETE FROM items')
             self._run('DELETE FROM art')
-            self._run('DELETE FROM meta')
+            self._run("DELETE FROM meta WHERE key != 'collection_playlists'")
             self._commit()
 
     # ----- artwork -----

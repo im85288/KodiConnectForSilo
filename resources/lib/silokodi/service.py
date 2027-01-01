@@ -1281,6 +1281,7 @@ class Service(object):
         # The skin's rows first: they only need Silo, not the sync.
         self.publish_layout_safely()
         try:
+            self.syncer.sync_collections = kodi.setting_bool('sync_collections')
             self.syncer.sync(self.excluded())
         finally:
             if self.progress_dialog:
@@ -1627,12 +1628,11 @@ class Service(object):
         collection added to Home)."""
         server = self.client.server_url.rstrip('/')
         try:
-            items = self.client.get('/library/%s/collections/%s/items' % (library_id, collection_id),
-                                    limit=3).get('items') or []
+            items = list(itertools.islice(self.collection_titles(library_id, collection_id, limit=3), 3))
         except (ApiError, requests.RequestException):
             return [], '', ''
         absolute = lambda url: server + url if url.startswith('/') else url
-        posters = [absolute(url) for url in (item.get('poster_url') or '' for item in items[:3]) if url]
+        posters = [absolute(url) for url in (item.get('poster_url') or '' for item in items) if url]
         first = next((item for item in items if item.get('backdrop_url')), None)
         if not first:
             return posters, '', ''
@@ -1651,13 +1651,19 @@ class Service(object):
             raise
         return also_in_cards(answer, self.client.server_url)
 
+    def collection_titles(self, library_id, collection_id, **params):
+        """A collection's titles in Silo's order. A personal collection is on a
+        library's Collections tab, but its titles are only in the catalog (404)."""
+        try:
+            yield from self.client.pages('/library/%s/collections/%s/items' % (library_id, collection_id), **params)
+        except ApiError as error:
+            if error.status != 404:
+                raise
+            yield from self.client.pages('/catalog', source='user_collection', collection_id=collection_id, **params)
+
     def collection_items(self, library_id, collection_id):
         """A library collection's titles as Kodi library ids, in Silo's order."""
-        items = []
-        for item in self.client.pages('/library/%s/collections/%s/items' % (library_id, collection_id)):
-            items.append(item)
-            if len(items) >= COLLECTION_LIMIT:
-                break
+        items = list(itertools.islice(self.collection_titles(library_id, collection_id), COLLECTION_LIMIT))
         return home_row_items({'items': items}, 'collection', self.db)
 
     def person(self, content_id, name):

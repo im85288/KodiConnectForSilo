@@ -1952,3 +1952,281 @@ def test_an_info_pages_also_in_row_is_poster_cards_that_open_their_collection(tm
     assert lines[1:8] == ['#EXTINF:-1,Marvel', '#KODIPROP:home.type=collection', '#KODIPROP:home.card.title=Marvel',
                           '#KODIPROP:home.art.poster=http://s/p.jpg', '#KODIPROP:home.card.sub=30 titles',
                           '#KODIPROP:silo.open=' + opens, opens]
+
+
+def test_collection_playlists(syncer, silo, tmp_path, query, monkeypatch):
+    from xml.etree import ElementTree
+    from resources.lib.silokodi import kodi
+    monkeypatch.setattr(kodi, 'video_playlists', lambda: str(tmp_path))
+    cards = [{'id': 1, 'title': 'A & B', 'item_count': 2}, {'id': 2, 'title': 'Crime', 'item_count': 1}]
+    listed = []
+    monkeypatch.setattr(kodi.xbmcvfs, 'listdir', lambda folder: listed.append(len(list(tmp_path.glob('*.xsp')))))
+    silo.get = lambda path: {'collections': cards}  # both libraries'
+    silo.pages = lambda path: [{'content_id': 'movie-1'}, {'content_id': 'series-1'}][:2 if '/1/items' in path else 1]
+    syncer.sync_collections = True
+    syncer.sync()
+    tags = "SELECT name, media_type FROM tag JOIN tag_link USING(tag_id) WHERE name LIKE 'Silo • %' ORDER BY 1,2"
+    assert query(tags) == [('Silo • A & B', 'movie'), ('Silo • A & B', 'tvshow'), ('Silo • Crime', 'movie')]
+    assert sorted(ElementTree.parse(path).findtext('rule/value') for path in tmp_path.glob('*.xsp')) == [
+        name for name, kind in query(tags)]
+    assert listed == [3, 3]  # by Kodi, once written
+    cards.pop()
+    cards[0]['title'] = 'New'
+    syncer.sync()
+    assert len(list(tmp_path.glob('*.xsp'))) == 2
+    assert {name for name, kind in query(tags)} == {'Silo • New'}
+    syncer.sync_collections = False
+    syncer.sync()
+    assert not query(tags) and not list(tmp_path.glob('*.xsp'))
+
+
+TAGS = 'SELECT c00, name FROM tag JOIN tag_link USING (tag_id) JOIN movie ON idMovie = media_id ' \
+    "WHERE media_type = 'movie' ORDER BY 1, 2"
+
+
+@pytest.fixture
+def collected(syncer, silo, tmp_path, monkeypatch):
+    """Two synced collections, Crime and Heists, both of movie-1; .broken: paths Silo fails on."""
+    from resources.lib.silokodi import kodi
+    monkeypatch.setattr(kodi, 'video_playlists', lambda: str(tmp_path / 'playlists'))
+    silo.broken, silo.members = set(), ['movie-1']
+
+    def answer(path, value):
+        if path in silo.broken:
+            raise ApiError(404, 'not_found', 'gone')
+        return value
+    silo.cards = [{'id': 1, 'title': 'Crime', 'item_count': 1}, {'id': 2, 'title': 'Heists', 'item_count': 1}]
+    silo.get = lambda path: answer(path, {'collections': silo.cards if path.startswith('/library/1/') else []})
+    silo.pages = lambda path: answer(path, [{'content_id': content_id} for content_id in silo.members])
+    syncer.sync_collections = True
+    syncer.sync()
+    return syncer
+
+
+CRIME, HEISTS = 'Silo • Crime', 'Silo • Heists'
+
+
+def test_a_renamed_librarys_old_tag_goes_and_a_rewritten_film_keeps_its_collections(collected, silo, query):
+    silo.libraries_list[0]['name'] = 'Films'
+    collected.db.forget_fingerprints()
+    collected.sync_collections = False
+    collected.db.set_meta('collection_playlists', None)  # no collection sync: the films' own writes only
+    collected.sync()
+    assert query(TAGS) == [('Heat', 'Films'), ('Heat', CRIME), ('Heat', HEISTS), ('Thief', 'Films')]
+
+
+def test_a_library_named_like_a_collection_tag_syncs(syncer, silo, query):
+    silo.libraries_list[0]['name'] = 'Silo • Movies'
+    for _ in range(2):
+        syncer.db.forget_fingerprints()
+        syncer.sync()
+        assert query(TAGS) == [('Heat', 'Silo • Movies'), ('Thief', 'Silo • Movies')]
+
+
+def test_a_season_row_to_keep_is_not_removed(syncer, open_kodi, query):
+    syncer.sync()
+    show_id, season_id = query('SELECT idShow, idSeason FROM seasons WHERE season = 1')[0]
+    with open_kodi() as kodi:
+        kodi.remove_show_season(show_id, 1, keep={season_id})
+    assert query('SELECT idSeason FROM seasons WHERE season = 1') == [(season_id,)]
+
+
+def test_a_household_profile_removes_no_collection(collected, silo, query, tmp_path):
+    before = query(TAGS)
+
+    def refused():
+        raise ApiError(403, 'forbidden', 'primary profile only')
+    silo.libraries = refused
+    everything, silo.user_libraries = silo.user_libraries, lambda: []
+    collected.sync()
+    assert query(TAGS) == before and len(list((tmp_path / 'playlists').glob('*.xsp'))) == 2
+    silo.user_libraries, silo.members = everything, ['movie-2']
+    collected.sync()
+    assert query(TAGS) == sorted(before + [('Thief', CRIME), ('Thief', HEISTS)])
+    collected.sync_collections = False
+    collected.sync()
+    assert query(TAGS) == [('Heat', 'Movies'), ('Thief', 'Movies')]
+    assert not list((tmp_path / 'playlists').glob('*.xsp'))
+
+
+def test_a_collection_silo_fails_on_stays_and_the_others_sync(collected, silo, query, tmp_path):
+    silo.members = ['movie-2']
+    silo.broken = {'/library/1/collections/1/items'}
+    collected.sync()
+    after = [('Heat', 'Movies'), ('Heat', CRIME), ('Thief', 'Movies'), ('Thief', HEISTS)]
+    assert query(TAGS) == after
+    silo.broken = {'/library/2/collections'}  # which may have more of either
+    collected.sync()
+    after.insert(3, ('Thief', CRIME))
+    assert query(TAGS) == after
+    silo.broken = {'/library/1/collections'}
+    collected.sync()
+    assert query(TAGS) == after and len(list((tmp_path / 'playlists').glob('*.xsp'))) == 2
+    silo.broken = set()
+    collected.sync()
+    assert query(TAGS) == [('Heat', 'Movies'), ('Thief', 'Movies'), ('Thief', CRIME), ('Thief', HEISTS)]
+
+
+def test_failed_read_after_rename(collected, silo, query, tmp_path):
+    silo.cards[0]['title'] = 'Noir'
+    silo.broken = {'/library/1/collections/1/items'}
+    collected.sync()
+    assert ('Heat', CRIME) in query(TAGS)
+    assert len(list((tmp_path / 'playlists').glob('*.xsp'))) == 2
+    silo.broken.clear()
+    collected.sync()
+    assert ('Heat', CRIME) not in query(TAGS)
+    assert ('Heat', 'Silo • Noir') in query(TAGS)
+
+
+def test_tags_dont_wait_for_playlists_that_fail(collected, silo, query, monkeypatch, tmp_path):
+    from resources.lib.silokodi import sync as sync_module
+    folder = tmp_path / 'playlists'
+
+    def refuse(path):
+        raise PermissionError('read-only')
+    with monkeypatch.context() as patch:
+        patch.setattr(sync_module.os, 'remove', refuse)
+        collected.sync_collections = False
+        collected.sync()
+    assert query(TAGS) == [('Heat', 'Movies'), ('Thief', 'Movies')] and len(list(folder.glob('*.xsp'))) == 2
+    collected.sync()
+    assert not list(folder.glob('*.xsp'))
+    folder.rmdir()
+    folder.write_text('not a folder')
+    collected.sync_collections = True
+    collected.sync()
+    assert ('Heat', CRIME) in query(TAGS)
+    folder.unlink()
+    collected.sync()
+    assert len(list(folder.glob('*.xsp'))) == 2
+
+
+def test_a_personal_collection_opens_from_the_catalog(syncer, silo):
+    from types import SimpleNamespace
+    from resources.lib.silokodi import service
+    syncer.sync()
+
+    def pages(path, **params):
+        if path != '/catalog':
+            raise ApiError(404, 'not_found', 'Collection not found')
+        assert (params['source'], params['collection_id']) == ('user_collection', 'c1')
+        return iter([{'content_id': 'movie-1', 'type': 'movie', 'poster_url': '/p.jpg'}])
+    svc = service.Service.__new__(service.Service)
+    svc.client, svc.db, svc.port = SimpleNamespace(pages=pages, server_url='http://s'), syncer.db, 1
+    assert [item['kodi_id'] for item in svc.collection_items('1', 'c1')] == [syncer.db.get('movie-1')['kodi_id']]
+    assert svc.collection_fan('1', 'c1') == (['http://s/p.jpg'], '', '')
+
+
+def test_disable_after_partial_write(collected, monkeypatch, tmp_path):
+    from resources.lib.silokodi import fileio
+    collected.sync_collections = False
+    collected.sync()
+    folder = tmp_path / 'playlists'
+    write = fileio.write_atomic
+
+    def fail_second(path, data):
+        if list(folder.glob('*.xsp')):
+            raise OSError('disk full')
+        write(path, data)
+
+    monkeypatch.setattr(fileio, 'write_atomic', fail_second)
+    collected.sync_collections = True
+    collected.sync()
+    assert len(list(folder.glob('*.xsp'))) == 1
+    collected.sync_collections = False
+    collected.sync()
+    assert not list(folder.glob('*.xsp'))
+
+
+def test_personal_collections_across_three_libraries(syncer, silo, tmp_path, query, monkeypatch):
+    from xml.etree import ElementTree
+    from resources.lib.silokodi import kodi
+
+    monkeypatch.setattr(kodi, 'video_playlists', lambda: str(tmp_path))
+    silo.libraries_list[0]['box_sets_enabled'] = True
+    silo.box_sets['86'] = dict(title='Mann', id='86', members=['movie-1', 'movie-2'])
+    silo.libraries_list[1]['name'] = 'TV Shows'
+    silo.libraries_list.append(dict(id='3', name='Movies (Archive)', type='movies', enabled=True))
+    for n in range(3, 51):
+        silo.add_movie(movie('movie-%d' % n, 'Film %d' % n))
+    films = list(silo.movies)
+    silo.add_movie(movie('archive', 'Archived'))
+    silo.add_show(series('series-2'), {1: [episode('series-2', 1, 1)]})
+    catalog = silo.catalog
+
+    def by_library(library_id, media_type):
+        if media_type != 'movie':
+            return catalog(library_id, media_type)
+        return [item for item in catalog('1', 'movie')
+                if (item['content_id'] == 'archive') == (library_id == '3')]
+
+    silo.catalog = by_library
+    bfi = 'BFI - 50 films to see by age 15'
+    groups = {'a': films + ['archive'], 'b': ['movie-1'], 'c': ['movie-2', 'archive'],
+              'd': ['series-1', 'series-2']}
+    names = {'a': bfi, 'b': 'Test Family', 'c': 'Test Favorites', 'd': 'Test Family'}
+    cards = [dict(id=k, title=names[k], item_count=len(ids), creator_profile_id='1') for k, ids in groups.items()]
+    silo.get = lambda path: {'collections': [], 'groups': [{'collections': cards}]}
+    calls = []
+
+    def members(path, source, collection_id):
+        assert (path, source) == ('/catalog', 'user_collection')
+        calls.append(collection_id)
+        return [{'content_id': cid} for cid in groups[collection_id]]
+
+    silo.pages = members
+    links = """SELECT name, media_type, media_id FROM tag JOIN tag_link USING(tag_id)
+               WHERE name LIKE 'Silo • %'"""
+
+    def check_sync():
+        calls.clear()
+        syncer.sync()
+        assert sorted(calls) == sorted(groups)
+        favorites = cards[2]['title']
+        expected = {('Silo • ' + bfi, 'movie'): films + ['archive'],
+                    ('Silo • Test Family', 'movie'): ['movie-1'],
+                    ('Silo • ' + favorites, 'movie'): ['movie-2', 'archive'],
+                    ('Silo • Test Family', 'tvshow'): ['series-1', 'series-2']}
+        assert sorted(query(links)) == sorted((name, kind, syncer.db.get(cid)['kodi_id'])
+                                              for (name, kind), ids in expected.items() for cid in ids)
+        playlists = []
+        for path in tmp_path.glob('*.xsp'):
+            root = ElementTree.parse(path).getroot()
+            name = root.findtext('name')
+            assert root.tag == 'smartplaylist'
+            assert root.find('rule').attrib == {'field': 'tag', 'operator': 'is'}
+            assert root.findtext('rule/value') == name
+            playlists.append((name, root.get('type')))
+        assert sorted(playlists) == sorted((name, kind + 's') for name, kind in expected)
+
+    syncer.sync()
+    assert not calls and not query(links) and not list(tmp_path.glob('*.xsp'))
+    syncer.sync_collections = True
+    check_sync()
+    cards[2]['title'] = 'Test Favorites & Friends'
+    check_sync()
+    syncer.sync_collections = False
+    syncer.sync()
+    assert not query(links) and not list(tmp_path.glob('*.xsp'))
+    syncer.sync_collections = True
+    check_sync()
+    assert query("SELECT c00 FROM movie JOIN sets USING(idSet) WHERE strSet = 'Mann' ORDER BY c00") == [
+        ('Heat',), ('Thief',)]
+    assert query("SELECT strFilename FROM files JOIN movie USING(idFile) WHERE c00 = 'Heat'") == [
+        (mapping.MOVIES_PATH + '?mode=play&id=movie-1&type=movie',)]
+
+
+def test_cleanup_preserves_edited_and_unrelated_playlists(collected, tmp_path, query):
+    folder = tmp_path / 'playlists'
+    edited = next(folder.glob('*.xsp'))
+    personal = folder / 'personal.xsp'
+    custom = b'<smartplaylist type="movies"><name>My films</name></smartplaylist>'
+    edited.write_bytes(custom)
+    personal.write_bytes(custom)
+    collected.sync()
+    assert edited.read_bytes() == custom
+    collected.sync_collections = False
+    collected.sync()
+    assert {p: p.read_bytes() for p in folder.glob('*.xsp')} == {edited: custom, personal: custom}
+    assert query(TAGS) == [('Heat', 'Movies'), ('Thief', 'Movies')]

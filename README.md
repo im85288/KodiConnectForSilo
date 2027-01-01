@@ -28,6 +28,8 @@ Community project: not made or endorsed by the Silo team. Requires Kodi 20 (Nexu
   routes need the sign-in header, so Kodi plays through the service's loopback relay, which adds a fresh
   token to every request: long films outlive the hourly token and no token reaches Kodi's log. External text
   subtitles are added to the player.
+- **[Collections](#sync-silo-collections).** Browse overlapping Silo collections as native Kodi tags and
+  smart playlists. A movie can belong to several collections and keep its TMDB box set.
 - **Box sets.** Silo's box sets (the films of a TMDB collection, such as Harry Potter, in a library with box sets
   on) become Kodi movie sets with Silo's name, overview, poster and backdrop. Each set's films but its first by
   title are tagged `Silo box set member`, so a skin's grid can hide them and show the first as the box set
@@ -61,6 +63,32 @@ Then open **Add-ons -> Video add-ons -> KodiConnectForSilo -> Sign in to Silo**.
 
 To try a change before it's released, build a zip of the add-on and use **Install from zip file** instead:
 `git archive --format=zip --prefix=plugin.video.kodiconnectforsilo/ -o plugin.video.kodiconnectforsilo.zip HEAD`.
+
+## Sync Silo collections
+
+1. In Silo, check that the collection appears on the selected library's **Collections** tab for the
+   profile you use in Kodi. For a personal collection, enable inclusion in server collections
+   (`include_in_server_collections`) in Silo if you want it to appear there. Collections visible only
+   in your personal list are skipped.
+2. In KodiConnectForSilo settings, open **Sync** and enable **Sync collections as Kodi tags and smart
+   playlists** (off by default). Save the setting, then choose **Sync now**.
+3. In Kodi, open **Videos → Movies → Tags** or **Videos → TV shows → Tags**. Open **Videos → Playlists**
+   for the corresponding smart playlists. In skins that support playlist widgets, choose one of these
+   playlists as the widget source. Use the add-on's collection view for Silo's artwork and ordering.
+
+For example, if *Favorites* includes films from *Movies* and *Archive*, Kodi gets one tag,
+`Silo • Favorites`, on the films of both. To see only one library's, make a smart playlist with two rules:
+the collection's tag and the library's own (`Archive`). Collections with the same name share a tag. Each
+populated media type gets its own playlist.
+If a tag is missing, check that the library is selected and at least one member is synced locally.
+
+Each full sync reads collection membership from Silo. Renames and removals are reconciled on the next
+successful sync. A failed read can delay cleanup. Household profiles only add memberships while sync is
+enabled, since they may see only part of a collection. Anyone using the same Kodi profile can see its tags.
+
+To remove the generated links and unedited playlists, disable the setting and run **Sync now**.
+Edited playlists are kept, but their tag rules may no longer match anything. Reserve the `Silo • `
+prefix for generated tags.
 
 ## Up Next and skipping intros
 

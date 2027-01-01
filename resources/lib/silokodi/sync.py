@@ -7,15 +7,19 @@ Only new or changed titles are fetched in full; a card whose title is
 unchanged but whose watch state moved only updates Kodi's playcount and
 resume point. Titles that left Silo are removed from Kodi.
 """
+import hashlib
 import json
+import os
 import time
+import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from contextlib import contextmanager
 from urllib.parse import quote, urlencode
 from concurrent.futures import ThreadPoolExecutor
 
-from . import aftercredits, mapping
+from . import aftercredits, fileio, mapping
 from .api import ApiError, SignedOut
+from .kodidb import COLLECTION_TAG
 
 # meta key prefix: a title's details_fingerprint as last written by resync_item (quiet_unless_shown_changed)
 DETAILS_KEY = 'details:'
@@ -85,6 +89,8 @@ def collection_cards(tab):
         cards.append({'id': card['id'], 'title': card.get('title') or full.get('title') or '',
                       'poster': card.get('poster_url') or full.get('poster_url') or '',
                       'count': card.get('item_count') or 0})
+        if card.get('creator_profile_id') is not None or full.get('creator_profile_id') is not None:
+            cards[-1]['personal'] = True
     return cards
 
 
@@ -438,6 +444,8 @@ class Syncer(object):
                 wanted.append(library)
         return wanted
 
+    sync_collections = False
+
     def sync(self, excluded=()):
         """Sync every chosen library. Returns True if this sync changed Kodi's
         library. A change an earlier sync made stays flagged until the
@@ -487,6 +495,15 @@ class Syncer(object):
             self._base = index * self._span
             self.progress(int(self._base), library.get('name') or '')
             self.sync_library(library)
+        if self.sync_collections or self.db.meta('collection_playlists'):
+            from . import kodi as platform
+            try:
+                self.write_collections(libraries if self.sync_collections else [], platform.video_playlists())
+                platform.relist_video_playlists()
+            except SignedOut:
+                raise
+            except (ApiError, OSError) as error:
+                self.log('Collection sync failed: %s' % error)
         self.save_hero_extras()
         self.fill_episode_profiles()
         self.fill_trailers()
@@ -599,6 +616,94 @@ class Syncer(object):
                 break  # Silo is refusing (rate limit): the rest wait for the next sync
         self.changed = self.changed or filled > 0
         return filled
+
+    def write_collections(self, libraries, folder):
+        """Each collection's tag on its films and shows, whichever library they
+        are in, and a playlist of it. Collections of one name share a tag.
+        What Silo didn't answer for, or a household profile may not see, only
+        gains titles: nothing of it is removed."""
+        previous = {tuple(pair) for pair in self.db.meta('collection_playlists') or []}
+        keep = {name for name, _ in previous} if self.household and self.sync_collections else set()
+        read = set()
+        incomplete = False
+        wanted = {}
+        for library in libraries:
+            path = '/library/%s/collections' % quote(str(library['id']), safe='')
+            try:
+                cards = collection_cards(self.client.get(path))
+            except SignedOut:
+                raise
+            except ApiError as error:
+                self.log('Could not list the collections of %s: %s' % (library.get('name') or library['id'], error))
+                incomplete = True
+                keep.update(name for name, _ in previous)
+                continue
+            for card in cards:
+                key = (bool(card.get('personal')), str(card['id']))
+                if key in read:
+                    continue  # Silo gives its every title, whichever of its libraries is asked
+                read.add(key)
+                self.check_stop()
+                if len(read) % EPISODE_DV_BATCH == 0:
+                    time.sleep(EPISODE_DV_PAUSE)  # Silo rate-limits a burst of requests (HTTP 429)
+                name = COLLECTION_TAG + str(card['title'] or card['id'])
+                try:
+                    if card.get('personal'):
+                        members = self.client.pages('/catalog', source='user_collection', collection_id=key[1])
+                    else:
+                        members = self.client.pages('%s/%s/items' % (path, quote(key[1], safe='')))
+                    titles = [item['content_id'] for item in members]
+                except SignedOut:
+                    raise
+                except ApiError as error:
+                    self.log('Could not read the collection %s: %s' % (name, error))
+                    incomplete = True
+                    keep.add(name)
+                    continue
+                for row in map(self.db.get, titles):
+                    if row and row['kind'] in ('movie', 'tvshow') and row['kodi_id']:
+                        wanted.setdefault((name, row['kind']), set()).add(row['kodi_id'])
+
+        if incomplete:
+            # Missing names may be renames whose new membership could not be read.
+            keep.update(name for name, kind in previous if (name, kind) not in wanted)
+        current = wanted.keys() | {pair for pair in previous if pair[0] in keep}
+        pairs = previous | wanted.keys()
+        if pairs != previous:
+            # A later file may fail after earlier playlists have been created.
+            self.db.set_meta('collection_playlists', sorted(pairs))
+        failed = set()
+        for name, kind in pairs:
+            digest = hashlib.sha256(name.encode('utf-8')).hexdigest()
+            path = os.path.join(folder, 'kodiconnectforsilo-%s-%s.xsp' % (kind, digest))
+            playlist = ET.Element('smartplaylist', type=kind + 's')
+            ET.SubElement(playlist, 'name').text = name
+            rule = ET.SubElement(playlist, 'rule', field='tag', operator='is')
+            ET.SubElement(rule, 'value').text = name
+            data = ET.tostring(playlist, encoding='utf-8', xml_declaration=True)
+            try:
+                try:
+                    with open(path, 'rb') as handle:
+                        if handle.read() != data:
+                            continue
+                except FileNotFoundError:
+                    if (name, kind) in current:
+                        os.makedirs(folder, exist_ok=True)
+                        fileio.write_atomic(path, data)
+                else:
+                    if (name, kind) not in current:
+                        os.remove(path)
+            except OSError as error:
+                # Tried again next sync; the tags don't need the file.
+                self.log('Could not update the playlist of %s: %s' % (name, error))
+                failed.add((name, kind))
+        synced = {kind: {row['kodi_id'] for row in self.db.items(kind)} for kind in ('movie', 'tvshow')}
+        with self.writing() as kodi:
+            for name, kind in pairs:
+                titles = wanted.get((name, kind), set())
+                if kodi.tag_members(name, titles, titles if name in keep else synced[kind], kind):
+                    self.changed = True
+            self.db.set_meta('collection_playlists', sorted(current | failed))
 
     def sync_library(self, library):
         kind = (library.get('type') or '').lower()

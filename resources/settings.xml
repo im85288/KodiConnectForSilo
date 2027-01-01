@@ -25,6 +25,11 @@
           <constraints><minimum>5</minimum><step>5</step><maximum>1440</maximum></constraints>
           <control type="spinner" format="integer"/>
         </setting>
+        <setting id="sync_collections" type="boolean" label="30430">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="show_sync_progress" type="boolean" label="30012">
           <level>0</level>
           <default>false</default>

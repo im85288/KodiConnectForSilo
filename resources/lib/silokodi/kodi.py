@@ -30,6 +30,17 @@ def version():
 _PROFILE = []
 
 
+def video_playlists():
+    return xbmcvfs.translatePath('special://profile/playlists/video/')
+
+
+def relist_video_playlists():
+    """Have Kodi list its playlists again: it opens no file missing from its
+    last listing of a folder, so a new playlist (and a widget of it) failed."""
+    for folder in ('special://videoplaylists/', 'special://profile/playlists/video/'):
+        xbmcvfs.listdir(folder)
+
+
 def profile_dir():
     """The add-on's data folder. Kept once known: when the add-on is turned
     off or updated, Kodi unregisters it before stopping the service, and

@@ -108,6 +108,8 @@ BOX_SET_ADDED = 'Silo box set member by date added'
 BOX_SET_UNWATCHED = 'Silo box set member unwatched'
 BOX_SET_UNWATCHED_ADDED = 'Silo box set member unwatched by date added'
 SET_TAGS = (BOX_SET_MEMBER, BOX_SET_ADDED, BOX_SET_UNWATCHED, BOX_SET_UNWATCHED_ADDED)
+# What a collection's tag starts with (Syncer.write_collections): "Silo • Holidays".
+COLLECTION_TAG = 'Silo • '
 
 # Cast names a title's hero extras show: the first three by order (mapping.skyline_properties' silo.cast).
 HERO_CAST = 3
@@ -217,13 +219,13 @@ class KodiVideoDB(object):
                 wanted.append(entry_id)
         self.cursor.execute('SELECT %s FROM %s WHERE media_id = ? AND media_type = ?' % (key, link_table),
                             (kodi_id, kodi_type))
-        current = [row[0] for row in self.cursor.fetchall() if row[0] not in keep]
+        current = [row[0] for row in self.cursor.fetchall()]
         for entry_id in wanted:
             if entry_id not in current:
                 self.cursor.execute('INSERT INTO %s(%s, media_id, media_type) VALUES (?, ?, ?)' % (link_table, key),
                                     (entry_id, kodi_id, kodi_type))
         for entry_id in current:
-            if entry_id not in wanted:
+            if entry_id not in wanted and entry_id not in keep:
                 self.cursor.execute('DELETE FROM %s WHERE %s = ? AND media_id = ? AND media_type = ?'
                                     % (link_table, key), (entry_id, kodi_id, kodi_type))
                 self.cursor.execute('SELECT 1 FROM %s WHERE %s = ? LIMIT 1' % (link_table, key), (entry_id,))
@@ -240,8 +242,10 @@ class KodiVideoDB(object):
         self._set_links(kodi_id, kodi_type, names, 'country_link', 'country', 'country_id')
 
     def set_tags(self, kodi_id, kodi_type, names):
-        # A box set's member tags stay: the sets (put_in_sets) decide them.
-        self.cursor.execute('SELECT tag_id FROM tag WHERE name IN (?, ?, ?, ?)', SET_TAGS)
+        # A box set's member tags stay: the sets (put_in_sets) decide them. So do
+        # the collections' (write_collections).
+        self.cursor.execute('SELECT tag_id FROM tag WHERE name IN (?, ?, ?, ?) OR substr(name, 1, ?) = ?',
+                            SET_TAGS + (len(COLLECTION_TAG), COLLECTION_TAG))
         self._set_links(kodi_id, kodi_type, names, 'tag_link', 'tag', 'tag_id',
                         keep=[row[0] for row in self.cursor.fetchall()])
 
@@ -617,17 +621,17 @@ class KodiVideoDB(object):
         for films in sets:
             for tag, ids in set_members(films).items():
                 tagged[tag] |= ids
-        return any([self._tag_members(tag, tagged[tag], within) for tag in SET_TAGS])
+        return any([self.tag_members(tag, tagged[tag], within) for tag in SET_TAGS])
 
-    def _tag_members(self, name, tagged, within=None):
-        """Give exactly these movies this member tag (of within, only those
+    def tag_members(self, name, tagged, within=None, kind='movie'):
+        """Give exactly these titles this member tag (of within, only those
         movies' tags change); whether any did. Tags are added before others go:
         Kodi deletes a tag whose last link goes (its delete_tag trigger)."""
         self.cursor.execute('SELECT tag_id FROM tag WHERE name = ?', (name,))
         row = self.cursor.fetchone()
         tag_id, have = (row[0] if row else None), set()
         if tag_id is not None:
-            self.cursor.execute("SELECT media_id FROM tag_link WHERE tag_id = ? AND media_type = 'movie'", (tag_id,))
+            self.cursor.execute("SELECT media_id FROM tag_link WHERE tag_id = ? AND media_type = ?", (tag_id, kind))
             have = set(link[0] for link in self.cursor.fetchall())
         if within is not None:
             have &= within
@@ -635,10 +639,10 @@ class KodiVideoDB(object):
             if tag_id is None:
                 self.cursor.execute('INSERT INTO tag(name) VALUES (?)', (name,))
                 tag_id = self.cursor.lastrowid
-            self.cursor.executemany("INSERT OR IGNORE INTO tag_link(tag_id, media_id, media_type) VALUES (?, ?, 'movie')",
-                                    [(tag_id, movie_id) for movie_id in tagged - have])
-        self.cursor.executemany("DELETE FROM tag_link WHERE tag_id = ? AND media_id = ? AND media_type = 'movie'",
-                                [(tag_id, movie_id) for movie_id in have - tagged])
+            self.cursor.executemany("INSERT OR IGNORE INTO tag_link(tag_id, media_id, media_type) VALUES (?, ?, ?)",
+                                    [(tag_id, media_id, kind) for media_id in tagged - have])
+        self.cursor.executemany("DELETE FROM tag_link WHERE tag_id = ? AND media_id = ? AND media_type = ?",
+                                [(tag_id, media_id, kind) for media_id in have - tagged])
         return tagged != have
 
     def sets_of(self, movie_ids):

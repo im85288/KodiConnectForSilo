@@ -1233,3 +1233,7 @@ msgstr ""
 msgctxt "#30429"
 msgid "What you've hidden stays hidden, and your own items stay."
 msgstr ""
+
+msgctxt "#30430"
+msgid "Sync collections as Kodi tags and smart playlists"
+msgstr ""
